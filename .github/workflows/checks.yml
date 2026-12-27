@@ -2,6 +2,7 @@ name: checks
 on:
   push:
     branches: [main]
+    paths-ignore: ["*.md", "docs/**"] # words and pictures need no tests
   pull_request:
 concurrency:
   group: checks-${{ github.ref }}
