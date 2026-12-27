@@ -4,7 +4,11 @@
 
 **One calm desktop app for the whole of a life:** calendar, plans, money, habits, food, fitness, journal, photos, films and games. Everything you write is a plain Markdown file in your own folder. No account, no server, no tracking.
 
-![The Overview page](docs/pictures/overview.jpg)
+## [▶ Try the demo in your browser](https://digotill.github.io/life-os-app/)
+
+Nothing to install. It has made-up data, and what you change stays in your own tab.
+
+[![The Overview page. Press it to try the demo](docs/pictures/overview.jpg)](https://digotill.github.io/life-os-app/)
 
 | | |
 |---|---|
@@ -47,17 +51,17 @@ Three ideas run through the code:
 
 [The reference](docs/reference.md) has every data file and feature, and [the design notes](docs/design.md) say how a page should look and move.
 
-## Try it
+## Build it yourself
 
-There are three ways. The first is the quickest. The first two show made-up data and never open your own files.
+To look around, use [the demo](https://digotill.github.io/life-os-app/). To run the code on your own computer, there are three ways. The first two show made-up data and never open your own files.
 
 | Way | Good for | You need | First time |
 |---|---|---|---|
-| 1. In your browser | a quick look, on any computer | Node | 2 minutes |
+| 1. In your browser | the code on any computer | Node | 2 minutes |
 | 2. The real app, made-up data | seeing the real window | Windows 11, Node, Rust, Build Tools | about 30 minutes |
 | 3. The real app, your own data | using it every day | the same as 2 | about 30 minutes |
 
-### 1. A quick look in your browser
+### 1. In your browser
 
 1. Install [Node](https://nodejs.org) (the button "LTS", 22 or newer). Press Next until it is done.
 2. On this page press the green button **Code**, then **Download ZIP**. In Downloads, right-click the file and choose **Extract All**.

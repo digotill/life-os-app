@@ -7,4 +7,5 @@ export const init: ClientInit = async () => {
   if ("__TAURI_INTERNALS__" in window) return;
   if (import.meta.env.DEV || import.meta.env.VITE_MOCK) (await import("$lib/dev/mock")).install();
   else await (await import("$lib/link/door")).install();
+  if (import.meta.env.VITE_DEMO) (await import("$lib/dev/demo")).install(); // the demo of the website, scripts/demo.mjs
 };

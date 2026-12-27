@@ -670,7 +670,7 @@ const mockApp = (name: string, publisher: string, version: string, mb: number | 
 let mockApps = [
   mockApp("Everything 1.4.1.1032 (x64)", "voidtools", "1.4.1.1032", 3), mockApp("Kart Night", "", "1.9", 24100, { game: true, kind: "epic", id: "e:Kart", from: "epic" }), mockApp("Notes for Trips", "Example Ltd", "2.10.0", null),
   mockApp("Paint", "Microsoft Corporation", "11.2610.40.0", 92, { kind: "store", id: "s:Paint" }), mockApp("Studio One of the very long names, Community Edition 2026 with extras", "A Company with a Long Name GmbH & Co. KG", "17.14.36717.8+canary", 9120, { open: false }), mockApp("Valley Farm", "Example Games", "1.6.15", 1840, { game: true, from: "steam" }),
-  ...["Erakantos", "PuneXGames"].map((n) => mockApp(n, "", "", 3100, { game: true, from: "folder", uninstall: n === "Erakantos" })), mockApp("Sky Boat", "Riot Games", "", 41000, { game: true, from: "riot" }), mockApp("Hub", "", "0.4.1", null, { gone: true, open: false, uninstall: false }),
+  ...["Meadowfall", "River Town"].map((n) => mockApp(n, "", "", 3100, { game: true, from: "folder", uninstall: n === "Meadowfall" })), mockApp("Sky Boat", "Riot Games", "", 41000, { game: true, from: "riot" }), mockApp("Hub", "", "0.4.1", null, { gone: true, open: false, uninstall: false }),
   ...["Rustup: the Rust toolchain installer", "Python 3.13.2 (64-bit)", "yt-dlp"].map((n) => mockApp(n, n[0] === "P" ? "Python Software Foundation" : "", n[0] === "y" ? "2026.12.08" : "", 90, { tool: true })), mockApp("Old Printer Desk", "Example Ltd", "3.2", 18, { hidden: true }),
   mockApp("Discord", "Discord Inc.", "1.0.9180", 412), mockApp("Dropbox", "Dropbox, Inc.", "214.4.5031", 640), mockApp("Steam", "Valve Corporation", "2.10.91.91", 1210), mockApp("Microsoft OneDrive", "Microsoft Corporation", "26.205.1020.3", 388), mockApp("Life OS", "", "", null, { id: "l:Life OS", uninstall: false }), mockApp("Mouse Helper", "Example Ltd", "4.1", 61, { open: false }),
 ];
@@ -773,9 +773,9 @@ const dictWords = {
   path: "C:\\Users\\you\\OneDrive\\01_Personal\\Life OS\\words.txt",
   fixes: [
     { written: "Leovanna", heard: "leovana|reovana|tovana", line: "Leovanna = leovana|reovana|tovana" },
-    { written: "Erakantos", heard: "erakanthos|eracantos", line: "Erakantos = erakanthos|eracantos" },
+    { written: "Meadowfall", heard: "meadow fall|medowfall", line: "Meadowfall = meadow fall|medowfall" },
   ],
-  prioritise: ["Erakantos", "Life OS"],
+  prioritise: ["Meadowfall", "Life OS"],
   last: "can you open the PR for eracontos? i will ask tovana tomorrow.",
   typing: [{ typed: "bc", written: "because", line: "because = bc" }],
   spelling: ["Frieren"],

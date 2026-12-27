@@ -298,7 +298,7 @@ pub mod tests {
             (DISK, &["C:", r"C:\", r"D:\", r"\\?\D:\"][..]),
             (WINDOWS, &[r"C:\Windows", r"c:\WINDOWS\System32\x.dll", r"C:\pagefile.sys", r"C:\$WinREAgent", r"D:\System Volume Information", r"C:\Windows.old\a", r"C:\Recovery", r"C:\AMD\driver.exe"]),
             (PROGRAMS, &[r"C:\Program Files", r"C:\program files (X86)\Thing\x.exe", r"C:\ProgramData\Thing", r"C:\Users\test\AppData", r"C:\Users\test\AppData\Roaming\Thing\settings.json", r"D:\Program Files\x", r"D:\SteamApps\common\x", r"C:\Users\test\.ssh", r"C:\Users\test\.ssh\key", r"C:\Users\test\NTUSER.DAT"]),
-            (LIFE, &[r"C:\Users\test\OneDrive\01_Personal\Life OS", r"C:\Users\test\OneDrive\01_Personal\life os\todo.md", r"C:\Users\test\AppData\Local\LifeOSDesktop\settings.json", r"C:\Users\test\OneDrive\02_Files\Pictures\Photos\_private\2024\a.jpg", r"C:\Users\test\Life OS Desktop review", r"C:\Users\test\life os review\2024\2024-08\a.jpg"]),
+            (LIFE, &[r"C:\Users\test\OneDrive\01_Personal\Life OS", r"C:\Users\test\OneDrive\01_Personal\life os\todo.md", r"C:\Users\test\AppData\Local\LifeOSDesktop\settings.json", r"C:\Users\test\OneDrive\02_Files\Pictures\Photos\_private\2024\a.jpg", r"C:\Users\test\Life OS Desktop review", r"C:\Users\test\life os desktop review\2024\2024-08\a.jpg"]),
             (BACKUPS, &[r"C:\Users\test\OneDrive\_trash", r"C:\Users\test\OneDrive\_trash\2026-12-01\a.txt", r"C:\Users\test\Life OS Desktop backups\a.zip", r"C:\Users\test\Dropbox\_Trash\a.txt", r"C:\Users\test\Dropbox\Life OS Backups", r"C:\Users\test\_trash", r"D:\_TRASH",
                 r"D:\Old\LIFE OS BACKUPS\2026\a.zip", r"D:\Work\_trash\x\y.txt"]),
             (APPS, &[r"D:\Play\Tiles", r"D:\Play\Tiles\data.pak", r"D:\Play"]),

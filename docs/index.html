@@ -16,10 +16,13 @@ a { color: var(--wine); text-underline-offset: 4px; }
 i { font-family: Thin, serif; color: var(--wine); }
 h1, h2, p { margin: 0; text-wrap: balance; }
 .in { width: min(1180px, 100% - 40px); margin-inline: auto; }
-header { padding: clamp(48px, 9vh, 110px) 0 44px; }
-h1 { font-size: clamp(44px, 8vw, 92px); line-height: 1; letter-spacing: -.02em; }
+header { padding: clamp(28px, 5vh, 56px) 0 24px; display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 18px 40px; }
+h1 { font-size: clamp(40px, 5.4vw, 68px); line-height: 1; letter-spacing: -.02em; }
 h1 i { font-weight: 400; }
-header p { max-width: 34em; margin: 22px 0 28px; color: var(--soft); }
+header p { max-width: 30em; margin: 12px 0 0; color: var(--soft); }
+.demo { width: min(1420px, 100% - 40px); margin-inline: auto; }
+.demo iframe { display: block; width: 100%; height: min(860px, 100vh - 90px); min-height: 560px; border: 0; border-radius: 18px; background: #2a1a1d; box-shadow: 0 24px 60px -24px #2a1a1d66; }
+.demo .tap { display: none; position: relative; color: inherit; text-decoration: none; }
 .go { display: inline-flex; align-items: center; min-height: 48px; padding: 0 24px; border-radius: 24px; background: var(--wine); color: #fff6ec; font-weight: 700; text-decoration: none; transition: transform .15s ease-out; }
 .go:active { transform: scale(.97); }
 .go:focus-visible, a:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
@@ -34,17 +37,22 @@ section p { max-width: 36em; margin: 14px 0 28px; color: var(--soft); }
 .how { display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; border-top: 1px solid var(--line); margin-top: 28px; padding-top: 28px; }
 .how b { font-size: 24px; } .how p { margin: 6px 0 0; }
 footer { padding: 64px 0 56px; color: var(--soft); }
-@media (max-width: 720px) { .two, .how { grid-template-columns: 1fr; } }
+@media (max-width: 720px) { .two, .how { grid-template-columns: 1fr; } .demo iframe { display: none; } .demo .tap { display: block; } }
 </style>
 </head>
 <body>
 <header class="in">
-  <h1>Life OS, <i>one calm place</i></h1>
-  <p>A desktop app for the whole of a life: calendar, plans, money, habits, journal, photos, films and games. All of it in plain files on your own computer.</p>
-  <a class="go" href="https://github.com/digotill/life-os-app">See the code</a>
+  <div>
+    <h1>Life OS, <i>one calm place</i></h1>
+    <p>A desktop app for the whole of a life, in plain files on your own computer. Try it here: press anything, nothing can break.</p>
+  </div>
+  <a class="go" href="demo/index.html">Try it full size</a>
 </header>
 <main>
-  <div class="in"><img src="pictures/overview.jpg" width="1800" height="1128" alt="The Overview page: what is next today, four things to do, habits and the next trip"></div>
+  <div class="demo">
+    <iframe title="Life OS, a demo you can use" allow="fullscreen; autoplay"></iframe>
+    <a class="tap" href="demo/index.html"><img src="pictures/overview.jpg" width="1800" height="1128" alt="The Overview page. Press it to try the demo"></a>
+  </div>
   <section class="in">
     <h2>It starts with five questions</h2>
     <p>Your name, where your files live, a look, the pages you want and your country. A small land grows with each answer.</p>
@@ -77,6 +85,10 @@ footer { padding: 64px 0 56px; color: var(--soft); }
     </div>
   </section>
 </main>
-<footer class="in">Windows 11. MIT licence. All names and sums in the pictures are made up. <a href="https://github.com/digotill/life-os-app">GitHub</a></footer>
+<footer class="in">Windows 11. MIT licence. All names and sums in the demo and the pictures are made up. <a href="https://github.com/digotill/life-os-app">The code, and how to build it</a></footer>
+<script>
+// The demo is some megabytes: a phone, which opens it on a page of its own, never loads it here.
+if (matchMedia("(min-width: 721px)").matches) document.querySelector(".demo iframe").src = "demo/index.html";
+</script>
 </body>
 </html>
