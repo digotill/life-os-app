@@ -219,7 +219,9 @@ fn run_cpp(answer: &str, tests: &str) -> R<String> {
         let (log, late, _) = run_child(child, Duration::from_secs(90))?;
         if late { return Ok("ERROR the compiler took longer than 90 s".to_string()); }
         if !d.join("run.exe").is_file() {
-            let log = log.replace(&format!("{}\\", d.display()), ""); // answer.cpp(2), not the temp path
+            // answer.cpp(2), not the temp path. The compiler writes that path in full, where TEMP may hold a short name (RUNNER~1).
+            let full = d.canonicalize().map(|p| p.display().to_string().trim_start_matches(r"\\?\").to_string()).unwrap_or_else(|_| d.display().to_string());
+            let log = log.replace(&format!("{}\\", d.display()), "").replace(&format!("{full}\\"), "");
             let l: Vec<&str> = log.lines().filter(|l| l.trim() != "main.cpp" && !l.contains("vswhere.exe")).collect(); // vcvars64 complains it cannot find vswhere; the learner needs only the compiler lines
             return Ok(format!("COMPILE ERROR\n{}", l.join("\n").trim()));
         }

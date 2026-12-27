@@ -33,7 +33,7 @@ fn is_temp(name: &str) -> bool { name.ends_with(".tmp") || name.ends_with(".part
 pub struct Backup { pub path: String, pub size: u64, pub at: u64, pub files: usize }
 
 /// Without the folder there is nothing to copy or check, and "0 files, all good" would be a lie.
-fn there(root: &Path) -> R<()> { if root.is_dir() { Ok(()) } else { Err(format!("The Life OS folder is not there. Is OneDrive running? {}", root.display())) } }
+fn there(root: &Path) -> R<()> { if root.is_dir() { Ok(()) } else { Err(format!("The Life OS folder is not there. {} {}", crate::homedir::why_gone(root), root.display())) } }
 
 /// When a file was last changed, on this computer's clock, as a zip keeps it: to two seconds, from 1980 on.
 fn stamp_of(f: &fs::File) -> Option<zip::DateTime> {

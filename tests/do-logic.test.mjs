@@ -25,6 +25,7 @@ test("only a verb with something after it is an order", () => {
 test("add: the groceries first, a day makes it a to-do", () => {
   assert.deepEqual(labels("add milk"), ["Add \u201cmilk\u201d to the groceries", "Add \u201cmilk\u201d as a to-do", "Find \u201cmilk\u201d"]);
   assert.deepEqual(acts(said("buy milk, eggs and bread"), known, now).list[0].items, ["milk", "eggs", "bread"]);
+  assert.deepEqual(acts(said("buy M&Ms & tea"), known, now).list[0].items, ["M&Ms", "tea"]); // a sign inside a word is part of the name
   assert.deepEqual(labels("add milk to the shopping list"), ["Add \u201cmilk\u201d to the groceries"]);
   assert.match(labels("add call mum friday 18:00")[0], /^Add \u201ccall mum\u201d as a to-do, Fri,? 25 Dec 18:00$/);
   const [todo] = acts(said("todo call mum friday 18:00"), null, now).list;

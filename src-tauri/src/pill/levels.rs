@@ -3,7 +3,11 @@
 //! While Start, Search or the message panel is open it is the other way round: they would cover the pill, so Windows' bar shows.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering::Relaxed};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 use windows::Win32::Foundation::*;
+use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+use windows::Win32::UI::Shell::{QUNS_NOT_PRESENT, SHQueryUserNotificationState};
 use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows::Win32::System::Threading::{GetThreadDescription, OpenThread, THREAD_QUERY_LIMITED_INFORMATION};
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};
@@ -26,12 +30,17 @@ pub const NONE: u8 = u8::MAX;
 pub const NAMES: [&str; 2] = ["volume", "brightness"];
 
 /// The pill shows the volume now, and Windows does not. The other way round when this is false.
-pub fn volume() -> bool { VOLUME.load(Relaxed) && !under() }
-pub fn brightness() -> bool { BRIGHTNESS.load(Relaxed) && !under() }
+pub fn volume() -> bool { VOLUME.load(Relaxed) && !hidden() }
+pub fn brightness() -> bool { BRIGHTNESS.load(Relaxed) && !hidden() }
+
+/// Something lies over the pill, and no copy of it may lie over that (over.rs).
+fn hidden() -> bool { under() && !(super::over::reaches() && layer(unsafe { GetForegroundWindow() }).is_some_and(|l| l < TASKS)) }
 
 /// Windows keeps some of its windows in layers above all others. The message panel is in 4, Start and Search in 6, Task View
 /// in 16, the lock screen in 17. A normal program is in 1.
 const OVER: u32 = 4;
+/// From here on Windows' own bar shows, as before.
+const TASKS: u32 = 16;
 
 fn layer(h: HWND) -> Option<u32> {
     type Layer = unsafe extern "system" fn(HWND, *mut u32) -> BOOL;
@@ -45,15 +54,42 @@ fn layer(h: HWND) -> Option<u32> {
 
 /// One of them is in front, and the pill would lie under it. Windows' own bar is in 18, above them all.
 /// A test must not hang on what is open on the screen, so it is false there.
-pub fn under() -> bool { !cfg!(test) && covers(unsafe { GetForegroundWindow() }) }
+pub fn under() -> bool { !cfg!(test) && !super::over::OVER.load(Relaxed) && covers(unsafe { GetForegroundWindow() }) }
 
-/// While the PC is locked Windows names no window in front.
-fn covers(front: HWND) -> bool { front.is_invalid() || layer(front).is_some_and(|l| l >= OVER) }
+/// While the PC is locked Windows names no window in front. For a moment it does so too when one window gives way to another: a key in that
+/// moment went to Windows, and no pill came.
+fn covers(front: HWND) -> bool { if front.is_invalid() { locked() } else { layer(front).is_some_and(|l| l >= OVER) } }
+
+fn locked() -> bool { unsafe { SHQueryUserNotificationState() }.is_ok_and(|s| s == QUNS_NOT_PRESENT) }
+
+/// Windows changes the brightness by itself when the charger goes in or out and when the battery saver starts: no key was pressed, so the pill
+/// says nothing.
+#[derive(Default)]
+struct Power { was: Option<(u8, u8)>, until: Option<Instant> }
+/// The screen glides to its new brightness in this time.
+const GLIDES: Duration = Duration::from_secs(4);
+
+impl Power {
+    /// `now`: on the charger or not, and the battery saver. True while a change of brightness is Windows' own.
+    fn own(&mut self, now: (u8, u8), at: Instant) -> bool {
+        if self.was.replace(now).is_some_and(|w| w != now) { self.until = Some(at + GLIDES); }
+        self.until.is_some_and(|t| at < t)
+    }
+}
+
+/// Asked at the start, when the power changes, and at each change of the brightness.
+pub fn power() -> bool {
+    static POWER: Mutex<Power> = Mutex::new(Power { was: None, until: None });
+    let mut s = SYSTEM_POWER_STATUS::default();
+    if unsafe { GetSystemPowerStatus(&mut s) }.is_err() { return false; }
+    POWER.lock().unwrap_or_else(|e| e.into_inner()).own((s.ACLineStatus, s.SystemStatusFlag), Instant::now())
+}
 
 /// Reads the two switches. The volume keys ask on every press, so they are kept here and not read from the file then.
 pub fn look() {
     let says = crate::settings::read().get("pill_says").cloned().unwrap_or_default();
     for (name, on) in NAMES.iter().zip([&VOLUME, &BRIGHTNESS]) { on.store(says.get(name).and_then(serde_json::Value::as_bool).unwrap_or(true), Relaxed); }
+    super::send(super::PillEvent::Settings);
 }
 
 /// The pill shows a level: Windows' bar goes, whether it came just before or comes in a moment.
@@ -73,7 +109,7 @@ fn windows_of(class: PCWSTR) -> impl Iterator<Item = HWND> {
 }
 
 unsafe extern "system" fn on_show(_: HWINEVENTHOOK, _: u32, h: HWND, object: i32, _: i32, _: u32, _: u32) {
-    if object != OBJID_WINDOW.0 || !is_bar(h) || under() { return; }
+    if object != OBJID_WINDOW.0 || !is_bar(h) || hidden() { return; }
     let (now, light) = (super::unix_ms(), LIGHT.load(Relaxed));
     let key = light != NONE && VOLUME.load(Relaxed) && BRIGHTNESS.load(Relaxed) && now >= LOUD.load(Relaxed);
     if now >= UNTIL.load(Relaxed) && !(key && matches!(light, 0 | 100)) { return; }
@@ -104,10 +140,13 @@ fn is_bar(h: HWND) -> bool {
 /// Waits for Windows' bar on a thread of its own. Called once by the background process.
 pub fn start() {
     look();
+    power();
+    super::over::begin(std::process::id());
     let _ = std::thread::Builder::new().name("levels".into()).spawn(watch);
 }
 
 fn watch() {
+    super::quick();
     unsafe {
         // Every process: Explorer's id changes when it starts again.
         if SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, None, Some(on_show), 0, 0, WINEVENT_OUTOFCONTEXT).is_invalid() { return eprintln!("levels: no hook"); }
@@ -119,7 +158,6 @@ fn watch() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::{Duration, Instant};
 
     unsafe extern "system" fn plain(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT { unsafe { DefWindowProcW(h, m, w, l) } }
 
@@ -165,5 +203,13 @@ mod tests {
     }
 
     #[test]
-    fn a_locked_pc_covers_the_pill() { assert!(covers(HWND::default())); }
+    fn a_charger_that_goes_in_shows_no_brightness_and_a_key_later_does() {
+        let (mut p, t) = (Power::default(), Instant::now());
+        let at = |s| t + Duration::from_secs(s);
+        assert!(!p.own((0, 0), t), "the first look");
+        assert!(!p.own((0, 0), at(1)), "a key");
+        assert!(p.own((1, 0), at(2)) && p.own((1, 0), at(4)), "the charger, and the glide after it");
+        assert!(!p.own((1, 0), at(7)), "a key again");
+        assert!(p.own((1, 1), at(8)), "the battery saver");
+    }
 }

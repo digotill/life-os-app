@@ -1,5 +1,6 @@
 // What a left click on a title does, wherever its cover is: the file of his own when there is one, else the trailer or a web page.
 import { invoke } from "@tauri-apps/api/core";
+import { goto } from "$app/navigation";
 import { onPhone } from "$lib/phone";
 import { slug } from "./cover-logic";
 import { planAs, searchLink, steamId, videoId } from "./foryou-logic";
@@ -8,6 +9,15 @@ import { titlePage } from "./where.svelte";
 import { undo } from "$lib/undo.svelte";
 import { onDestroy } from "svelte";
 import { leaves } from "$lib/shell/keep.svelte";
+
+/** A title that another page of Media wants to see: the page it lives on opens it (`takes`). `from`: where Back leads. */
+export const asked = $state<{ at: { href: string; name: string; from: string } | null }>({ at: null });
+/** Opens the page of a title of his own from anywhere in Media. */
+export function openPage(href: string, name: string, from = "") { asked.at = { href, name, from }; return goto(href); }
+/** Called while the page is made. `open` gives false while its list is not here yet: it is asked again when that changes. */
+export function takes(href: string, open: (name: string, from: string) => boolean) {
+  $effect(() => { const a = asked.at; if (a?.href === href && open(a.name, a.from)) asked.at = null; });
+}
 
 type Own = ReturnType<typeof planAs>["file"];
 

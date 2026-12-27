@@ -57,7 +57,7 @@ export function shoppingMock({ D, L, keep, restore, groceries, setGroceries, pie
     if (link && !/^https?:\/\//i.test(link)) link = `https://${link}`;
     const p = clean(x.price), m = /^(£|€|R\$|\$)?\s*(\d[\d.,]*)\s*([a-z]{3})?$/i.exec(p);
     if (p && !m) throw "Type the price as a number, such as £45";
-    const n = m ? Number(m[2].replace(/,(?=\d{3}\b)/g, "").replace(",", ".")) : 0;
+    const n = m ? Number(m[2].replace(/[.,](?=\d{1,2}$)/, "p").replace(/[.,]/g, "").replace("p", ".")) : 0;
     const price = !m ? "" : m[3] ? `${n} ${m[3].toUpperCase()}` : `${m[1] ?? "£"}${Number.isInteger(n) ? n : n.toFixed(2)}`;
     const photo = clean(x.photo), name = clean(x.name) || host(link) || (photo ? "Picture" : "");
     if (!name) throw "Give it a name";

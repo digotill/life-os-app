@@ -16,6 +16,9 @@
 <Row label="Type while I talk" help="Each word types as you say it. Slower and less exact.">
   <Switch label="Type while I talk" on={prefs.live} onchange={(on) => save("live", on as never)} />
 </Row>
+<Row label="Say slash for a command" help='Say "slash review" and it writes /review, for Claude and other apps with commands.'>
+  <Switch label="Say slash for a command" on={prefs.slash} onchange={(on) => save("slash", on as never)} />
+</Row>
 <Row label="Let Claude understand you" help="Alt + Shift + Space takes any wording. It asks first and never deletes. Your words and the names of your habits and lists are sent to Claude.">
   <Switch label="Let Claude understand you" on={prefs.jarvis} onchange={(on) => save("jarvis", on as never)} />
 </Row>

@@ -24,9 +24,9 @@ fn cities() -> Vec<City> {
 fn updates_live_news() {
     if !on() { return; }
     let (now, mut bad) = (Local::now(), vec![]);
-    tell(&mut bad, "Wikipedia", world::wikipedia(now), |w| format!("{} Picture: {}", first(&w.stories), w.picture.as_ref().map(|p| format!("{} ({})", p.line, p.credit)).unwrap_or("none".into())));
+    tell(&mut bad, "Wikipedia", world::wikipedia(now, &countries::chosen(&serde_json::Value::Null)), |w| format!("{} Picture: {}", first(&w.stories), w.picture.as_ref().map(|p| format!("{} ({})", p.line, p.credit)).unwrap_or("none".into())));
     tell(&mut bad, "Agência Brasil", world::brazil(), |l| first(l));
-    tell(&mut bad, "BBC", world::uk(&|_| false), |l| format!("{} stories. {:?}", l.len(), l.first()));
+    for c in countries::ALL.iter().filter(|c| c.room.is_some()) { tell(&mut bad, c.name, world::home(c, &|_| false), |l| format!("{} stories. {:?}", l.len(), l.iter().map(|x| x.0.line.as_str()).collect::<Vec<_>>())); }
     let a = ai::all(now);
     println!("AI: {} stories, no answer from {:?}", a.stories.len(), a.fails);
     for r in &a.stories { println!("      {} | {} | {:?}", r.source, r.title, a.extra.get(&r.id)); }
@@ -41,7 +41,7 @@ fn updates_live_topics() {
     if !on() { return; }
     let now = Local::now();
     let all: Vec<&'static topics::Topic> = topics::TOPICS.iter().collect();
-    let wiki = world::wikipedia(now).ok().map(|w| w.sides);
+    let wiki = world::wikipedia(now, &countries::chosen(&serde_json::Value::Null)).ok().map(|w| w.sides);
     let mut found = topics::sort(&all, topics::fetch(&all, now), wiki.as_deref(), now);
     for t in all {
         let big = found.of.remove(t.id).unwrap_or_default();
@@ -94,9 +94,9 @@ fn updates_live_edition() {
     let (d, now) = (tests::tmp("live"), Local::now());
     let day = edition_day(now.naive_local());
     let mut s = Saved::default();
-    let parts = topics::wanted(&serde_json::Value::Null);
+    let parts = topics::wanted(&serde_json::Value::Null, &["brazil", "uk"]);
     begin(&mut s, &parts, now);
-    let desk = Desk { dir: d.clone(), day, now, saved: Mutex::new(s) };
+    let desk = Desk { dir: d.clone(), day, now, home: countries::chosen(&serde_json::Value::Null), saved: Mutex::new(s) };
     desk.make(&parts);
     let s = load(&d, day).unwrap();
     println!("{}\n{}", serde_json::to_string_pretty(&s).unwrap(), day_file(&d, day).display());

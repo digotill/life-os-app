@@ -11,7 +11,7 @@
   import { faceState, facePage, facePhotos, facesBack, facesClear, facesStart, facesStop, hideFace, nameFace, newPerson, notFace, sameFace, unnameFace } from "$lib/people/api";
   import About from "$lib/people/About.svelte";
   import Face, { forgetFaces } from "$lib/people/Face.svelte";
-  import { photosSay, soonSays, stateSays, together, type FacePage, type FaceState, type Who } from "$lib/people/people-logic";
+  import { byTag, photosSay, soonSays, stateSays, together, type FacePage, type FaceState, type Who } from "$lib/people/people-logic";
   import Wall from "$lib/people/Wall.svelte";
   import { ymd } from "$lib/plan-logic";
   import { remember, sameOr } from "$lib/remember";
@@ -36,7 +36,7 @@
   const web = "web" in document.documentElement.dataset; // a paired phone: faces stay on the laptop
   const mine = keptPage();
 
-  let asked = 0;
+  let asked = 0, unread = ""; // unread: what the last look at the files could not read
   async function load() {
     const n = ++asked;
     try {
@@ -44,8 +44,10 @@
       const [l, f] = await Promise.all([readPeople(), web ? null : Promise.all([facePage(), faceState()]).catch((e) => String(e))]);
       if (n !== asked) return;
       list = sameOr(list, l);
-      if (typeof f === "string") problem = f; else if (f) { faces = sameOr(faces, f[0]); work = sameOr(work, f[1]); }
-    } catch (e) { if (n === asked) problem = String(e); }
+      if (unread && problem === unread) problem = "";
+      unread = typeof f === "string" ? (problem = f) : "";
+      if (f && typeof f !== "string") { faces = sameOr(faces, f[0]); work = sameOr(work, f[1]); }
+    } catch (e) { if (n === asked) problem = unread = String(e); }
     loaded = true;
     await Promise.all([loadPhotos(), about?.look()]);
   }
@@ -123,7 +125,7 @@
     if (await run(() => newPerson(n))) { adding = false; show({ name: n }); } else fresh = n;
   }
   async function rename(p: Person, to: string) {
-    await about?.flush();
+    if (!(await about?.flush())) throw "The note is not saved yet, so the name stays.";
     await editPerson(list.find((x) => x.line === p.line) ?? p, to, p.born);
     const l = await readPeople();
     name = l.find((x) => x.line === p.line)?.name ?? to; // both at once, so the page never shows nobody in between
@@ -182,8 +184,8 @@
   <section class="card ask" data-tell="Two faces that may be one person; you decide.">
     <span class="pair"><Face face={a.face} name={a.name} size={64} /><button onclick={() => show({ stranger: b.id })} aria-label="Show the photos of the other face"><Face face={b.face} size={64} /></button></span>
     <p>Is this {a.name} too? <span>{photosSay(b.photos)}</span></p>
-    <button class="btn pri" onclick={() => same(a, b, true)}>Same person</button>
-    <button class="btn" onclick={() => same(a, b, false)}>Somebody else</button>
+    <span class="yn"><button class="btn pri" onclick={() => same(a, b, true)}>Same person</button>
+      <button class="btn" onclick={() => same(a, b, false)}>Somebody else</button></span>
   </section>
 {/snippet}
 {#snippet namer(w: Who)}
@@ -217,7 +219,7 @@
       {:else if who}<Skeleton id="person-photos" cards={6} h={420} />
       {:else}
         <div class="none"><Art name="empty/people" width={170} />
-          <p>{begun ? `No photos of ${one?.name} yet. Give the face its name under "Who is this?" on the page before.` : "Find the faces in your photos first. The button is on the page before."}</p></div>
+          <p>{begun ? `No photos of ${one?.name} yet. Give the face its name under "Who is this?" on the page before.` : work ? "Find the faces in your photos first. The button is on the page before." : web ? "The photos of a person show on the laptop." : "The faces could not be read."}</p></div>
       {/if}
     </div>
   </div>
@@ -243,7 +245,7 @@
 
   {#if !loaded}<Skeleton id="people" cards={6} h={360} min={150} />
   {:else}
-    {#if !begun && !web}
+    {#if work && !begun}
       <section class="card first" data-tell="Finds the faces in your photos, on this laptop.">
         <Art name="empty/people" width={170} />
         <div>
@@ -255,15 +257,22 @@
     {/if}
     {#if question}{@render asks(question)}{/if}
     {#if sorted.all.length}
-      <ul class="grid" data-tell="Everyone you know; press one for photos, gifts and notes.">
-        {#each sorted.all as o (o.person.line)}
+      <div class="tags">
+      {#each byTag(sorted.all) as g (g.tag)}
+      <section class:lone={!g.tag}>
+      {#if g.tag}<h2 class="sec">{g.tag} <span>{g.all.length}</span></h2>{/if}
+      <ul class="grid all" data-tell="Everyone you know; press one for photos, gifts and notes.">
+        {#each g.all as o (o.person.line)}
           <li><button class="who" onclick={() => show({ name: o.name })}>
-            <Face face={o.who?.face} name={o.name} size={112} />
-            <b>{o.name}</b>
-            <span class:near={soon.has(o.person.line)}>{soon.has(o.person.line) ? soonSays(soon.get(o.person.line)!) : o.who ? photosSay(o.who.photos) : o.person.relation}</span>
+            <Face face={o.who?.face} name={o.name} size={136} />
+            <span class="pane bare tag"><b>{o.name}</b>
+            <span class:near={soon.has(o.person.line)}>{soon.has(o.person.line) ? soonSays(soon.get(o.person.line)!) : o.who ? photosSay(o.who.photos) : g.tag ? "" : o.person.relation}</span></span>
           </button></li>
         {/each}
       </ul>
+      </section>
+      {/each}
+      </div>
     {:else if begun && !sorted.strangers.length}
       <div class="none"><Art name="empty/people" width={170} /><p>Nobody yet. Faces show here as they are found, or press Add person.</p></div>
     {/if}
@@ -321,6 +330,17 @@
   .who b { margin-top: 6px; max-width: 100%; font-size: 17px; line-height: 1.25; overflow-wrap: anywhere; }
   .who span:not(:global(.face)) { font-size: 13.5px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
   .who .near:not(:global(.face)) { color: var(--accent); font-weight: 700; }
+  /* Small groups stand beside each other. */
+  .tags { display: flex; flex-wrap: wrap; gap: 0 44px; margin-bottom: 14px; }
+  .tags .lone { flex: 1 1 100%; }
+  .tags .sec { margin: 14px 0 8px; }
+  .all { display: flex; flex-wrap: wrap; gap: 14px 6px; }
+  .all li { width: 190px; }
+  /* The name has its own glass: on a wallpaper the words alone are hard to read. */
+  .who .tag { display: grid; justify-items: center; max-width: 100%; margin-top: 8px; border-radius: 16px; --pane-y: 5px; --pane-x: 14px; color: var(--ink); white-space: nowrap; }
+  .who .tag b { margin: 0; white-space: normal; color: var(--ink); }
+  .who .tag span:empty { display: none; }
+  .sec span { font-size: 14px; font-weight: 400; color: var(--ink-soft); }
   .sec { margin: 34px 0 12px; font-size: 22px; font-weight: 700; }
   .wide { grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
   .un { display: grid; gap: 6px; padding: 10px 12px 12px; }
@@ -331,6 +351,7 @@
   .ask { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px; padding: 12px 18px; margin-bottom: 24px; }
   .ask p { flex: 1 1 160px; margin: 0; font-size: 17px; font-weight: 700; }
   .ask p span { font-size: 13.5px; font-weight: 400; color: var(--ink-soft); }
+  .yn { display: flex; flex-wrap: wrap; gap: 8px; }
   .pair { display: flex; }
   .pair button { margin-left: -12px; padding: 0; border-radius: 50%; border: 3px solid var(--card); transition: transform 140ms var(--ease-out); }
   .pair button:active { transform: scale(0.97); }
@@ -344,7 +365,7 @@
   .back { margin-bottom: 12px; }
   .top { display: flex; align-items: center; gap: 20px; margin-bottom: 22px; }
   .top > div { min-width: 0; }
-  .top h1 { margin-left: -6px; overflow-wrap: anywhere; } /* the name can be typed in, its field has 6 px of room */
+  .top h1 { margin-left: -6px; white-space: normal; overflow-wrap: anywhere; } /* the name can be typed in, its field has 6 px of room */
   .top .who-is { margin-left: 0; }
   .end { flex: none; margin-left: auto; }
   .split { display: grid; grid-template-columns: minmax(290px, 340px) minmax(0, 1fr); gap: 22px; align-items: start; }
@@ -355,6 +376,11 @@
   @media (max-width: 720px) {
     .split, .split.lone { grid-template-columns: minmax(0, 1fr); }
     .grid { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); }
+    .tags section { flex: 1 1 100%; }
+    .all { display: grid; }
+    .all li { width: auto; }
+    .all :global(.face) { --size: 96px !important; }
+    .who .tag { white-space: normal; --pane-x: 8px; }
     .wide { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
     .first { flex-direction: column; text-align: center; padding: 20px 16px; }
     .top { flex-wrap: wrap; gap: 12px; }

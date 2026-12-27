@@ -54,7 +54,7 @@
 
 {#if of.length}
   <section class="away" bind:this={box} in:fade={{ duration: 160 }}>
-    <button class="more" aria-expanded={open} onclick={() => (open = !open)}>
+    <button class="more pane bare words" aria-expanded={open} onclick={() => (open = !open)}>
       <svg class:shut={!open} viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4l4-4" /></svg>{of.length} put away
     </button>
     {#if open}

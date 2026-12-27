@@ -8,11 +8,11 @@
 
 mod book;
 pub(crate) use book::rekey;
-mod find;
+pub(crate) mod find;
 mod group;
-mod models;
-mod pic;
-mod run;
+pub(crate) mod models;
+pub(crate) mod pic;
+pub(crate) mod run;
 
 pub use run::start;
 
@@ -62,6 +62,17 @@ fn page(dir: &Path) -> R<Page> {
     let ask = b.groups.ask.iter().filter(|(x, y, _)| named(x) != named(y) && !b.said.hidden.contains(x) && !b.said.hidden.contains(y))
         .filter_map(|(x, y, _)| { let (x, y) = if named(x) { (x, y) } else { (y, x) }; Some((who(*x)?, who(*y)?)) }).filter(|(_, y)| y.photos > 1).take(6).collect();
     Ok(Page { people, strangers, ask, hidden })
+}
+
+/// The photos of everyone with a name, by their keys, for the search of Photos. Somebody hidden is left out.
+#[derive(Serialize, Debug, PartialEq)]
+pub struct Named { #[serde(flatten)] who: Who, keys: Vec<String> }
+
+fn named(dir: &Path) -> R<Vec<Named>> {
+    let (people, b) = (page(dir)?.people, Book::open(dir)?);
+    let mut by: HashMap<u32, HashSet<&str>> = HashMap::new();
+    for (face, id) in &b.groups.of { by.entry(*id).or_default().insert(book::key_of(face)); }
+    Ok(people.into_iter().map(|who| { let mut keys: Vec<String> = by.get(&who.id).into_iter().flatten().map(|k| (*k).into()).collect(); keys.sort(); Named { who, keys } }).collect())
 }
 
 /// Changes the book with its lock held. Gives the count it has then: Undo works as long as it is still that one.
@@ -207,6 +218,8 @@ pub fn faces_hide(id: u32, on: bool) -> R<u32> { change(&dir(), |b| b.hide(id, o
 pub fn faces_unname(name: String) -> R<u32> { change(&dir(), |b| { b.unname(&name); Ok(()) }).map(|x| x.1) }
 #[tauri::command(async)]
 pub fn faces_back(rev: u32) -> R<()> { back(&dir(), rev) }
+#[tauri::command(async)]
+pub fn faces_named() -> R<Vec<Named>> { named(&dir()) }
 
 #[cfg(test)]
 mod tests {
@@ -230,6 +243,8 @@ mod tests {
         let p = page(&d).unwrap();
         assert!(p.people.is_empty() && p.strangers.len() == 3 && p.strangers.iter().all(|w| w.photos == 4 && w.name.is_empty()));
         let (mum, _) = change(&d, |b| b.name(p.strangers[0].id, "Mum")).unwrap();
+        let n = named(&d).unwrap();
+        assert!(n.len() == 1 && n[0].who.name == "Mum" && n[0].keys.len() == 4 && n[0].keys.iter().all(|k| !k.contains(':')), "{n:?}");
         let q = page(&d).unwrap();
         assert_eq!((q.people[0].name.as_str(), q.people[0].id, q.strangers.len()), ("Mum", mum, 2));
         let (_, rev) = change(&d, |b| { let k = b.faces(mum).iter().map(|f| book::key_of(f).to_string()).take(2).collect(); b.not(mum, &k); Ok(()) }).unwrap();

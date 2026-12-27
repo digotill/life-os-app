@@ -166,7 +166,7 @@
 {/snippet}
 
 <style>
-  header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 14px 0 20px; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 0 0 20px; }
   .top { margin: 0; font-size: 32px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; }
   .say { flex: 1; min-width: 120px; margin: 0; font-size: 14px; color: var(--ink-soft); }
   .from { margin: 0; font-size: 13px; color: var(--ink-faint); }
@@ -190,7 +190,7 @@
   .nokey { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: 0 0 14px; }
   .nokey p { margin: 0; font-size: 14px; color: var(--ink-soft); }
   @media (max-width: 720px) {
-    header { margin: 8px 0 12px; }
+    header { margin: 0 0 12px; }
     .top { font-size: 22px; }
     .from { flex-basis: 100%; }
     .from button { padding: 12px 0; }

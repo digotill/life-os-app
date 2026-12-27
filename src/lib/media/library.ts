@@ -16,7 +16,7 @@ const went = (paths: string[], one: string, says?: string) => (keys: string[]) =
   return keys;
 };
 
-export type Entry = { name: string; sub: string; rel: string; path: string; size: number; mtime: number; kind: string; bad: string; art: string };
+export type Entry = { name: string; sub: string; rel: string; path: string; size: number; mtime: number; kind: string; bad: string; art: string; /** the name of its small picture, and that picture when it is made; only a video has them */ key?: string; thumb?: string; /** online only: to read it would download it */ cloud?: boolean };
 export type Group = { name: string; items: Entry[] };
 export type Library = { root: string; movies: Entry[]; youtube: Entry[]; series: Group[]; anime: Group[]; manga: Group[]; comics: Group[] };
 export type Clip = { game: string; name: string; path: string; size: number; mtime: number; key: string; thumb: string; cloud: boolean; /** its preview is an old one of 320 px, to be made again */ small?: boolean; /** the film of a live photo (joinLive) */ live?: Clip; /** its name in an album, for one of the folders beside 03_Gaming */ named?: string };

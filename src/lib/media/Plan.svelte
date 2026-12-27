@@ -15,6 +15,7 @@
   import Select from "$lib/ui/Select.svelte";
   import { list as history, rate } from "./history-api";
   import { kindOf } from "./where-logic";
+  import { kindWord } from "./foryou-logic";
   import { openSteam, openTitle, planned, whereTo } from "./open.svelte";
   import { slug } from "./cover-logic";
   import { undo } from "$lib/undo.svelte";
@@ -25,7 +26,7 @@
   let { file, short = false, onall = () => {} }: { file: File; short?: boolean; onall?: () => void } = $props();
   // svelte-ignore state_referenced_locally
   const T = {
-    watch: { h: "Plan to watch", sec: "To watch", done: "Watched", types: [["movie", "Movie"], ["show", "Show"], ["anime", "Anime"]], ph: "Add a title to watch", sub: "Film or series", on: "Watch on", empty: "Nothing planned. Type a movie, show or anime above and press Enter." },
+    watch: { h: "Plan to watch", sec: "To watch", done: "Watched", types: [["movie", "Film"], ["show", "Series"], ["anime", "Anime"]], ph: "Add a title to watch", sub: "Film or series", on: "Watch on", empty: "Nothing planned. Type a film, series or anime above and press Enter." },
     reading: { h: "Plan to read", sec: "To read", done: "Read", types: [["manga", "Manga"], ["comic", "Comic"]], ph: "Add a title to read", sub: "Manga or comic", on: "Read on", empty: "Nothing planned. Type a manga or comic above and press Enter." },
     games: { h: "Plan to play", sec: "Backlog", done: "Played", types: [], ph: "Add a game to play", sub: "Game", on: "", empty: "Nothing planned. Type a game above and press Enter." },
   }[file];
@@ -71,7 +72,14 @@
     busy = false;
     input?.focus();
   }
-  const finish = (e: Entry) => run(async () => { await done(file, e, ymd(new Date())); listsChanged(); });
+  let going = ""; // the line that moves now: a second press at it does nothing
+  async function finish(e: Entry) {
+    if (going === e.raw) return true;
+    going = e.raw;
+    const ok = await run(async () => { await done(file, e, ymd(new Date())); listsChanged(); });
+    going = "";
+    return ok;
+  }
   const kindFor = (e: Entry) => (file === "games" ? "game" : e.tag || (file === "watch" ? "watch" : "read"));
   const open = (e: Entry) => run(async () => { await openTitle(e.title, kindFor(e)); });
 
@@ -100,7 +108,7 @@
   }
   const sure = new Sure();
   const id = (e: Entry) => `${e.title}:${e.line}`;
-  const meta = (e: Entry) => [e.tag, e.progress && place(e.progress), e.hours != null && hoursLabel(e.hours), ...e.extra, nextWords(e.title, e.tag)].filter((x) => x && !(file === "games" && x === "PC")).join(" · ");
+  const meta = (e: Entry) => [kindWord(e.tag), e.progress && place(e.progress), e.hours != null && hoursLabel(e.hours), ...e.extra, nextWords(e.title, e.tag)].filter((x) => x && !(file === "games" && x === "PC")).join(" · ");
 </script>
 
 {#if short}

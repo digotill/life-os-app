@@ -131,8 +131,8 @@ fn moment(day: &str, time: &str) -> i64 {
     let at = |t: &str| NaiveDateTime::parse_from_str(&format!("{day} {t}"), "%Y-%m-%d %H:%M").ok().and_then(|t| Local.from_local_datetime(&t).earliest());
     at(time).or_else(|| at("12:00")).map_or(0, |t| t.timestamp_millis())
 }
-fn of_life(b: Binned, shut: bool) -> One {
-    let from = if b.kept.starts_with(crate::recycle::AWAY) { b.from } else if b.from.is_empty() { "OneDrive".into() } else { format!("OneDrive/{}", b.from) };
+fn of_life(b: Binned, shut: bool, home: &str) -> One {
+    let from = if b.kept.starts_with(crate::recycle::AWAY) { b.from } else if b.from.is_empty() { home.into() } else { format!("{home}/{}", b.from) };
     let thing = Thing { key: life_key(&b.kept), at: moment(&b.day, &b.time), name: b.name, from, size: b.size, folder: b.folder, left: Some(b.left), text: b.text, lines: b.lines, ..Default::default() };
     One { thing, shut, lies: Lies::Life { kept: b.kept } }
 }
@@ -142,7 +142,7 @@ fn life(s: &mut Store) {
     let log = stamp(&crate::recycle::away_log());
     if s.away.0 != log || log.is_none() {
         for k in s.away.1.keys() { s.life.remove(k); }
-        s.away = (log, crate::recycle::away_list().into_iter().map(|b| { let o = of_life(b, false); (o.thing.key.clone(), Arc::new(o)) }).collect());
+        s.away = (log, crate::recycle::away_list().into_iter().map(|b| { let o = of_life(b, false, ""); (o.thing.key.clone(), Arc::new(o)) }).collect());
     }
     for (k, o) in &s.away.1 { s.life.entry(k.clone()).or_insert_with(|| o.clone()); }
 }
@@ -154,7 +154,7 @@ fn life_in(s: &mut Store, od: &Path, places: &Places, papers: impl Fn() -> HashS
     // OneDrive can hold it a moment. The list stays as it was then, and the next one who asks reads it again.
     let Ok(text) = crate::notes::raw(&file) else { s.log = None; return };
     let papers = papers();
-    s.life = crate::recycle::list_of(od, &text).into_iter().map(|b| { let shut = shut_in(&b, places, &papers); let o = of_life(b, shut); (o.thing.key.clone(), Arc::new(o)) }).collect();
+    s.life = crate::recycle::list_of(od, &text).into_iter().map(|b| { let shut = shut_in(&b, places, &papers); let o = of_life(b, shut, &places.label); (o.thing.key.clone(), Arc::new(o)) }).collect();
     s.log = log;
 }
 

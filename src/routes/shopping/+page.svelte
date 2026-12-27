@@ -28,7 +28,7 @@
   import Things from "$lib/shopping/Things.svelte";
   import { place } from "$lib/shopping/place";
   import { shop } from "$lib/shopping/shop.svelte";
-  import { albumSays, kindFor, past, sumOf, things, tileSays, wanted, type Album, type Thing } from "$lib/shopping/shop-logic";
+  import { albumSays, kindFor, past, priced, sumOf, things, tileSays, wanted, type Album, type Thing } from "$lib/shopping/shop-logic";
   import type { Pick, Typed } from "$lib/shopping/shopping";
   import { onBack } from "$lib/ui/back";
   import Select from "$lib/ui/Select.svelte";
@@ -157,8 +157,9 @@
   }
 
   const inIt = $derived(now ? (now.role === "groceries" ? now.open : now.things.length) : 0);
-  const wall = $derived(sumOf(albums.flatMap(wanted)));
-  const count = $derived(albums.reduce((n, a) => n + wanted(a).length, 0));
+  const all = $derived([...wanted({ things: shop.shown.loose }), ...albums.flatMap(wanted)]);
+  const wall = $derived(sumOf(all));
+  const count = $derived(all.length);
 </script>
 
 {#snippet pic(p: Cover | undefined, a: { name: string })}
@@ -183,7 +184,7 @@
               <li>
                 <span class="mini art-host"><Pic name={t.name} photo={t.photo} role={now?.role} /></span>
                 <span class="what"><b>{t.name}</b><span>{t.state === "got" ? "Bought" : "Let go"}{t.on ? ` ${new Date(`${t.on}T12:00`).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}` : ""}</span></span>
-                {#if t.price}<span class="paid">{t.price}</span>{/if}
+                {#if t.price}<span class="paid">{priced(t.price)}</span>{/if}
                 <button class="x" aria-label="Delete {t.name}" onclick={() => away(t)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 5l6 6M11 5l-6 6" /></svg></button>
               </li>
             {/each}
@@ -239,7 +240,7 @@
   {/if}
   {#if !shop.loaded}<div class="hold"><Skeleton id="shopping-wall" cards={5} min={180} /></div>
   {:else}
-    <div class="albums"><AlbumWall albums={tiles} last={haveTile} {pic} tell="Your shopping albums; press one to open, drag one to move." empty="No albums yet. Name one here, such as Books." onopen={openAlbum} onnew={newAlbum} onmove={(n, to) => shop.moveAlbum(n, to)} /></div>
+    <div class="albums pane bare"><AlbumWall albums={tiles} last={haveTile} {pic} tell="Your shopping albums; press one to open, drag one to move." empty="No albums yet. Name one here, such as Books." onopen={openAlbum} onnew={newAlbum} onmove={(n, to) => shop.moveAlbum(n, to)} /></div>
   {/if}
 {:else}
   <div bind:this={inside}>
@@ -300,7 +301,8 @@
   aside { position: sticky; top: calc(var(--top) + 12px); padding-top: 12px; }
   .none { display: grid; justify-items: start; gap: 10px; padding: 34px 0 40px; }
   .none p { margin: 0; font-size: 17px; font-weight: 600; }
-  .past { max-width: 980px; margin-top: 26px; }
+  .past { margin-top: 26px; }
+  :global(html[data-bg="pic"]) .past :global(.pane.bare) { margin-inline: 0; } /* the list over it stands at the edge */
   ul { list-style: none; margin: 0; padding: 0; }
   li { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto 28px; align-items: center; gap: 14px; min-height: 60px; }
   .mini { position: relative; width: 44px; height: 44px; border-radius: 12px; overflow: hidden; background: var(--hover); }

@@ -6,6 +6,7 @@ import { Draft, fresh, Lines } from "$lib/lists.svelte";
 import { Opened } from "$lib/opened.svelte";
 import { lastUsed, Order } from "$lib/used.svelte";
 import { renamed } from "$lib/steady";
+import { saveAll } from "$lib/mind/autosave";
 import { loose } from "$lib/shell/loose";
 import { tick } from "svelte";
 import { SvelteMap, SvelteSet } from "svelte/reactivity";
@@ -93,6 +94,9 @@ export class Desk extends Lines<Files> {
     if (g.is === "main") list.sort((a, b) => byTime(a.it.date, a.it.text, b.it.date, b.it.text));
     return { open: list.filter(here), done: list.filter((r) => !here(r)) };
   }
+
+  /** Opens a task or a head for a change, "" for none. What is open now is saved first; when that fails it stays, with its words. */
+  async turn(key: string) { if (await saveAll()) this.editing = key; }
 
   // ---- Tasks ----
 

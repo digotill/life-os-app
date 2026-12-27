@@ -2,7 +2,8 @@
 //! `%LOCALAPPDATA%\LifeOS\updates\2026-12-22.json`. After that it does not change. Weather, an official warning and "Claude has a
 //! problem now" are in `weather.json` beside it, and new every hour while the page is used.
 //!   net.rs, feed.rs   one source at a time, over https, with limits; its text made plain
-//!   world.rs          the world and the picture of the day from Wikipedia, Brazil from Agência Brasil, the UK from the BBC
+//!   world.rs          the world and the picture of the day from Wikipedia, Brazil from Agência Brasil, the UK from the BBC, others from theirs
+//!   countries.rs      whose home news the page shows (`news_countries`), with a newsroom for each
 //!   ai.rs             new models from Hugging Face with their real file sizes, company news, tools
 //!   editor.rs         the one question to Claude a day: public text in, checked lines out
 //!   small.rs, lists.rs  "Good to know", and the big games that are out, much cheaper or free
@@ -12,6 +13,7 @@
 //! Every source may fail. Its name then stands in `failed` and the rest of the page is made. The page only reads the files.
 
 mod ai;
+pub mod countries;
 mod editor;
 mod feed;
 pub mod fresh;
@@ -29,6 +31,7 @@ use crate::library::allow;
 use crate::notes::{root, write_atomic};
 use chrono::{DateTime, Days, Local, NaiveDate, NaiveDateTime, Timelike};
 use ai::{Ai, Extra};
+use countries::Country;
 use editor::{Before, Chosen, Section, Seen};
 pub use net::sane;
 use net::{fake, R};
@@ -58,6 +61,8 @@ pub struct AiStory {
     /// "model", "tool", "news" or "make".
     pub kind: String,
     #[serde(skip_serializing_if = "Option::is_none")] pub size_gb: Option<f64>,
+    /// The memory of the graphics card it was measured against.
+    #[serde(skip_serializing_if = "Option::is_none")] pub card_gb: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")] pub fits: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")] pub cloud: Option<bool>,
 }
@@ -95,11 +100,13 @@ pub struct Edition {
     #[serde(skip_serializing_if = "Option::is_none")] pub warning: Option<Warning>,
     #[serde(skip_serializing_if = "Option::is_none")] pub one: Option<Story>,
     pub world: Vec<Story>, pub brazil: Vec<Story>, pub uk: Vec<Story>, pub ai: Vec<AiStory>, pub good: Vec<Line>, pub out: Vec<Out>,
+    /// The news of the chosen countries, but for Brazil and the UK, which had a list of their own before there was a choice: by the names in countries.rs.
+    pub home: Vec<Followed>,
     /// The topics he follows. One without a story had nothing big; one that is not here did not come.
     pub topics: Vec<Followed>,
     #[serde(skip_serializing_if = "Option::is_none")] pub picture: Option<Picture>,
     #[serde(skip_serializing_if = "Option::is_none")] pub night: Option<Night>,
-    /// The parts still being made, by their names here: "one", "world", "brazil", "uk", "ai", "good", "out", "picture", and the topics by theirs.
+    /// The parts still being made, by their names here: "one", "world", "brazil", "uk", "ai", "good", "out", "picture", and the topics and the other countries by theirs.
     pub waiting: Vec<String>,
     /// The parts that were made for this day, also those with nothing in them. What he turns on later is not here, and is made then.
     pub made: Vec<String>,
@@ -109,7 +116,7 @@ pub struct Edition {
     #[serde(skip_serializing_if = "Option::is_none")] pub claude: Option<String>,
 }
 
-/// One topic of the page: its name in `topics.rs`, and two stories at most.
+/// One topic or country of the page: its name in `topics.rs` or `countries.rs`, and two stories at most.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
 #[serde(default)]
 pub struct Followed { pub id: String, pub stories: Vec<Story> }
@@ -117,28 +124,28 @@ pub struct Followed { pub id: String, pub stories: Vec<Story> }
 /// The parts of a page before there were topics.
 const PARTS: [&str; 8] = ["one", "world", "brazil", "uk", "ai", "good", "out", "picture"];
 const GOOD: usize = 4;
-/// The big story and two more of the world: only the biggest, and what touches the UK or Brazil. The page shows them all as "News".
+/// The big story and two more of the world: only the biggest, and what touches the chosen countries. The page shows them all as "News".
 const WORLD: usize = 3;
 /// A topic is a small part: only the biggest.
 const TOPIC: usize = 2;
 
 impl Edition {
     /// Every story, with the AI ones as stories.
-    fn stories(&self) -> impl Iterator<Item = &Story> { self.one.iter().chain(&self.world).chain(&self.brazil).chain(&self.uk).chain(self.ai.iter().map(|a| &a.story)).chain(self.topics.iter().flat_map(|t| &t.stories)) }
+    fn stories(&self) -> impl Iterator<Item = &Story> { self.one.iter().chain(&self.world).chain(&self.brazil).chain(&self.uk).chain(self.home.iter().flat_map(|h| &h.stories)).chain(self.ai.iter().map(|a| &a.story)).chain(self.topics.iter().flat_map(|t| &t.stories)) }
     fn empty(&self) -> bool { self.stories().next().is_none() && self.good.is_empty() && self.out.is_empty() && self.picture.is_none() && self.topics.is_empty() }
 
     fn has(&self, part: &str) -> bool {
         match part {
             "one" => self.one.is_some(), "world" => !self.world.is_empty(), "brazil" => !self.brazil.is_empty(), "uk" => !self.uk.is_empty(),
             "ai" => !self.ai.is_empty(), "good" => !self.good.is_empty(), "out" => !self.out.is_empty(), "picture" => self.picture.is_some(),
-            id => self.topics.iter().any(|t| t.id == id),
+            id => self.topics.iter().any(|t| t.id == id) || self.home.iter().any(|h| h.id == id && !h.stories.is_empty()),
         }
     }
     /// The stories that stand in this part. The big one is of the world.
     fn of(&self, part: &str) -> Vec<&Story> {
         match part {
             "world" => self.one.iter().chain(&self.world).collect(), "brazil" => self.brazil.iter().collect(), "uk" => self.uk.iter().collect(),
-            "ai" => self.ai.iter().map(|a| &a.story).collect(), id => self.topics.iter().filter(|t| t.id == id).flat_map(|t| &t.stories).collect(),
+            "ai" => self.ai.iter().map(|a| &a.story).collect(), id => self.topics.iter().chain(&self.home).filter(|t| t.id == id).flat_map(|t| &t.stories).collect(),
         }
     }
 
@@ -203,7 +210,7 @@ fn prune(dir: &Path, today: NaiveDate) {
 }
 
 /// The parts that are on, by their names in the edition.
-fn wanted() -> Vec<String> { topics::wanted(&crate::settings::read()["updates_topics"]) }
+fn wanted(settings: &serde_json::Value, home: &[&'static Country]) -> Vec<String> { topics::wanted(&settings["updates_topics"], &home.iter().map(|c| c.part).collect::<Vec<_>>()) }
 
 /// The parts that this day has. A page of an older version did not write them down: it has all there were.
 fn made(s: &Saved) -> Vec<String> {
@@ -249,7 +256,7 @@ fn less(dir: &Path, topic: &str, back: bool, today: NaiveDate) -> R<()> {
 /// The page as the user sees it: without the topics he hid, and with what is new since the morning.
 fn view(mut e: Edition, hidden: &BTreeMap<String, NaiveDate>) -> Edition {
     let off = |s: &Story| hidden.contains_key(&s.topic.to_lowercase());
-    for v in [&mut e.world, &mut e.brazil, &mut e.uk] { v.retain(|s| !off(s)); }
+    for v in [&mut e.world, &mut e.brazil, &mut e.uk].into_iter().chain(e.home.iter_mut().map(|h| &mut h.stories)) { v.retain(|s| !off(s)); }
     e.ai.retain(|a| !off(&a.story));
     if e.one.as_ref().is_some_and(&off) { e.one = if e.world.is_empty() { None } else { Some(e.world.remove(0)) }; }
     e
@@ -345,14 +352,16 @@ fn run(by_hand: bool) -> R<bool> {
     let (d, day) = (dir(), edition_day(now.naive_local()));
     let mut old = load(&d, day);
     let by_hand = old.as_mut().is_some_and(|s| key_came(s, crate::claude::key::there())) || by_hand;
-    let want = wanted();
+    let settings = crate::settings::read();
+    let home = countries::chosen(&settings["news_countries"]);
+    let want = wanted(&settings, &home);
     let parts = due(old.as_ref(), now.timestamp(), by_hand, &want);
     if parts.is_empty() { return Ok(false); }
     if fake().is_none() && !crate::code::online() { return Err("You are offline. Life OS looks again when you have internet.".into()); } // nothing was tried
     let mut s = old.unwrap_or_default();
     begin(&mut s, &parts, now);
     save(&d, day, &s)?;
-    let desk = Desk { dir: d.clone(), day, now, saved: Mutex::new(s) };
+    let desk = Desk { dir: d.clone(), day, now, home, saved: Mutex::new(s) };
     std::thread::scope(|t| { t.spawn(fresh::renew); desk.make(&parts); });
     let mut s = desk.saved.into_inner().unwrap_or_else(|e| e.into_inner());
     // no source answered at all, as on a train with a sign-in page: this was no edition, and the next look tries again
@@ -381,13 +390,13 @@ fn key_came(s: &mut Saved, there: bool) -> bool {
 
 /// What did not come: the parts that have nothing because of it, then each source once. Claude has a line of its own.
 fn failed(s: &Saved) -> Vec<String> {
-    let mut out: Vec<String> = PARTS.iter().copied().chain(topics::TOPICS.iter().map(|t| t.id)).filter(|p| !s.edition.has(p) && s.fails.iter().any(|(part, _)| part == p)).map(String::from).collect();
+    let mut out: Vec<String> = PARTS.iter().copied().chain(topics::TOPICS.iter().map(|t| t.id)).chain(countries::ALL.iter().map(|c| c.part).filter(|c| !PARTS.contains(c))).filter(|p| !s.edition.has(p) && s.fails.iter().any(|(part, _)| part == p)).map(String::from).collect();
     for (_, f) in &s.fails { if !out.contains(f) && f != "Claude" { out.push(f.clone()); } }
     out
 }
 
 /// Where an edition is put together. Each part is saved when it is ready, and the page hears of it.
-struct Desk { dir: PathBuf, day: NaiveDate, now: DateTime<Local>, saved: Mutex<Saved> }
+struct Desk { dir: PathBuf, day: NaiveDate, now: DateTime<Local>, /** the countries whose news the page shows */ home: Vec<&'static Country>, saved: Mutex<Saved> }
 
 impl Desk {
     /// A part is ready: `put` lays it on the page. `fails` are the sources that did not answer.
@@ -412,7 +421,7 @@ impl Desk {
         let due = |p: &str| parts.iter().any(|x| x == p);
         let follow: Vec<&'static topics::Topic> = parts.iter().filter_map(|p| topics::topic(p)).collect();
         let found = std::thread::scope(|t| {
-            if due("uk") { t.spawn(|| self.uk()); }
+            for c in parts.iter().filter_map(|p| countries::part(p)).filter(|c| c.room.is_some()) { t.spawn(move || self.home(c)); }
             if due("good") { t.spawn(|| self.good()); }
             if due("out") { t.spawn(|| self.out()); }
             (!follow.is_empty() || ["one", "world", "brazil", "ai", "picture"].iter().any(|p| due(p))).then(|| self.news(&due, &follow))
@@ -421,15 +430,18 @@ impl Desk {
         if let Some((found, said)) = found { self.follow(&follow, found, &said); }
     }
 
-    fn uk(&self) {
+    /// The newsroom of one country: links in its own order, never a word of it to Claude.
+    fn home(&self, c: &'static Country) {
         let mut told = topics::told(&self.earlier());
-        told.extend(self.beside("uk"));
-        match world::uk(&|line| topics::repeats("", line, None, &told)) {
-            Ok(l) => self.ready("uk", vec![], |s| {
+        told.extend(self.beside(c.part));
+        match world::home(c, &|line| topics::repeats("", line, None, &told)) {
+            Ok(l) => self.ready(c.part, vec![], |s| {
                 for (x, _) in &l { s.seen.insert(format!("bbc {}", x.id), Seen { line: x.line.clone(), title: String::new() }); }
-                s.edition.uk = l.iter().map(|x| x.0.clone()).collect(); s.more.extend(l.into_iter().map(|(x, more)| (x.id, more)));
+                let stories: Vec<Story> = l.iter().map(|x| x.0.clone()).collect();
+                if c.part == "uk" { s.edition.uk = stories; } else { s.edition.home.retain(|h| h.id != c.part); s.edition.home.push(Followed { id: c.part.into(), stories }); }
+                s.more.extend(l.into_iter().map(|(x, more)| (x.id, more)));
             }),
-            Err(e) => self.ready("uk", vec![miss("BBC", &e)], |_| {}),
+            Err(e) => self.ready(c.part, vec![miss(c.room.as_ref().map_or("", |r| r.name).trim_end_matches(" News"), &e)], |_| {}),
         }
     }
 
@@ -512,7 +524,7 @@ impl Desk {
             let got = t.spawn(|| topics::fetch(follow, self.now));
             let ai = t.spawn(|| if due("ai") { ai::all(self.now) } else { Ai::default() });
             let brazil = t.spawn(|| if due("brazil") { world::brazil() } else { Ok(vec![]) });
-            (wiki_due.then(|| world::wikipedia(self.now)), brazil.join().unwrap_or(Err("stopped".into())), ai.join().unwrap_or_default(), got.join().unwrap_or_default())
+            (wiki_due.then(|| world::wikipedia(self.now, &self.home)), brazil.join().unwrap_or(Err("stopped".into())), ai.join().unwrap_or_default(), got.join().unwrap_or_default())
         });
         let mut sides = None;
         let (mut shot, mut raws) = (None, [vec![], vec![], ai.stories]);
@@ -560,7 +572,7 @@ impl Desk {
         let any = sections.iter().any(|s| !s.raws.is_empty()); // a morning with no internet does not use up the day's question
         let asked = { let mut s = self.lock(); let asked = s.asked; s.asked = asked || any; s.edition.claude = None; let _ = save(&self.dir, self.day, &s); asked };
         if !asked && any {
-            match editor::ask(sections, before) {
+            match editor::ask(sections, before, &self.home) {
                 Ok(o) => out = o,
                 Err(e) => { let e = e.to_string(); miss("Claude", &e); let mut s = self.lock(); s.asked = false; s.edition.claude = Some(e); }
             }
@@ -717,7 +729,7 @@ mod tests {
     #[test]
     fn the_page_gets_the_names_of_the_contract() {
         let e = Edition { date: "2026-12-22".into(), made_at: "2026-12-22T07:02:00-03:00".into(), one: Some(Story { is_new: Some("New since Monday: x.".into()), ..story("w", "War") }),
-            ai: vec![AiStory { story: story("a", "New models"), kind: "model".into(), size_gb: Some(12.4), fits: Some(true), cloud: None }], ..Edition::default() };
+            ai: vec![AiStory { story: story("a", "New models"), kind: "model".into(), size_gb: Some(12.4), card_gb: Some(16.0), fits: Some(true), cloud: None }], ..Edition::default() };
         let v = serde_json::to_value(&e).unwrap();
         assert!(v["madeAt"].is_string() && v["one"]["isNew"].is_string() && v["one"].get("picture").is_none() && v.get("warning").is_none() && v.get("night").is_none());
         assert_eq!((v["ai"][0]["sizeGb"].as_f64(), v["ai"][0]["fits"].as_bool(), v["ai"][0]["line"].as_str(), v["ai"][0].get("cloud")), (Some(12.4), Some(true), Some("Line of a."), None));
@@ -765,7 +777,7 @@ mod tests {
 
     /// A whole edition from the saved samples, as the background makes it from the real answers.
     pub(super) fn made(t: &Path, day: &str, parts: &[&str]) -> Saved {
-        let desk = Desk { dir: t.to_path_buf(), day: d(day), now: morning(day), saved: Mutex::new(load(t, d(day)).unwrap_or_default()) };
+        let desk = Desk { dir: t.to_path_buf(), day: d(day), now: morning(day), home: countries::chosen(&serde_json::Value::Null), saved: Mutex::new(load(t, d(day)).unwrap_or_default()) };
         let parts: Vec<String> = parts.iter().map(|p| p.to_string()).collect();
         begin(&mut desk.lock(), &parts, Local::now());
         desk.make(&parts);
@@ -816,6 +828,20 @@ mod tests {
     }
 
     #[test]
+    fn another_country_has_its_own_part_and_no_word_of_it_goes_to_claude() {
+        let t = tmp("country");
+        let s = made(&t, "2026-12-22", &["one", "world", "ie", "fr"]);
+        assert_eq!(s.edition.of("ie").iter().map(|x| x.line.as_str()).collect::<Vec<_>>(), ["New sample hospital opens its doors"]);
+        assert!(s.edition.made.contains(&"ie".to_string()) && s.edition.uk.is_empty() && s.edition.has("ie") && !s.edition.has("fr"));
+        assert!(["fr", "franceinfo"].iter().all(|f| s.edition.failed.iter().any(|x| x == f)), "{:?}", s.edition.failed);
+        assert!(!editor::SENT.lock().unwrap().join("\n").contains("sample hospital"));
+        assert!(view(s.edition, &[("ireland".to_string(), d("2026-12-22"))].into()).home.iter().all(|h| h.stories.is_empty()), "less of this");
+        // a country that was chosen later is made for the same day
+        assert_eq!(super::due(Some(&Saved { edition: Edition { made_at: "x".into(), ..Edition::default() }, ..Saved::default() }), 9, false, &["uk".to_string(), "us".to_string()]), ["us"]);
+        let _ = fs::remove_dir_all(&t);
+    }
+
+    #[test]
     fn the_topics_say_what_is_big_and_nothing_twice() {
         let t = tmp("topics");
         // the big games part has the same game: the topic Games does not say it again
@@ -842,7 +868,7 @@ mod tests {
 
     #[test]
     fn a_page_made_after_midnight_speaks_of_its_own_day() {
-        let desk = |h: u32, day: &str| Desk { dir: PathBuf::new(), day: d(day), now: d("2026-12-23").and_hms_opt(h, 30, 0).unwrap().and_local_timezone(Local).unwrap(), saved: Mutex::default() };
+        let desk = |h: u32, day: &str| Desk { dir: PathBuf::new(), day: d(day), now: d("2026-12-23").and_hms_opt(h, 30, 0).unwrap().and_local_timezone(Local).unwrap(), home: vec![], saved: Mutex::default() };
         assert_eq!(desk(0, "2026-12-22").at().naive_local(), at("2026-12-22 23:59"));
         assert_eq!(desk(8, "2026-12-23").at().naive_local(), at("2026-12-23 08:30"));
     }

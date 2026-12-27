@@ -78,7 +78,7 @@ pub fn topic(id: &str) -> Option<&'static Topic> { TOPICS.iter().find(|t| t.id =
 
 // ---- The choice of the user ----
 
-/// The parts of the page that he can turn on and off, besides the topics. "news" is the big story, the world, Brazil and the UK.
+/// The parts of the page that he can turn on and off, besides the topics. "news" is the big story, the world and the chosen countries.
 const PARTS: [&str; 5] = ["news", "ai", "out", "good", "picture"];
 /// On until he chooses: all there was, and the two he named.
 const FIRST: [&str; 7] = ["news", "ai", "out", "anime", "games", "good", "picture"];
@@ -88,12 +88,12 @@ pub fn valid(v: &Value) -> bool {
     v.as_array().is_some_and(|l| { let mut had = BTreeSet::new(); l.iter().all(|t| t.as_str().is_some_and(|t| (PARTS.contains(&t) || topic(t).is_some()) && had.insert(t))) })
 }
 
-/// The parts to make, by their names in the edition. What is off is not here, so nothing of it is asked for.
-pub fn wanted(setting: &Value) -> Vec<String> {
+/// The parts to make, by their names in the edition; `home` are those of the countries. What is off is not here, so nothing of it is asked for.
+pub fn wanted(setting: &Value, home: &[&'static str]) -> Vec<String> {
     let on: Vec<&str> = match setting.as_array() { Some(l) => l.iter().filter_map(Value::as_str).collect(), None => FIRST.to_vec() };
     let mut out: Vec<String> = vec![];
     for t in on {
-        let parts: &[&str] = if t == "news" { &["one", "world", "brazil", "uk"] } else { &[t] };
+        let parts = if t == "news" { [&["one", "world"], home].concat() } else { vec![t] };
         for p in parts { if (PARTS.contains(&t) || topic(t).is_some()) && !out.iter().any(|o| o == p) { out.push(p.to_string()); } }
     }
     out
@@ -471,9 +471,9 @@ mod tests {
 
     #[test]
     fn a_topic_that_is_off_is_never_asked_for() {
-        assert_eq!(wanted(&Value::Null), ["one", "world", "brazil", "uk", "ai", "out", "anime", "games", "good", "picture"]);
-        assert_eq!(wanted(&obj!(["f1", "news", "f1", "gossip", 5])), ["f1", "one", "world", "brazil", "uk"]);
-        assert!(wanted(&obj!([])).is_empty());
+        assert_eq!(wanted(&Value::Null, &["brazil", "uk"]), ["one", "world", "brazil", "uk", "ai", "out", "anime", "games", "good", "picture"]);
+        assert_eq!(wanted(&obj!(["f1", "news", "f1", "gossip", 5]), &["us"]), ["f1", "one", "world", "us"]);
+        assert!(wanted(&obj!([]), &["us"]).is_empty());
         assert!(valid(&obj!([])) && valid(&obj!(["f1", "news"])) && !valid(&obj!(["f1", "f1"])) && !valid(&obj!(["gossip"])) && !valid(&obj!("f1")) && !valid(&Value::Null));
         let got = fetch(&[topic("anime").unwrap()], now());
         assert_eq!(got.feeds.iter().map(|f| f.0.name).collect::<Vec<_>>(), ["Anime News Network", "MyAnimeList"]);

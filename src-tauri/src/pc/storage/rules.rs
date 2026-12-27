@@ -86,7 +86,7 @@ pub struct At {
 /// Where a folder goes that is not simply in the one above it.
 pub struct Goes { pub at: At, pub spot: Option<Spot>, /** a part of its block that holds it together with others */ pub group: Option<String> }
 
-pub struct Map { spots: HashMap<String, Spot>, data: Vec<String>, life: Vec<String>, onedrive: String }
+pub struct Map { spots: HashMap<String, Spot>, data: Vec<String>, life: Vec<String>, onedrive: String, /** other computers see it too */ synced: bool }
 
 /// The names programs give to what they can make again.
 fn cache(name: &str) -> bool {
@@ -122,7 +122,7 @@ impl Map {
             put(&format!(r"{}\{}", k.profile, crate::review::FOLDER), Block::Photos, Some("Photos to look at"));
         }
         // OneDrive first: the folders in it that have a block of their own come after it.
-        put(&k.onedrive, Block::Documents, Some("OneDrive"));
+        put(&k.onedrive, Block::Documents, None);
         put(&k.documents, Block::Documents, None);
         put(&k.desktop, Block::Documents, None);
         put(&k.downloads, Block::Downloads, None);
@@ -147,7 +147,7 @@ impl Map {
         data.extend(k.programs.iter().map(|p| low(p)));
         data.retain(|p| !p.is_empty());
         let life = [&k.life, &k.photos, &k.clips, &k.shots].iter().map(|p| low(p)).filter(|p| !p.is_empty()).collect();
-        Map { spots, data, life, onedrive: low(&k.onedrive) }
+        Map { spots, data, life, onedrive: low(&k.onedrive), synced: crate::homedir::synced(std::path::Path::new(&k.onedrive)) }
     }
 
     /// What is at the top of a disk.
@@ -162,8 +162,8 @@ impl Map {
         let mut at = up;
         at.data |= self.data.iter().any(|d| d == path);
         at.life |= self.life.iter().any(|d| d == path);
-        at.cloud |= path == self.onedrive;
-        if name.starts_with('_') && (up.life || up.cloud && path.rsplit_once('\\').is_some_and(|(dir, _)| dir == self.onedrive)) {
+        at.cloud |= self.synced && path == self.onedrive;
+        if name.starts_with('_') && (up.life || path.rsplit_once('\\').is_some_and(|(dir, _)| dir == self.onedrive)) {
             let spot = self.spots.get(path).cloned();
             at.closed = true;
             if let Some(s) = &spot { at.block = s.block; }

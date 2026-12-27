@@ -4,8 +4,8 @@ import assert from "node:assert/strict";
 import { deflateRawSync } from "node:zlib";
 import { openZip, pageEntries, extract } from "../src/lib/media/zip.ts";
 import { isTall, kept, near, pageUnder } from "../src/lib/media/strip-logic.ts";
-import { SHOPS, gamesWithTime, sinceWords } from "../src/lib/media/games-logic.ts";
-import { begunFirst, hours, nearEnd, skipEnd, resumeAt, clock, bytes, resumeIndex, newestIndex, startPage, clipDate, sortClips, sortOf, ytLink, span, tonight, stretch, swipeEnd, openedLast, patched } from "../src/lib/media/lib-logic.ts";
+import { SHOPS, capturesOf, gamesWithTime, lastDay, listed, shortHours, sinceWords, weekBars } from "../src/lib/media/games-logic.ts";
+import { counted, begunFirst, hours, nearEnd, skipEnd, resumeAt, clock, bytes, resumeIndex, newestIndex, startPage, clipDate, sortClips, sortOf, ytLink, span, tonight, stretch, swipeEnd, openedLast, patched } from "../src/lib/media/lib-logic.ts";
 
 function zip(files, comment = "") {
   const parts = [], dir = [];
@@ -127,7 +127,7 @@ test("what he began stands first, the last one opened on top, and a finished one
 });
 
 test("games stand in the order they were played, with the time beside them", () => {
-  assert.deepEqual([90, 2400, 3569, 3570, 5400, 36_000].map(hours), ["2 min", "40 min", "59 min", "1 hour", "2 hours", "10 hours"]);
+  assert.deepEqual([90, 2400, 3569, 3570, 5400, 36_000].map(hours), ["2 min", "40 min", "59 min", "1 hour", "1 h 30 min", "10 hours"]);
   const g = (name, shop) => ({ name, shop, played: name });
   const t = (game, week, total, last) => ({ game, week, total, last });
   const got = gamesWithTime([g("New", "steam"), g("Old", "epic"), g("Now", ""), g("Siege", null)], [t("Old", 0, 7200, "2026-11-02"), t("Now", 36_000, 90_000, "2026-12-23"), t("Gone", 60, 60, "2026-12-23")]);
@@ -138,6 +138,27 @@ test("games stand in the order they were played, with the time beside them", () 
   assert.equal(sinceWords(t("x", 3600, 3600, "2026-12-22"), now), "1 hour this week, last played yesterday");
   assert.equal(sinceWords(t("x", 0, 7200, "2026-11-02"), now), "2 hours in all, last played on 2 November");
   assert.equal(sinceWords(t("x", 0, 7200, "2025-01-02"), now), "2 hours in all, last played on 2 January 2025");
+});
+
+test("the list of games: three orders, a name without its marks, the hours and the last day", () => {
+  const g = (name, total) => ({ name, time: total ? { game: name, week: 0, total, last: "2026-12-01" } : undefined });
+  const all = [g("R.E.P.O.", 100), g("Ábaco 10", 900), g("Zed", 0), g("Abaco 9", 500)], names = (l) => l.map((x) => x.name);
+  assert.deepEqual(names(listed(all, "played")), names(all));
+  assert.deepEqual(names(listed(all, "time")), ["Ábaco 10", "Abaco 9", "R.E.P.O.", "Zed"]);
+  assert.deepEqual(names(listed(all, "name")), ["Abaco 9", "Ábaco 10", "R.E.P.O.", "Zed"]);
+  assert.deepEqual([names(listed(all, "played", "repo")), names(listed(all, "name", "ABACO"))], [["R.E.P.O."], ["Abaco 9", "Ábaco 10"]]);
+  assert.deepEqual([2400, 3570, 431_000, 4_500_000].map(shortHours), ["40 min", "1 h", "120 h", "1,250 h"]);
+  const now = new Date(2026, 11, 23, 1, 30);
+  assert.deepEqual(["2026-12-23", "2026-12-22", "2026-12-17", "2026-12-16", "2025-01-02"].map((d) => lastDay(d, now)), ["Today", "Yesterday", "Thursday", "16 December", "2 January 2025"]);
+});
+
+test("the page of a game: its week, and only what was captured in it", () => {
+  assert.deepEqual([weekBars(undefined), weekBars([0, 0, 0, 0, 0, 0, 0]), weekBars([60])], [[], [], []], "no bars for days nobody knows");
+  assert.deepEqual(weekBars([0, 5400, 0, 0, 0, 0, 0]).slice(0, 2), [{ value: 0, label: "M", tip: "Monday: not played", hi: false }, { value: 5400, label: "T", tip: "Tuesday: 1 h 30 min", hi: true }]);
+  const c = (game, name, mtime) => ({ game, name, mtime });
+  const all = [c("rdr2", "old", 1), c("Red Dead Redemption", "other", 9), c("Red Dead Redemption 2", "new", 5), c("Desktop", "x", 7)];
+  assert.deepEqual(capturesOf(all, "Red Dead Redemption 2").map((x) => x.name), ["new", "old"]);
+  assert.deepEqual(capturesOf(all, "!"), []);
 });
 
 test("a webtoon is known by its tall pages, and the strip knows the page in front", () => {
@@ -160,6 +181,11 @@ test("a swipe counts when it is long, or quick the same way", () => {
   assert.equal(swipeEnd(-40, -1.2, 90), true);
   assert.equal(swipeEnd(-40, 1.2, 90), false); // flicked back again
   assert.equal(swipeEnd(-10, -2, 90), false);
+});
+
+test("a chapter that cannot be opened does not count", () => {
+  const [a, b] = [{ kind: "cbz" }, { kind: "cbr" }];
+  assert.deepEqual([counted([a, b]), counted([b])], [[a], [b]]);
 });
 
 test("a title opened again is the last one, so Continue shows it", () => {

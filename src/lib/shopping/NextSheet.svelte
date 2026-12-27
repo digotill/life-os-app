@@ -5,7 +5,7 @@
   import Skeleton from "$lib/ui/Skeleton.svelte";
   import Pic from "./Pic.svelte";
   import Said from "./Said.svelte";
-  import type { Album, Thing } from "./shop-logic";
+  import { priced, type Album, type Thing } from "./shop-logic";
   import { nexts, whatNext, type Next, type Pick } from "./shopping";
 
   let { key, find, onopen, onclose }: { /** the list and the day: the same ones get the same answer */ key: string; find: (p: Pick) => { t: Thing; role: Album["role"] } | undefined; onopen: (p: Pick) => void; onclose: () => void } = $props();
@@ -39,7 +39,7 @@
                 <span class="pic art-host"><Pic name={p.name} photo={of?.t.photo} role={of?.role} /></span>
                 <span class="what">
                   <b>{p.name}</b>
-                  <span class="in">{[p.album, of?.t.price].filter(Boolean).join(", ")}</span>
+                  <span class="in">{[p.album, of && priced(of.t.price)].filter(Boolean).join(", ")}</span>
                   <span class="why">{p.why}</span>
                 </span>
               </button>

@@ -11,6 +11,8 @@
   import { palettes, theme, choosePalette, setScheme, schemeIsDark, type SchemePick } from "$lib/theme.svelte";
   import Segmented from "$lib/settings/Segmented.svelte";
   import ThemeCard from "$lib/settings/ThemeCard.svelte";
+  import { askAgain } from "$lib/setup/state.svelte";
+  import { onPhone } from "$lib/phone";
   import { startTutorial } from "$lib/tutorial/tutorial.svelte";
 
   const schemes: { v: SchemePick; label: string }[] = [{ v: "light", label: "Light" }, { v: "dark", label: "Dark" }, { v: "auto", label: "Match Windows" }];
@@ -49,10 +51,11 @@
 <header class="page-head">
   <div>
     <h1 class="page-title rise" style="--d: 40ms">Start here</h1>
-    <p class="page-sub rise" style="--d: 70ms">{done} of {list.length} steps done. Most take a minute.</p>
+    <p class="page-sub rise" style="--d: 70ms">{done} of {list.length} steps done</p>
   </div>
   <div class="acts rise" style="--d: 70ms">
     <button class="btn" onclick={startTutorial}>Start tutorial</button>
+    {#if !onPhone()}<button class="btn" onclick={askAgain}>Set up again</button>{/if}
     <a class="btn" href="/">Back to Overview</a>
   </div>
   <HeadArt name="empty/start" />
@@ -77,10 +80,10 @@
         {#if !s.done || open[s.title]}
           <div class="ctl">
             {#if s.inline === "look"}
-              <Segmented label="Light or dark" options={schemes} value={theme.scheme} onchange={setScheme} />
+              <Segmented label="Light or dark" options={schemes} value={theme.scheme} onchange={(v) => { open[s.title] = true; setScheme(v); }} />
               <div class="grid">
                 {#each palettes() as t (t.id)}
-                  <ThemeCard id={t.id} label={t.label} dark={schemeIsDark()} on={t.id === theme.palette && chosen} onpick={() => choosePalette(t.id)} />
+                  <ThemeCard id={t.id} label={t.label} dark={schemeIsDark()} on={t.id === theme.palette && chosen} onpick={() => { open[s.title] = true; choosePalette(t.id); }} />
                 {/each}
               </div>
             {/if}
@@ -94,7 +97,7 @@
   {/each}
 </ol>
 
-<p class="tip rise" style="--d: 150ms">Each step ticks itself once its data is there. Everything is saved as plain Markdown in your OneDrive. A page you will not use: right click its name in the menu to hide it. Edit on Overview moves its cards or takes them out.</p>
+<p class="tip pane bare rise" style="--d: 150ms">Each step ticks itself once its data is there. Everything is saved as plain Markdown in your own folder. A page you will not use: right click its name in the menu to hide it. Edit on Overview moves its cards or takes them out.</p>
 
 <style>
   .problem { margin: 0 0 12px; color: var(--accent); font-size: 12px; }

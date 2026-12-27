@@ -247,7 +247,7 @@
     <h1 class="page-title rise" style="--d: 40ms">{ready && total.length ? many(total.length) : "Bin"}</h1>
     <p class="page-sub rise" style="--d: 70ms">
       {#if ready}{total.length ? `${room(size)}.` : notAll ? "Nothing that can be read now." : count ? "Only private things are in it." : ""}
-        {#if !web && (total.length || count || odd)}To empty the bin, <button class="link" onclick={viaWindows}>open it in Windows</button>.{/if}
+        {#if !web && (total.length || count || odd)}<button class="link" onclick={viaWindows}>Empty it in Windows.</button>{/if}
       {:else}Reading the bin{/if}
     </p>
   </div>
@@ -333,7 +333,8 @@
 
 <style>
   .does { display: flex; align-items: center; justify-content: flex-end; gap: 10px 16px; }
-  .link { position: relative; padding: 0; font-weight: 650; color: var(--accent); }
+  .link { position: relative; padding: 0; text-align: start; font-weight: 650; color: var(--accent); }
+  .link, .open { text-shadow: inherit; } /* a button drops the patch of page colour that bare words have on a wallpaper */
   .link::before { content: ""; position: absolute; inset: -12px -4px; }
   .put { margin: -8px 0 14px; }
   .again { margin: -4px 0 12px; }
@@ -368,12 +369,13 @@
   .mark .own { fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
 
   /* A picture with its words under it. */
-  .shot { position: relative; display: block; width: 100%; aspect-ratio: 4 / 3; border-radius: 14px; overflow: hidden; background: var(--hover); transition: transform 140ms var(--ease-out); }
+  .shot { text-shadow: none; position: relative; display: block; width: 100%; aspect-ratio: 4 / 3; border-radius: 14px; overflow: hidden; background: var(--hover); transition: transform 140ms var(--ease-out); }
   .shot .fmt, .shot .mark { position: absolute; bottom: 7px; padding: 1px 8px; border-radius: 999px; background: var(--glass-solid); color: var(--ink); }
   .shot .fmt { left: 7px; }
   .shot .mark { right: 7px; min-height: 20px; font-size: 12px; }
   .shot .mark:not(.life) svg { fill: var(--ink); }
   .tile .tx { padding: 7px 40px 0 3px; }
+  :global(html[data-bg="pic"]) .tile .tx { margin-top: 5px; padding: 4px 40px 5px 10px; border-radius: 12px; background: color-mix(in oklab, var(--card) 80%, transparent); } /* no blur: a wall of these scrolls */
   .tile.on .shot { transform: scale(0.93); }
   .tile .back { right: -4px; bottom: 12px; }
   .tile .chk { top: 8px; left: 8px; }

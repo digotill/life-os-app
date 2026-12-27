@@ -1,90 +1,73 @@
-<!-- One show, manga or comic: its cover, how far you are, and every episode or chapter. -->
+<!-- The page of one title he has as files: a film, a series, an anime, a manga or a comic. On top its picture with how far he is and one button,
+     under it what is in it, and beside that his score and what is known of it. -->
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import type { Entry, Group } from "./library";
-  import { prog } from "./progress.svelte";
-  import { resumeIndex } from "./lib-logic";
+  import { url, type Entry } from "./library";
+  import { lengths, prog } from "./progress.svelte";
+  import { counted, resumeIndex } from "./lib-logic";
+  import { beganAt, begunOf, ctaOf, doneOf, factsOf, isRead, kindWord, saidOf } from "./said-logic";
+  import { wideOf } from "./covers.svelte";
+  import { duration } from "./thumbs";
+  import { onPhone } from "$lib/phone";
   import { inner } from "./dialog";
-  import { stoodOpen } from "./case";
   import { leftAt } from "$lib/motion";
-  import Cover from "./Cover.svelte";
+  import Banner from "./Banner.svelte";
+  import EpisodeRows from "./EpisodeRows.svelte";
+  import Facts from "./Facts.svelte";
+  import Score from "./Score.svelte";
+  import Two from "./Two.svelte";
   import WatchOn from "./WatchOn.svelte";
-  import Meter from "$lib/viz/Meter.svelte";
 
-  let { group, kind, unit, done, label, onback, onplay, onhistory, tools, row, off = () => false, note = "" }: {
-    group: Group; kind: string; unit: "episode" | "chapter"; /** Watched or Read */ done: string; label: (e: Entry) => string;
-    onback: () => void; onplay: (n: number) => void; onhistory: () => void;
-    tools?: Snippet; row?: Snippet<[Entry]>; /** cannot be opened */ off?: (e: Entry) => boolean; note?: string;
+  let { title, onback, onplay, onhistory, onmark, tools, fix, more, off = () => false, why = () => "", hint = "" }: {
+    title: { name: string; /** movie, series, anime, manga or comic */ kind: string; items: Entry[] }; onback: () => void; onplay: (n: number) => void; onhistory: () => void; /** a tick on a row */ onmark?: (e: Entry) => void;
+    /** more in the card with the score */ tools?: Snippet; /** what mends a file that cannot be opened */ fix?: Snippet<[Entry]>; /** what stands under a film, which has no rows */ more?: Snippet;
+    /** cannot be opened */ off?: (e: Entry) => boolean; /** and why */ why?: (e: Entry) => string; hint?: string;
   } = $props();
-  const items = $derived(group.items);
-  const n = $derived(items.filter((e) => prog.map[e.rel]?.done).length);
-  const next = $derived(resumeIndex(items, prog.map, unit === "chapter" ? 2 : 5, (e) => !off(e)));
-  const over = $derived(items.length > 0 && n === items.length);
-  const fresh = $derived(!items.some((e) => prog.map[e.rel]));
+
+  const kind = $derived(title.kind), items = $derived(title.items), read = $derived(isRead(kind)), film = $derived(kind === "movie");
+  const at = $derived(resumeIndex(items, prog.map, beganAt(kind), (e) => !off(e))), e = $derived(items[at]);
+  const going = $derived(begunOf(title, prog.map)), over = $derived(items.length > 0 && doneOf(items, prog.map) === counted(items).length);
+  const long = (rel: string) => { lengths.ver; return lengths.get(rel) ?? 0; };
+  const said = $derived(saidOf(title, at, going, prog.map, long)), shut = $derived(!e || off(e));
+  // The length of the file that the button opens. Only of one that is on this PC for sure, or that he opened before: to read another would download it.
+  $effect(() => {
+    if (read || !e || e.bad || lengths.get(e.rel) || !(e.cloud === false && !onPhone()) && (prog.map[e.rel]?.pos ?? 0) < 5) return;
+    const { rel, path } = e;
+    duration(url(path)).then((d) => lengths.set(rel, d), () => {});
+  });
 </script>
 
-<section class="show" data-tell="Its episodes or chapters; press one to open it." use:inner={{ was: leftAt(), grow: `cover:${group.name}` }} aria-label={group.name}>
-  <div class="hero">
-    <div class="cov" data-grow="cover:{group.name}" use:stoodOpen><Cover title={group.name} {kind} fill onopen={() => !off(items[next]) && onplay(next)} /></div>
-    <div class="who" data-line>
-      <button class="btn sm back" onclick={onback}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5L5.5 8l4.5 4.5" /></svg>Back</button>
-      <h2>{group.name}</h2>
-      <p>{n} of {items.length} {unit}{items.length === 1 ? "" : "s"} {done.toLowerCase()}</p>
-      <div class="met"><Meter value={items.length ? n / items.length : 0} height={6} label="{n} of {items.length} {done.toLowerCase()}" /></div>
-      <div class="acts">
-        <button class="btn pri" data-opens onclick={() => onplay(next)}>{fresh ? "Start" : over ? (unit === "chapter" ? "Read again" : "Watch again") : "Continue"}</button>
-        <button class="btn" onclick={onhistory}>Mark as {done.toLowerCase()}</button>
-        {@render tools?.()}
-      </div>
-      {#if note}<p class="hint">{note}</p>{/if}
-      <div class="on"><WatchOn title={group.name} {kind} quiet /></div>
-    </div>
-  </div>
-  <div class="card eps">
-    {#each items as e, i (e.rel)}
-      {#if items[i - 1]?.sub !== e.sub && e.sub}<h3>{e.sub}</h3>{/if}
-      <div class="row">
-        <button class="play" disabled={off(e)} onclick={() => onplay(i)}>
-          <span class="name">{e.name}</span>
-          <span class="state" class:done={prog.map[e.rel]?.done}>{label(e)}</span>
-        </button>
-        {@render row?.(e)}
-      </div>
-    {/each}
-  </div>
+{#snippet side()}
+  <section class="card facts" aria-label="About {title.name}" data-tell="Your score, and what is known of it.">
+    <Score kind={read ? "read" : "watched"} title={title.name} tag={kind} />
+    <Facts list={factsOf(title, prog.map, long)} />
+    <div class="acts"><button class="btn" onclick={onhistory}>Mark as {read ? "read" : "watched"}</button>{@render tools?.()}</div>
+    <WatchOn title={title.name} {kind} quiet />
+  </section>
+{/snippet}
+
+<section class="show" use:inner={{ was: leftAt(), grow: `cover:${title.name}` }} aria-label={title.name}>
+  {#key title.name}
+    <Banner title={title.name} {kind} scene={read ? "read" : "watch"} grow="cover:{title.name}" art={e?.art && url(e.art)} top={kindWord(kind)} note={(film && why(e)) || said.note} ratio={said.ratio} cta={ctaOf(title, prog.map)} off={shut} onplay={() => !shut && onplay(at)} {onback}>
+      {#snippet acts()}{#if film && fix}{@render fix(e)}{/if}{/snippet}
+    </Banner>
+    {#if film && !more}{@render side()}
+    {:else}
+      <Two {side}>
+        {#if film}{@render more?.()}{:else}<EpisodeRows {kind} {items} now={going && !over ? at : -1} wide={wideOf(title.name)} {why} {off} {fix} {onplay} {onmark} />{#if hint}<p>{hint}</p>{/if}{/if}
+      </Two>
+    {/if}
+  {/key}
 </section>
 
 <style>
-  .show { margin-bottom: 34px; animation: rise 300ms var(--ease-out) backwards; }
-  .hero { display: flex; gap: 28px; align-items: flex-end; margin-bottom: 20px; }
-  .cov { position: relative; flex: none; width: 190px; margin-right: 14px; } /* the room of its spine: it stands open (case.ts) */
-  .who { flex: 1; min-width: 0; padding-bottom: 4px; }
-  .back { margin-bottom: 14px; }
-  h2 { margin: 0; font-family: var(--serif); font-style: italic; font-weight: 400; font-size-adjust: none; font-size: 44px; line-height: 1.08; color: var(--accent); overflow-wrap: anywhere; }
-  p { margin: 6px 0 10px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
-  .met { max-width: 340px; }
-  .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 16px; }
-  .on { margin-top: 12px; }
-  .hint { margin: 10px 0 0; font-size: 13px; }
-  .eps { padding: 10px 22px 14px; }
-  h3 { margin: 16px 0 4px; font-size: 13px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--eyebrow); }
-  .row { display: flex; align-items: center; gap: 10px; min-height: 46px; border-bottom: 1px solid var(--card-line); }
-  .row:last-child { border-bottom: 0; }
-  .play { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; padding: 0; text-align: left; }
-  .play:disabled { opacity: 0.6; cursor: default; }
-  .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; }
-  .state { flex: none; font-size: 13px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
-  .state.done { color: var(--good); }
+  .show { margin-bottom: 16px; }
+  .facts { display: grid; gap: 18px; padding: 18px 20px 20px; }
+  .acts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  p { margin: 0 20px; font-size: 14px; color: var(--ink-soft); }
   @media (max-width: 720px) {
-    /* The buttons take the whole width under the cover, so they need two lines and not three. */
-    .hero { display: grid; align-items: start; grid-template: repeat(4, auto) minmax(0, 1fr) / 112px minmax(0, 1fr); gap: 0 16px; }
-    .cov { grid-row: 1 / span 5; width: 112px; margin: 0; }
-    .who { display: contents; }
-    .back { justify-self: start; }
-    .acts, .hint { grid-column: 1 / -1; }
-    h2 { font-size: 28px; }
-    .on { grid-column: 1 / -1; } /* under the cover too */
-    .eps { padding: 6px 14px 10px; }
-    .play { min-height: 48px; }
+    .show :global(.two aside) { order: -1; } /* a list of 600 chapters would hide it */
+    .facts { gap: 16px; padding: 14px 14px 16px; }
+    p { margin: 0 14px; }
   }
 </style>

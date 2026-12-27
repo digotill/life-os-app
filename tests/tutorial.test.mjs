@@ -23,6 +23,7 @@ const FREE = {
   "lib/media/CoverPicker.svelte": "over the page, to pick one picture",
   "lib/media/AddBox.svelte": "over the page, only while something is added",
   "lib/media/MusicBox.svelte": "over the page, only while a link or a station is added",
+  "lib/media/PostBox.svelte": "over the page, to post one clip",
   "lib/media/PhotoPick.svelte": "over the page, to pick one photo",
   "lib/money/Statement.svelte": "over the page, only while a statement is read in",
   "lib/mind/Sheet.svelte": "over the page, only while a note or a list is open",

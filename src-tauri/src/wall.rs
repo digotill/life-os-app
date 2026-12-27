@@ -47,16 +47,17 @@ pub fn walls_list(app: tauri::AppHandle) -> Vec<Clip> {
     with_thumbs(all, &t, &crate::previews::there(&t))
 }
 
-/// Keeps the picture in use (JPEG bytes in the body) and gives its path. The one before it goes once the new one stands.
+/// Keeps the picture in use (JPEG bytes in the body) and gives its path. The older ones go once the new one stands.
 #[tauri::command(async)]
 pub fn wall_save(app: tauri::AppHandle, req: tauri::ipc::Request<'_>) -> Result<String, String> {
     let tauri::ipc::InvokeBody::Raw(bytes) = req.body() else { return Err("No picture came.".into()) };
-    let f = save_in(&dir(), bytes)?;
+    let f = save_in(&dir(), bytes, crate::settings::read()["wall_own"].as_str().unwrap_or_default())?;
     allow(&app, &dir());
     Ok(crate::library::text(&f))
 }
 
-fn save_in(dir: &Path, bytes: &[u8]) -> Result<PathBuf, String> {
+/// `named`: the picture the settings name. It stays until the next one: the settings can still fail to take the new name.
+fn save_in(dir: &Path, bytes: &[u8], named: &str) -> Result<PathBuf, String> {
     if !bytes.starts_with(&[0xff, 0xd8]) || bytes.len() > 40 << 20 { return Err("This is not a picture Life OS can keep.".into()); }
     fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let old: Vec<PathBuf> = fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path()).collect();
@@ -64,7 +65,7 @@ fn save_in(dir: &Path, bytes: &[u8]) -> Result<PathBuf, String> {
     while dir.join(format!("own-{at}.jpg")).exists() { at += 1; }
     let (f, part) = (dir.join(format!("own-{at}.jpg")), dir.join(format!("own-{at}.part")));
     fs::write(&part, bytes).and_then(|_| fs::rename(&part, &f)).map_err(|e| e.to_string())?;
-    for o in old.iter().filter(|o| o.file_name().is_some_and(|n| n.to_string_lossy().starts_with("own-"))) { let _ = fs::remove_file(o); }
+    for o in old.iter().filter(|o| o.file_name().is_some_and(|n| { let n = n.to_string_lossy(); n.starts_with("own-") && !named.ends_with(&*n) })) { let _ = fs::remove_file(o); }
     Ok(f)
 }
 
@@ -97,15 +98,20 @@ mod tests {
     }
 
     #[test]
-    fn one_picture_is_kept_and_only_a_picture() {
+    fn the_picture_in_the_settings_is_kept_and_only_a_picture() {
         let d = std::env::temp_dir().join(format!("life-os-wall-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
-        assert!(save_in(&d, b"GIF89a").is_err() && !d.exists());
-        let a = save_in(&d, &[0xff, 0xd8, 1]).unwrap();
+        assert!(save_in(&d, b"GIF89a", "").is_err() && !d.exists());
+        let a = save_in(&d, &[0xff, 0xd8, 1], "").unwrap();
         fs::write(d.join("other.txt"), "stays").unwrap();
-        let b = save_in(&d, &[0xff, 0xd8, 2]).unwrap();
-        assert!(a != b && !a.exists() && b.is_file() && d.join("other.txt").is_file());
-        assert!(save_in(&d, b"no").is_err() && b.is_file(), "a bad one leaves the old one");
+        // The settings could not be saved, twice: they still name the first.
+        let named = crate::library::text(&a);
+        let b = save_in(&d, &[0xff, 0xd8, 2], &named).unwrap();
+        let c = save_in(&d, &[0xff, 0xd8, 3], &named).unwrap();
+        assert!(a != b && a.is_file() && !b.exists() && c.is_file());
+        let e = save_in(&d, &[0xff, 0xd8, 4], &crate::library::text(&c)).unwrap();
+        assert!(!a.exists() && c.is_file() && e.is_file() && d.join("other.txt").is_file());
+        assert!(save_in(&d, b"no", "").is_err() && e.is_file(), "a bad one leaves the old one");
         let _ = fs::remove_dir_all(&d);
     }
 }

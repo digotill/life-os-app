@@ -69,6 +69,13 @@ fn pill() -> Option<HWND> {
     }
 }
 
+/// The process that holds the pill of this very program.
+pub(super) fn background() -> Option<u32> {
+    let mut pid = 0;
+    unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(pill()?, &mut pid) };
+    Some(pid)
+}
+
 fn post(v: &Value) -> bool {
     use windows_sys::Win32::{System::DataExchange::COPYDATASTRUCT, UI::WindowsAndMessaging::{SendMessageTimeoutW, SMTO_ABORTIFHUNG, WM_COPYDATA}};
     let Some(w) = pill() else { return false };

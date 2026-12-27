@@ -11,7 +11,7 @@
 <script lang="ts">
   import { between, when } from "$lib/plan-logic";
   import { kindOf } from "$lib/projects/logic";
-  import { hold } from "$lib/mind/autosave";
+  import { hold, saveAll } from "$lib/mind/autosave";
   import { phone } from "$lib/phone";
   import { here } from "$lib/shell/keep.svelte";
   import { onBack } from "$lib/ui/back";
@@ -34,7 +34,10 @@
   let busy = $state(false);
 
   let form = $state<HTMLElement>();
-  function start() { draft = { text: it.text, date: it.date ?? "" }; editing.key = me; }
+  async function start() {
+    if (!(await saveAll())) return; // another open row is saved first, and stays open when that fails
+    draft = { text: it.text, date: it.date ?? "" }; editing.key = me;
+  }
   async function save(e?: Event) {
     e?.preventDefault();
     if (busy || !onedit || badDay(form)) return;

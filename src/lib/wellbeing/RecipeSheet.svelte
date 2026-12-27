@@ -70,7 +70,7 @@
 
 <style>
   .scrim { position: fixed; inset: 0; z-index: 55; display: grid; place-items: center; } /* under the Undo bar */
-  .panel { display: grid; grid-template-columns: 250px minmax(0, 1fr); align-content: start; gap: 22px 28px; width: min(880px, calc(100vw - 64px)); max-height: calc(100dvh - 64px); padding: 26px 28px; --edge: 28px; overflow-y: auto; border-radius: 22px; }
+  .panel { display: grid; grid-template-columns: clamp(170px, 100% - 634px, 250px) minmax(0, 1fr); align-content: start; gap: 22px 28px; width: min(940px, calc(100vw - 64px)); max-height: calc(100dvh - 64px); padding: 26px 28px; --edge: 28px; overflow-y: auto; border-radius: 22px; }
   .cov { aspect-ratio: 3 / 2; border-radius: 16px; overflow: hidden; }
   .top { min-width: 0; align-self: center; }
   h2 { margin: 0; font-size: 42px; line-height: 1.08; color: var(--accent); overflow-wrap: anywhere; }

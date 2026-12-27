@@ -29,9 +29,9 @@
   let size = $state<DOMRectReadOnly>(); // told after the layout, never asked for while the page is built
   const width = $derived(size?.width ?? 0);
   const line = $derived(row && !all);
-  const gap = $derived(phone.current ? 12 : 18), step = $derived((phone.current ? (wide ? 260 : 140) : wide ? 270 : 158) + gap); // a place and its gap, as in the CSS
+  const gap = $derived(phone.current ? 12 : 16), step = $derived((phone.current ? (wide ? 260 : 140) : wide ? 270 : square ? 178 : 152) + gap); // a place and its gap, as in the CSS
   const long = $derived((items?.length ?? 0) * step - gap); // the width of the whole row
-  const more = $derived(row && width > 0 && long > width + 1);
+  const more = $derived(row && width > 0 && long > width + 1); // the box of the row, without its own room at both ends
   // A row has the covers up to the end of the window, then one window more. It builds on as it moves and never takes one away.
   let far = $state(0);
   const reach = $derived(Math.ceil((x + (width || innerWidth) * (built ? 2 : 1)) / step) + 1);
@@ -56,7 +56,7 @@
   }
 </script>
 
-<section class="shelf rise" class:still data-tell={tell} style="--d: {d}ms" aria-label={it ? `${title} ${it}` : title}>
+<section class="shelf card rise" class:still data-tell={tell} style="--d: {d}ms" aria-label={it ? `${title} ${it}` : title}>
   <div class="sh">
     <h2 class="media-h">{title}{#if it}&nbsp;{it}{/if}{#if still || items?.length || (items && !row)}<span class="n">{items?.length || ""}</span>{/if}</h2>
     {@render add?.()}
@@ -87,20 +87,20 @@
 </section>
 
 <style>
-  .shelf { margin: 0 0 34px; }
-  .sh { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; min-height: 34px; margin-bottom: 14px; }
+  .shelf { --in: 20px; margin: 0 0 16px; padding: 18px var(--in) 20px; }
+  .sh { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; min-height: 36px; margin-bottom: 14px; }
   .n { margin-left: 8px; font-size: 15px; font-weight: 400; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
   /* The row and the wall use the same column width, so "Show all" leaves every cover where it stood. */
-  .posters { --col: 158px; display: grid; grid-template-columns: repeat(auto-fill, var(--col)); gap: 24px 18px; align-items: start; }
+  .posters { --col: 152px; display: grid; grid-template-columns: repeat(auto-fill, var(--col)); gap: 24px 16px; align-items: start; }
   .posters.wide { --col: 270px; }
+  .posters.square { --col: 178px; }
   /* One line. overflow-y is hidden, not auto: a mouse wheel then always goes on to the page. Shift and the wheel, or a trackpad, move the row. */
-  .posters.row { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: var(--col); justify-content: start; user-select: none; overflow: auto hidden; overscroll-behavior-x: contain; margin: -6px 0 -10px -8px; padding: 6px 8px 12px; scroll-snap-type: x proximity; scroll-padding: 8px; }
+  .posters.row { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: var(--col); justify-content: start; user-select: none; overflow: auto hidden; overscroll-behavior-x: contain; margin: -6px calc(-1 * var(--in)) -10px; padding: 6px var(--in) 12px; scroll-snap-type: x proximity; scroll-padding: var(--in); } /* it runs out at the edges of its card */
   .posters.row:global(.free) { scroll-snap-type: none; }
   .posters.row:global(.grabbing), .posters.row:global(.grabbing) :global(*) { cursor: grabbing; }
   .tools { display: flex; align-items: center; gap: 10px; margin-left: auto; }
-  .arrows { display: flex; gap: 6px; opacity: 0; transition: opacity 160ms var(--ease-out); }
-  .shelf:hover .arrows, .shelf:focus-within .arrows { opacity: 1; }
-  .arr { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--glass-solid); border: 1px solid var(--card-line); }
+  .arrows { display: flex; gap: 6px; order: 1; }
+  .arr { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--glass-solid); border: 1px solid var(--card-line); }
   .arr svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   .arr:active { transform: scale(0.94); }
   .arr:disabled { opacity: 0.35; cursor: default; }
@@ -112,7 +112,7 @@
   .hold i { height: calc(8px + 2 * 15px * 1.4 + 13px * 1.35); } /* the name and the line under it, as in Tile */
   /* A row that keeps its height: room for two lines of name and two under it, whatever stands in it. */
   .still { --cap: calc(2 * 15px * 1.4 + 2 * 13px * 1.35); }
-  .still > .posters.row, .still > .empty { min-height: calc(var(--col, 158px) * 1.5 + 8px + var(--cap) + 18px); }
+  .still > .posters.row, .still > .empty { min-height: calc(var(--col, 152px) * 1.5 + 8px + var(--cap) + 18px); }
   .still > .empty { margin: -6px 0 -10px; padding-top: 14px; }
   .still > .sh .n { display: inline-block; min-width: 3ch; } /* so what stands beside it does not move with the number */
   .still > .posters :global(.note.bad) { -webkit-line-clamp: 2; line-clamp: 2; }
@@ -122,14 +122,15 @@
   /* Phone: two covers across, and a finger moves a row, so the arrows go. */
   @media (max-width: 720px) {
     .posters { --col: 140px; grid-template-columns: repeat(auto-fill, minmax(var(--col), 1fr)); gap: 20px 12px; }
+    .posters.square { --col: 140px; }
     .posters.wide { --col: 260px; grid-template-columns: repeat(auto-fill, minmax(var(--col), 1fr)); }
-    .posters.row { grid-template-columns: none; margin-inline: -14px; padding-inline: 14px; scroll-padding: 14px; } /* to both edges of the screen */
+    .posters.row { grid-template-columns: none; }
     .arrows { display: none; }
     /* The name and Show all on one line, what adds to the shelf under them. */
     .sh > :global(*) { order: 2; }
     .sh > .media-h { order: 0; flex: 1 1 50%; }
     .sh > .tools { order: 1; margin-left: 0; }
-    .shelf { margin-bottom: 26px; }
+    .shelf { --in: 14px; margin-bottom: 12px; padding-block: 14px 16px; }
     .still > .empty { --col: 140px; }
     .still > .sh { gap: 8px 10px; }
     .still > .sh > .media-h { flex: 1 1 0; min-height: 44px; display: flex; align-items: center; }

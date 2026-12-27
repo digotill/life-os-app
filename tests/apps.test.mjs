@@ -9,7 +9,7 @@ test("a new version stands at its row, and one without a row gets its own", () =
   const app = (name, winget = "") => ({ id: name, name, by: winget && "winget", winget });
   const f = fresh({ items: [up("A.New"), up("A.Twice"), up("A.Done", { ok: true }), up("A.Failed", { ok: false }), up("A.Held", { held: true }), up("A.Lost"), up("A.LostHeld", { held: true })], apps: [app("New", "A.New"), app("Twice", "A.Twice"), app("Twice too", "A.Twice"), app("Done", "A.Done"), app("Failed", "A.Failed"), app("Held", "A.Held"), app("Photos")] });
   assert.deepEqual([...f.by.keys()], ["New", "Twice", "Twice too", "Failed", "Held"], "a row on hold keeps its way back");
-  assert.deepEqual(f.other.map((i) => i.id), ["A.Lost"]);
+  assert.deepEqual(f.other.map((i) => i.id), ["A.Lost", "A.LostHeld"], "one on hold keeps its way back here too");
   assert.equal(fresh({ items: [] }).by.size, 0); // a list from before
 });
 

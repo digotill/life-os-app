@@ -6,12 +6,12 @@
 pub struct Feel(pub f32, pub f32);
 
 // The times are for 90% of the way and for the stop, at 120 frames a second. The tests below hold them.
-/// 108 ms, 300 ms.
-pub const COME: Feel = Feel(900.0, 0.86);
+/// 92 ms, 192 ms.
+pub const COME: Feel = Feel(1600.0, 0.9);
 /// 100 ms, 267 ms.
 pub const LEAVE: Feel = Feel(1600.0, 1.0);
-/// 133 ms, 425 ms.
-pub const WIDTH: Feel = Feel(700.0, 0.90);
+/// 100 ms, 317 ms.
+pub const WIDTH: Feel = Feel(1300.0, 0.90);
 /// 100 ms, 233 ms.
 pub const TEXT: Feel = Feel(1600.0, 1.0);
 /// 50 ms, 133 ms. Words that make room for others: gone before the new ones can be read, so two never lie on each other.
@@ -99,7 +99,7 @@ mod tests {
     #[test]
     fn each_move_takes_its_time_and_no_more() {
         for (name, feel, from, to, eps, near, stop, far) in [
-            ("come", COME, 0.0, 1.0, 0.002, 108, 300, 0.5), ("leave", LEAVE, 1.0, 0.0, 0.002, 100, 267, 0.0), ("width", WIDTH, 36.0, 300.0, 0.05, 133, 425, 0.5),
+            ("come", COME, 0.0, 1.0, 0.002, 92, 192, 0.5), ("leave", LEAVE, 1.0, 0.0, 0.002, 100, 267, 0.0), ("width", WIDTH, 36.0, 300.0, 0.05, 100, 317, 0.5),
             ("text", TEXT, 0.0, 1.0, 0.005, 100, 233, 0.0), ("out", OUT, 1.0, 0.0, 0.005, 50, 133, 0.0), ("pop", POP, 0.4, 1.0, 0.005, 100, 292, 7.0),
         ] {
             let got = times(feel, from, to, eps);

@@ -215,6 +215,8 @@ pub fn start(tx: Sender<super::Msg>) {
     std::thread::Builder::new()
         .name("dictation-hook".into())
         .spawn(|| unsafe {
+            // Every key of the PC waits for this thread, those of the volume too.
+            pill::quick();
             let h = SetWindowsHookExW(WH_KEYBOARD_LL, Some(proc), std::ptr::null_mut(), 0);
             if h.is_null() {
                 super::log("could not install the keyboard hook");

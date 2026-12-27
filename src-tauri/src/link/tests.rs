@@ -149,10 +149,10 @@ fn a_change_from_another_site_is_refused() {
 #[test]
 fn a_command_off_the_list_never_runs() {
     let r = rig();
-    for cmd in ["term_apps", "term_open", "term_write", "term_size", "term_end", "make_open", "private_unlock", "task_admin_approve", "settings_open", "settings_startup", "code_run", "games_launch", "link_pair", "link_set", "backup_now", "nothing_at_all", "../read_day", ""] {
+    for cmd in ["term_apps", "term_open", "term_write", "term_size", "term_end", "make_open", "private_unlock", "task_admin_approve", "settings_open", "settings_startup", "code_run", "games_launch", "link_pair", "link_set", "backup_now", "home_folder", "home_folder_set", "home_folder_pick", "nothing_at_all", "../read_day", ""] {
         assert_eq!(r.post(&format!("/api/{cmd}"), "{\"args\":{}}", "").0, 403, "{cmd}");
     }
-    for key in ["updates_auto", "playtime", "capture", "pill_says", "jarvis_model", "jarvis_mic", "backup_dir", "dictation_claude", "jarvis_claude", "foryou_claude", "updates_claude", "jarvis_calendar", "jarvis_picture", "jarvis_memory", "jarvis_now", "jarvis_plan", "shopping_claude", "dictation_live", "pill", "autocorrect", ""] {
+    for key in ["updates_auto", "playtime", "capture", "pill_says", "jarvis_model", "jarvis_mic", "backup_dir", "home_dir", "dictation_commands", "dictation_claude", "jarvis_claude", "foryou_claude", "updates_claude", "jarvis_calendar", "jarvis_picture", "jarvis_memory", "jarvis_now", "jarvis_plan", "shopping_claude", "dictation_live", "pill", "autocorrect", ""] {
         assert_eq!(r.post("/api/settings_set", &json!({ "args": { "key": key, "value": true } }).to_string(), "").0, 403, "{key}");
     }
     assert_eq!(r.ran(), 0);

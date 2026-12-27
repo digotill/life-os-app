@@ -13,7 +13,7 @@
 
   /** `pay` and `travel`: what the two ready answers give. */
   type Kinds = { out: string[]; in: string[]; pay: string; travel: string };
-  let { t, desk, sure, kinds, open = $bindable(""), at = "", today, year = false }: { t: Tx; desk: Desk; sure: Sure; kinds: Kinds; open?: string; at?: string; today: string; year?: boolean } = $props();
+  let { t, desk, sure, kinds, open = $bindable(""), at = "", today, year = false, tidy = false }: { t: Tx; desk: Desk; sure: Sure; kinds: Kinds; open?: string; at?: string; today: string; year?: boolean; /** in the narrow list: Delete is in the form of its kind */ tidy?: boolean } = $props();
   const id = $derived(`${at}${monthOf(t.date)}:${t.line}`), here = $derived(open === id), mine = $derived(refundFor(t.cat) || t.cat);
   let scope = $state("place"), words = $state(""), other = $state(""), asking = $state(""); // the new kind that is earned or paid back
   const asks = $derived(sure.key === "tx" + id);
@@ -38,6 +38,9 @@
     else if (is(kinds.out)) back(k);
     else asking = k;
   }
+  /** Escape closes it, and the kind that opened it has the focus again. A list that is open over it takes the key first. */
+  let pickBtn = $state<HTMLButtonElement>();
+  function esc(e: KeyboardEvent) { if (e.key === "Escape" && !e.defaultPrevented) { e.stopPropagation(); open = ""; pickBtn?.focus(); } }
   $effect(() => (phone.current && here ? onBack(() => (open = "")) : undefined));
 </script>
 
@@ -45,19 +48,20 @@
   {#each names as k (k)}<button class="chip" aria-pressed={low(kindName(mine, t.amount)) === low(k) && (t.amount < 0 || paid === !!refundFor(t.cat))} disabled={desk.busy} onclick={() => (paid ? back(k) : give(k === "From savings" ? "Savings" : k))}>{k}</button>{/each}
 {/snippet}
 
-<div class="line tx">
+<div class="line tx" class:tidy>
   <span class="d" class:wide={year}>{year ? dayYear(t.date) : dayShort(t.date, today)}</span>
   <b class="grow">{t.desc}</b>
-  <button class="pickbtn" onclick={toggle} aria-expanded={here} aria-label={t.cat ? `Change the kind of ${t.desc}, now ${kindName(t.cat, t.amount)}${t.guess ? ", a guess" : ""}` : undefined}>
+  <button bind:this={pickBtn} class="pickbtn" onkeydown={(e) => here && esc(e)} onclick={toggle} aria-expanded={here} aria-label={t.cat ? `Change the kind of ${t.desc}, now ${kindName(t.cat, t.amount)}${t.guess ? ", a guess" : ""}` : undefined}>
     <span class="chip" class:none={!t.cat} class:guess={t.guess}>{kindName(t.cat, t.amount)}{#if t.guess}<i>guess</i>{/if}</span>
   </button>
   <span class="amt" class:got={t.amount > 0}>{pounds(t.amount, 2, t.cur)}</span>
-  <button class="x" class:ask={asks} aria-label={asks ? `Confirm: delete ${t.desc}` : `Delete ${t.desc}`} onclick={() => sure.hit("tx" + id, () => desk.run(() => api.removeTx(monthOf(t.date), t)))} onblur={() => asks && (sure.key = "")}>
+  {#if !tidy}<button class="x" class:ask={asks} aria-label={asks ? `Confirm: delete ${t.desc}` : `Delete ${t.desc}`} onclick={() => sure.hit("tx" + id, () => desk.run(() => api.removeTx(monthOf(t.date), t)))} onblur={() => asks && (sure.key = "")}>
     {#if asks}Delete?{:else}<svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8" /></svg>{/if}
-  </button>
+  </button>{/if}
 </div>
 {#if here}
-  <div class="pick">
+  <!-- svelte-ignore a11y_no_noninteractive_element_interactions (keys come from the buttons inside) -->
+  <div class="pick" role="group" aria-label="The kind of {t.desc}" onkeydown={esc}>
     {#if t.guess}<p class="meta">{low(t.cat) === "passed on" ? "The same sum went on to the account you named. If that is wrong, press another kind." : "This kind is a guess. Press it to keep it, or press another one."}</p>{/if}
     {#if t.amount > 0 && !t.cur}
       <div class="chips one" role="group" aria-label="What this line is">
@@ -85,19 +89,24 @@
         <button type="button" class="btn sm" disabled={desk.busy} onclick={() => back(asking)}>Paid back</button>
       {:else}<button class="btn pri sm" disabled={desk.busy || !other.trim()}>Save</button>{/if}
     </form>
+    {#if tidy}<button class="btn sm away" class:bad={asks} aria-label={asks ? `Confirm: delete ${t.desc}` : `Delete ${t.desc}`} onclick={() => sure.hit("tx" + id, () => desk.run(() => api.removeTx(monthOf(t.date), t)))} onblur={() => asks && (sure.key = "")}>{asks ? "Delete it?" : "Delete this line"}</button>{/if}
   </div>
 {/if}
 
 <style>
-  .d { width: 56px; flex: none; white-space: nowrap; font-size: 12.5px; color: var(--ink-soft); }
-  .d.wide { width: 74px; }
+  .d { width: 58px; flex: none; white-space: nowrap; font-size: 12.5px; color: var(--ink-soft); }
+  .d.wide { width: 88px; }
   .tx .grow { display: block; overflow-wrap: anywhere; }
-  @media (min-width: 721px) and (max-width: 1240px) { /* beside the sidebar a card is narrow: the kind goes under the name */
-    :global(.side) .tx { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto auto; align-items: center; }
-    :global(.side) .tx .pickbtn { grid-area: 2 / 2; justify-self: start; }
-    :global(.side) .tx .amt { grid-area: 1 / 3; }
-    :global(.side) .tx .x { grid-area: 1 / 4; }
-  }
+  /* In the list beside the kinds: the kind stands under the name as plain words, and only one that is missing or guessed looks like a button. */
+  .tidy { display: grid !important; grid-template-columns: 52px minmax(0, 1fr) auto; gap: 0 10px !important; min-height: 50px !important; }
+  .tidy:has(.wide) { grid-template-columns: 76px minmax(0, 1fr) auto; }
+  .tidy .d { grid-area: 1 / 1 / 3 / 2; width: auto; }
+  .tidy .grow { grid-area: 1 / 2; align-self: end; line-height: 1.25; }
+  .tidy .pickbtn { grid-area: 2 / 2; justify-self: start; align-self: start; min-height: 22px; max-width: 100%; padding: 0; }
+  .tidy .amt { grid-area: 1 / 3 / 3 / 4; }
+  .tidy .chip:not(.none, .guess) { margin-left: -9px; padding: 1px 8px; background: none; font-size: 13px; font-weight: 400; color: var(--ink-soft); }
+  .away { margin-top: 10px; }
+  .away.bad { color: var(--bad); }
   .amt.got { color: var(--good); }
   .chip { flex: none; max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 2px 10px; border: 1px solid transparent; border-radius: 999px; background: var(--gold-soft); font-size: 12px; font-weight: 600; }
   .chip.none { background: var(--hover); color: var(--ink-soft); }
@@ -119,11 +128,12 @@
     .pickbtn, .chips .chip { min-height: 44px; }
     .chips { gap: 8px; }
     .chips .chip { padding-inline: 14px; font-size: 14px; }
-    .tx { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; grid-template-areas: "name name amt x" "d chip chip chip"; align-items: center; gap: 0 10px; padding: 4px 0; }
-    .tx .grow { grid-area: name; white-space: normal; overflow-wrap: anywhere; }
-    .tx .d, .tx .d.wide { grid-area: d; width: auto; margin-top: -8px; }
-    .tx .x { grid-area: x; margin-right: -14px; } /* the cross itself stands at the card's edge */
-    .tx .pickbtn { grid-area: chip; justify-self: start; margin-top: -8px; }
-    .tx .amt { grid-area: amt; }
+    .tx:not(.tidy) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; grid-template-areas: "name name amt x" "d chip chip chip"; align-items: center; gap: 0 10px; padding: 4px 0; }
+    .tx:not(.tidy) .grow { grid-area: name; white-space: normal; overflow-wrap: anywhere; }
+    .tx:not(.tidy) .d, .tx:not(.tidy) .d.wide { grid-area: d; width: auto; margin-top: -8px; }
+    .tx:not(.tidy) .x { grid-area: x; margin-right: -14px; } /* the cross itself stands at the card's edge */
+    .tx:not(.tidy) .pickbtn { grid-area: chip; justify-self: start; margin-top: -8px; }
+    .tx:not(.tidy) .amt { grid-area: amt; }
+    .tidy .pickbtn { min-height: 44px; margin-block: -8px; }
   }
 </style>

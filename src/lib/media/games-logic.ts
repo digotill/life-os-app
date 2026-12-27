@@ -1,10 +1,16 @@
 // Pure helpers for the Games page. No Tauri or $lib imports, so `npm test` runs it.
 // @ts-ignore node strips types, so the test needs the .ts extension
-import { hours } from "./lib-logic.ts";
+import { clipDate, hours, span } from "./lib-logic.ts";
 // @ts-ignore the same
 import { LAUNCHERS } from "../pc/app-rows.ts";
+// @ts-ignore the same
+import { fmtDate } from "../fmt.ts";
+// @ts-ignore the same
+import { slug } from "./cover-logic.ts";
+// @ts-ignore the same
+import { gameNames } from "./names.ts";
 
-type Time = { game: string; week: number; total: number; last: string };
+type Time = { game: string; week: number; total: number; last: string; days?: number[] };
 type Game = { name: string; shop: string | null; played: string };
 
 /** The rows of the Games page, in their order. */
@@ -25,4 +31,36 @@ export function sinceWords(t: Time, now = new Date()) {
   const days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12).getTime() - new Date(`${t.last}T12:00:00`).getTime()) / 864e5);
   const when = days <= 0 ? "today" : days === 1 ? "yesterday" : days < 7 ? `${days} days ago` : `on ${new Date(`${t.last}T12:00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "long", ...(days > 300 && { year: "numeric" }) })}`;
   return `${t.week ? `${hours(t.week)} this week` : `${hours(t.total)} in all`}, last played ${when}`;
+}
+
+const flat = (s: string) => s.toLowerCase().normalize("NFD").replace(/[^\p{L}\p{N}]/gu, "");
+export type By = "played" | "time" | "name";
+/** The list at the left: `all` stands in the order of `gamesWithTime`. `q` finds a name without looking at accents, spaces and dots. */
+export function listed<G extends { name: string; time?: Time }>(all: G[], by: By, q = ""): G[] {
+  const got = flat(q) ? all.filter((g) => flat(g.name).includes(flat(q))) : [...all];
+  if (by === "time") return got.sort((a, b) => (b.time?.total ?? 0) - (a.time?.total ?? 0));
+  if (by === "name") return got.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" }));
+  return got;
+}
+
+/** The time in all beside a name: `38 h`, or `40 min` under an hour. */
+export const shortHours = (sec: number) => (sec < 3570 ? span(sec) : `${Math.round(sec / 3600).toLocaleString("en-GB")} h`);
+
+/** The day a game was played last: `Today`, `Yesterday`, `Thursday`, `14 December`, and with its year when that is long ago. */
+export function lastDay(last: string, now = new Date()) {
+  const d = new Date(`${last}T12:00:00`), days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12).getTime() - d.getTime()) / 864e5);
+  if (days < 2) return days === 1 ? "Yesterday" : "Today";
+  return fmtDate(d, days < 7 ? { weekday: "long" } : { day: "numeric", month: "long", ...(days > 300 && { year: "numeric" }) });
+}
+
+const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+/** The seven bars of this week. None when the days are not known or hold nothing. */
+export const weekBars = (days: number[] | undefined) => (days?.length === 7 && days.some((s) => s > 0) ? days.map((value, i) => ({ value, label: DAYS[i][0], tip: `${DAYS[i]}: ${value ? span(value) : "not played"}`, hi: value > 0 })) : []);
+
+const letters = (s: string) => slug(s).replaceAll("-", "");
+/** What was captured in a game, the newest first. A folder of clips can have a shorter name than the game: `rdr2`. */
+export function capturesOf<C extends { game: string; name: string; mtime: number }>(all: C[], name: string): C[] {
+  const mine = new Set(gameNames(name).map(letters).filter(Boolean)), known = new Map<string, boolean>();
+  const is = (game: string) => { let y = known.get(game); if (y === undefined) known.set(game, (y = gameNames(game).some((n: string) => mine.has(letters(n))))); return y; };
+  return all.filter((c) => is(c.game)).map((c) => ({ c, at: clipDate(c) })).sort((a, b) => b.at - a.at).map((x) => x.c);
 }

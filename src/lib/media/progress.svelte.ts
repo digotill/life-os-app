@@ -14,6 +14,12 @@ class Store {
   async load() {
     try { this.map = sameOr(this.map, Object.fromEntries((await progress()).map((p) => [p.rel, p]))); this.problem = ""; } catch (e) { this.problem = String(e); }
   }
+  /** A film, or a whole series, that he says he has seen. One after another, so the file keeps their order. */
+  async done(rels: string[]) {
+    const left = rels.filter((rel) => !this.map[rel]?.done);
+    for (const rel of left) this.map = openedLast(this.map, { rel, pos: 0, done: true });
+    for (const rel of left) await setProgress(rel, 0, true);
+  }
   /** Updates the page at once, then the file. */
   set(rel: string, pos: number, done: boolean) {
     this.map = openedLast(this.map, { rel, pos: Math.floor(pos), done });

@@ -5,7 +5,7 @@ import { registerHooks } from "node:module";
 import { EDGE, LEAST, THIN, WIDE as MOST, Way, beside, byWindow, cutOf, dropOf, endOf, fits, footOf, halfQuery, halfSizes, keyed, likeOf, limits, placeAt, pulled, rowScale, shutAt } from "../src/lib/shell/split-logic.ts";
 
 // split.svelte.ts runs as it is: a rune is a plain function here, the app and its router are small stand-ins, and a box is a thing with a parent.
-const APP = `export const onMount = (f) => f(), tick = async () => globalThis.draw(), afterSwap = async () => {}, untrack = (f) => f(), swap = (f) => f(), drawn = async () => {}, nowAt = (h) => h, areaOf = () => {}, subIndex = () => 0,
+const APP = `export const onMount = (f) => f(), dropTip = () => {}, tick = async () => globalThis.draw(), afterSwap = async () => {}, untrack = (f) => f(), swap = (f) => f(), drawn = async () => {}, nowAt = (h) => h, areaOf = () => {}, subIndex = () => 0,
   isOff = () => false, visibleAreas = (a) => a, areasNow = () => [], countVisit = () => {}, clearFind = () => {}, halfCss = () => {}, placeHalf = (box, half) => globalThis.halves?.push(half), passes = () => {}, noHalves = () => {}, notePage = () => {}, readyPage = async () => {}, ownOf = () => ({}), readyOwn = async () => {},
   whole = { on: false }, here = () => globalThis.asks ?? undefined, asked = () => globalThis.asks, beforeNavigate = () => {}, replaceState = () => {}, match = async (url) => ({ id: globalThis.idOf(url), params: {} }),
   goto = async (h) => globalThis.go(h), pushState = (_, state) => { globalThis.at = { ...globalThis.at, state }; }, AREAS = [], PAGES = [], LEAVE = 0, prefs = {}, navigating = {};

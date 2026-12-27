@@ -48,11 +48,13 @@
     after: (v) => put(date, v), // the list follows what was just saved, so no file is read again for it
   });
 
+  /** Another day did not come: the one that shows stays. */
+  const stays = () => { want = date; onToday = date === today; reading = false; };
   async function open(d: string, line = "") {
     want = d;
     onToday = d === ymd(new Date());
     reading = true;
-    if (!(await day.flush())) { if (want === d) reading = false; return; }
+    if (!(await day.flush())) { if (want === d) stays(); return; }
     try {
       await day.ready;
       const now = await dayText.read(d);
@@ -62,9 +64,20 @@
       date = d;
       day.open(d, now!);
       problem = "";
-    } catch (e) { if (want === d) problem = String(e); }
+    } catch (e) {
+      if (want !== d) return;
+      problem = String(e);
+      if (day.id === undefined) return; // no day is open yet: the boxes stay locked, for words typed now would go nowhere
+      return stays();
+    }
     if (want === d) reading = false;
   }
+  // The first read failed: it is tried again until it works.
+  $effect(() => {
+    if (!problem || day.id !== undefined) return;
+    const t = setInterval(() => open(want), 5000);
+    return () => clearInterval(t);
+  });
   /** From the list: that day on top, and the cursor at the line that was found. */
   async function pick(d: string, line?: string) {
     await open(d, line);

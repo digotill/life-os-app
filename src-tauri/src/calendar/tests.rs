@@ -338,7 +338,7 @@ fn files_of_another_computer_stop_the_copy() {
 fn an_empty_start_needs_a_clean_folder() {
     let root = folder("empty");
     let dir = root.join("calendar");
-    assert!(own::empty_in(&root.join("not here"), false).unwrap_err().contains("OneDrive"));
+    assert!(own::empty_in(&root.join("not here"), false).unwrap_err().contains("not here yet") && own::empty_in(&root.join("OneDrive"), false).unwrap_err().contains("OneDrive"));
     assert!(own::empty_in(&root, false).is_ok() && own::empty_in(&root, true).unwrap_err().contains("Google Calendar was used"));
     std::fs::create_dir_all(&dir).unwrap();
     assert!(own::empty_in(&root, false).is_ok());

@@ -19,4 +19,5 @@
     margin: 0 0 14px; padding: 9px 14px; border-radius: 14px;
     color: var(--bad); font-size: 13.5px; overflow-wrap: anywhere;
   }
+  :global([aria-modal="true"]) .problem { top: 0; } /* a window has no bar of the app over it: there it would lie on the text */
 </style>

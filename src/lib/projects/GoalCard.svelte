@@ -67,7 +67,7 @@
       {:else}<p class="note">Cut it into small steps. The first one can be tiny.</p>{/each}
       <div class="foot" data-glide>
         <button class="more" onclick={() => onadd(g.id)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>Add a step</button>
-        <button class="more" aria-expanded={changing} onclick={() => (desk.editing = changing ? "" : `project ${g.id}`)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13l.6-2.8L10.8 3l2.2 2.2l-7.2 7.2z" /></svg>Change</button>
+        <button class="more" aria-expanded={changing} onclick={() => desk.turn(changing ? "" : `project ${g.id}`)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13l.6-2.8L10.8 3l2.2 2.2l-7.2 7.2z" /></svg>Change</button>
       </div>
       {#if changing}<div class="change"><ProjectForm {desk} {g} is="goal" onclose={stop} /></div>
       {:else if g.area || g.due}<p class="note">{[g.area, g.due && `Until ${fmtDate(parse(g.due), { day: "numeric", month: "short", year: "numeric" })}${g.closed ? "" : `, ${left(g.due, desk.today)}`}`].filter(Boolean).join(" · ")}</p>{/if}

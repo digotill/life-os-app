@@ -37,7 +37,7 @@ test("every tab inside a page has an icon", () => {
 });
 
 /** These were tabs inside a page, or had no icon, when the icons were chosen: one drawing each. */
-const ONE = ["/calendar/details", "/photos/screenshots", "/photos/albums", "/photos/private", "/photos/review", "/plan/documents", "/settings/start", "/pc/activity", "/pc/storage", "/pc/bin", "/media/music", "/settings/wallpapers", "/settings/pc"];
+const ONE = ["/calendar/details", "/photos/screenshots", "/photos/albums", "/photos/private", "/photos/review", "/plan/documents", "/settings/start", "/pc/activity", "/pc/storage", "/pc/bin", "/media", "/media/music", "/settings/wallpapers", "/settings/pc"];
 
 test("no two icons are the same, and each main page has three to choose from", () => {
   const all = [...Object.values(DRAWN), ...Object.values(OTHERS).flat()].map((a) => [a.d, a.m, a.c, a.l].join("|"));

@@ -20,11 +20,12 @@
 </script>
 
 {#if on}
-  <div class="page" bind:this={page.el} out:rest|global>{#if page.into}<i hidden use:into></i>{/if}{#if page.own}<Own of={page.own} />{:else}{@render children()}{/if}</div>
+  <div class="page" class:broad={page.id.startsWith("/media")} bind:this={page.el} out:rest|global>{#if page.into}<i hidden use:into></i>{/if}{#if page.own}<Own of={page.own} />{:else}{@render children()}{/if}</div>
 {/if}
 
 <style>
   .page { padding: var(--top) 32px var(--bottom); max-width: 1320px; margin: 0 auto; }
+  .broad { max-width: 1800px; padding-inline: 24px; } /* a wall of pictures takes the room there is */
   @media (max-width: 720px) {
     .page { padding-left: max(14px, env(safe-area-inset-left, 0px)); padding-right: max(14px, env(safe-area-inset-right, 0px)); }
   }

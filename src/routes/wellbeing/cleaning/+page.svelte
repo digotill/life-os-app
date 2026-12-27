@@ -21,7 +21,7 @@
   import Tick from "$lib/wellbeing/Tick.svelte";
   import { everyText } from "$lib/wellbeing/today-logic";
   import { cleaning, addJob, editJob, doneJob, removeJob, type Job } from "$lib/home/home";
-  import { isDue, nextDue, nextText, doneThisWeek, byDue, dust, dustWord } from "$lib/home/home-logic";
+  import { isDue, nextDue, nextSays, nextText, doneThisWeek, byDue, dust, dustWord } from "$lib/home/home-logic";
   import { when, plus, parse } from "$lib/plan-logic";
   import { dayNow } from "$lib/home/day.svelte";
   import { closes } from "$lib/shell/first.svelte";
@@ -139,7 +139,6 @@
   // Android's Back closes the form or the "every" line before it leaves the page.
   $effect(() => (phone.current && making ? onBack(() => (making = false)) : undefined));
   $effect(() => (phone.current && often ? onBack(() => (often = null)) : undefined));
-  const small = (t: string) => t[0].toLowerCase() + t.slice(1);
 </script>
 
 <svelte:window onkeydown={(e) => e.key === "Escape" && (closeForm(), (problem = ""))} />
@@ -189,7 +188,7 @@
           <Tick done={!isDue(j, today)} label={j.name} ontoggle={() => isDue(j, today) && tick(j)} /><span class="soft">{j.room}, {everyText(j)}</span>
         </div>
       {:else}
-        <p class="rest">Nothing to do now.</p>{#if coming}<p class="soft">Next is {small(coming.name)}, {when(nextDue(coming)!, today).toLowerCase()}.</p>{/if}
+        <p class="rest">Nothing to do now.</p>{#if coming}<p class="soft">{nextSays(coming.name, when(nextDue(coming)!, today))}.</p>{/if}
       {/each}
     </section>
   {:else}
@@ -238,7 +237,7 @@
   <div class="two"><Cards group="cleaning" cards={[{ id: "now", label: "Now" }, { id: "rooms", label: "Your rooms" }]} {card} /></div>
 
   {#if notYet.length}
-    <Fold name="Not yet" hint={coming ? `Next is ${small(coming.name)}, ${when(nextDue(coming)!, today).toLowerCase()}` : ""} bind:open={later}>
+    <Fold name="Not yet" hint={coming ? nextSays(coming.name, when(nextDue(coming)!, today)) : ""} bind:open={later}>
       {#if later}
         <section class="ahead" data-tell="When the next jobs come, for two weeks.">
           <MiniBars values={ahead.v} labels={ahead.labels} tips={ahead.lines.map((l) => `${l.day}: ${l.jobs}`)} mark={shown} onpick={(i) => (picked = i)} height={90} wide={36} label="Jobs of the next 14 days" />
@@ -257,7 +256,8 @@
 <style>
   .page-head .btn svg { margin-left: -2px; }
   .make { display: flex; flex-wrap: wrap; gap: 10px; padding: 12px 12px 12px 18px; margin-bottom: 14px; align-items: center; transform-origin: top right; }
-  .make .grow { flex: 1 1 220px; }
+  .make .grow { flex: 2 1 220px; }
+  .make [data-combo] { flex: 1 1 150px; width: auto; min-width: 0; } /* the job is the longer text */
   .every { display: flex; align-items: center; gap: 8px; color: var(--ink-soft); }
   .every input { width: 64px; font-variant-numeric: tabular-nums; }
   h2 { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.01em; }
@@ -267,7 +267,7 @@
   .head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 6px; }
   .todo { display: flex; align-items: center; gap: 12px; min-height: 48px; font-size: 17px; font-weight: 600; }
   .todo :global(.row) { flex: 1; min-width: 0; width: auto; }
-  .todo .soft { max-width: 45%; font-weight: 400; text-align: right; overflow-wrap: anywhere; }
+  .todo .soft { max-width: 45%; font-weight: 400; text-align: right; text-wrap: balance; overflow-wrap: anywhere; }
   .rest { margin: 4px 0 2px; font-size: 18px; font-weight: 700; }
   p.soft { margin: 0; }
   .none { display: flex; align-items: center; gap: 28px; padding: 22px 28px; }
@@ -315,7 +315,7 @@
   .problem { margin: 0 0 12px; color: var(--accent); font-size: 14px; }
 
   @media (max-width: 720px) {
-    .make input, .make .grow { flex: 1 1 100%; min-height: 44px; font-size: 16px; }
+    .make input, .make .grow, .make [data-combo] { flex: 1 1 100%; min-height: 44px; font-size: 16px; }
     .every input { flex: none; width: 76px; }
     .due { padding: 14px 16px; }
     .todo { flex-wrap: wrap; gap: 0 12px; padding: 4px 0; font-size: 16px; }

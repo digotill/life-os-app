@@ -146,7 +146,7 @@
   .cell:active::before { opacity: 0.12; }
   @media (hover: hover) and (pointer: fine) { .cell:hover::before { opacity: 0.06; } .cell:active::before { opacity: 0.12; } }
   .words { position: absolute; left: 0; top: 0; display: flex; flex-direction: column; justify-content: space-between; padding: 12px 14px; overflow: hidden; transition: transform 520ms var(--ease-out); }
-  b { flex: none; padding-bottom: 3px; font-size: 14.5px; font-weight: 700; line-height: 1.25; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; }
+  b { flex: none; font-size: 14.5px; font-weight: 700; line-height: 1.3; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; }
   i { font-style: normal; font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .l b { font-size: 16px; }
   .l i { font-family: var(--serif); font-size-adjust: none; font-size: 30px; line-height: 1; }

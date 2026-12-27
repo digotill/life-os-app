@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { SERVICES, kindOf, countryOf, offered, serviceOf, isInfo, waysTo, lineOf, joint, nextLine, nextOf, before, atWords, isDue, question, askedFrom, alsoCalled, placeOf, about } from "../src/lib/media/where-logic.ts";
+import { COUNTRIES, isCountry } from "../src/lib/updates/countries.ts";
 
 const l = (service, url = "", more = {}) => ({ service, url, how: "", country: "", lang: "", note: "", ...more });
 const f = (more = {}) => ({ id: "anilist:901", title: "The Lantern Road", kind: "anime", name: "The Lantern Road", state: "", year: 2023, count: 12, ended: true, seasons: [], links: [], others: [], episodes: [], page: "", art: "", at: 1, ...more });
@@ -11,7 +12,7 @@ const ids = (w) => w.map((x) => x.id);
 test("the list holds only https addresses that lead back to their own service", () => {
   assert.equal(new Set(SERVICES.map((s) => s.id)).size, SERVICES.length);
   for (const s of SERVICES) for (const u of [s.home, s.search && s.search + "a%20b"].filter(Boolean)) assert.equal(serviceOf(u)?.id, s.id, u);
-  for (const s of SERVICES) assert.ok(s.in.length && s.in.every((c) => c === "gb" || c === "br") && s.hosts.every((h) => /^[a-z0-9.-]+(\/[a-z/]+\/)?$/.test(h)), s.id);
+  for (const s of SERVICES) assert.ok(s.in.length && s.in.every(isCountry) && s.hosts.every((h) => /^[a-z0-9.-]+(\/[a-z/]+\/)?$/.test(h)), s.id);
 });
 
 test("a link off the list is never opened", () => {
@@ -22,17 +23,19 @@ test("a link off the list is never opened", () => {
 });
 
 test("the clock says the country until one is picked", () => {
-  assert.deepEqual(["America/Sao_Paulo", "America/Manaus", "Brazil/East", "Europe/London", "America/New_York", ""].map((z) => countryOf("auto", z)), ["br", "br", "br", "gb", "gb", "gb"]);
+  assert.deepEqual(["America/Sao_Paulo", "America/Manaus", "Brazil/East", "Europe/London", "America/New_York", "Europe/Lisbon", "Asia/Tokyo", ""].map((z) => countryOf("auto", z)), ["br", "br", "br", "gb", "us", "pt", "gb", "gb"]);
+  assert.deepEqual([countryOf("de", "Europe/London"), countryOf("xx", "Europe/Dublin")], ["de", "ie"]);
   assert.equal(countryOf("gb", "America/Sao_Paulo"), "gb");
   assert.equal(countryOf("br", "Europe/London"), "br");
 });
 
 test("Settings offers what is in the country, the free ones first", () => {
-  for (const c of ["gb", "br"]) for (const p of ["watch", "read"]) {
+  for (const { id: c } of COUNTRIES) for (const p of ["watch", "read"]) {
     const free = offered(p, c).map((s) => s.free);
     assert.deepEqual(free, [...free].sort((a, b) => b - a), `${p} ${c}`);
   }
   assert.ok(ids(offered("watch", "gb")).includes("iplayer") && !ids(offered("watch", "br")).includes("iplayer") && ids(offered("watch", "br")).includes("globoplay"));
+  assert.deepEqual(COUNTRIES.filter((c) => ids(offered("watch", c.id)).includes("joyn")).map((c) => c.id), ["de"], "a service of one country");
   assert.ok(ids(offered("read", "gb")).includes("mangaplus") && !ids(offered("read", "gb")).includes("netflix"));
 });
 

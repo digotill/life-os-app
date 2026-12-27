@@ -55,7 +55,8 @@ export function clipName(c: { game: string; name: string; path?: string }) {
     const [long, short] = b.length > game.length ? [b, game] : [game, b];
     return !RECORDER.test(b) && !/\d\.\d+\.\d/.test(x) && !(short && long.startsWith(short) && /^\d*$/.test(long.slice(short.length)));
   });
-  return own.join(" ") || (c.game === "Other" ? (PICTURE.test(c.path ?? "") ? "Screenshot" : "Clip") : c.game);
+  // An edited copy without a title of its own would be called just like its original.
+  return own.join(" ") || (c.game === "Other" ? (PICTURE.test(c.path ?? "") ? "Screenshot" : "Clip") : c.game) + (/ \(edited\)(?: \(\d+\))?$/.test(c.name) ? " (edited)" : "");
 }
 
 // A clip folder is often called by a short form, and some shops add a word to a game's name. The full name comes first: the Games page

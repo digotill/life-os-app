@@ -147,6 +147,8 @@
   .page-head { --under: 18px; margin-bottom: var(--under); }
   .make { display: flex; gap: 10px; padding: 10px 10px 10px 18px; margin-bottom: 14px; align-items: center; transform-origin: top right; }
   .make input { flex: 1; min-width: 0; border: 0; background: none; }
+  .make:focus-within { outline: 2px solid color-mix(in oklab, var(--accent) 55%, transparent); outline-offset: 1px; }
+  .make input:focus-visible { outline: none; box-shadow: none; }
 
   .hang { container-type: inline-size; }
   .board {

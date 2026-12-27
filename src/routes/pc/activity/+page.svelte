@@ -236,7 +236,8 @@
   .none { margin: 0; padding: 26px 0; text-align: center; color: var(--ink-soft); }
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
-  @media (max-width: 1180px) { .whole { grid-template-columns: repeat(3, minmax(0, 1fr)); } .part { --flow-h: 54px; } .sub { height: 1.35em; } .part.wait { min-height: 152px; } }
+  @media (max-width: 1500px) { .sub { height: 4.05em; } .part.wait { min-height: 202px; } } /* six beside each other are narrow: what the disk writes was cut off */
+  @media (max-width: 1180px) { .whole { grid-template-columns: repeat(3, minmax(0, 1fr)); } .part { --flow-h: 54px; } .sub { height: 2.7em; } .part.wait { min-height: 170px; } }
   @media (max-width: 720px) {
     .whole { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
     .part { padding-top: 12px; --flow-h: 44px; }

@@ -1,0 +1,19 @@
+/* The fonts to pick in Settings > Wallpapers (font-logic.ts), made by scripts/dev/fonts.py. Each has its own accents, pound and euro, and figures of
+   one width. A file is read only once its font is shown. Comic Sans itself may not be shipped: it is taken from Windows, and Comic Relief stands in.
+   The overrides put the letters as high on their line as Gaegu's: without them a word stands above the middle of its button. */
+@font-face { font-family: "Life Comic"; src: local("Comic Sans MS"), url("./fonts/comic-relief-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Life Comic"; src: local("Comic Sans MS Bold"), url("./fonts/comic-relief-700.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+@font-face { font-family: "Life Shantell"; src: url("./fonts/shantell-sans-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Life Shantell"; src: url("./fonts/shantell-sans-700.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+@font-face { font-family: "Life Grandstander"; src: url("./fonts/grandstander-400.woff2") format("woff2"); font-weight: 400; ascent-override: 85.6%; descent-override: 14.2%; font-display: swap; }
+@font-face { font-family: "Life Grandstander"; src: url("./fonts/grandstander-700.woff2") format("woff2"); font-weight: 700; ascent-override: 85.6%; descent-override: 14.2%; font-display: swap; }
+@font-face { font-family: "Life Balsamiq"; src: url("./fonts/balsamiq-sans-400.woff2") format("woff2"); font-weight: 400; ascent-override: 95.6%; descent-override: 24.4%; font-display: swap; }
+@font-face { font-family: "Life Balsamiq"; src: url("./fonts/balsamiq-sans-700.woff2") format("woff2"); font-weight: 700; ascent-override: 95.6%; descent-override: 24.4%; font-display: swap; }
+@font-face { font-family: "Life Inter"; src: url("./fonts/inter-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Life Inter"; src: url("./fonts/inter-700.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+
+:root[data-font="comic"] { --sans: "Life Comic", "Gaegu", system-ui, sans-serif; }
+:root[data-font="shantell"] { --sans: "Life Shantell", "Gaegu", system-ui, sans-serif; }
+:root[data-font="grandstander"] { --sans: "Life Grandstander", "Gaegu", system-ui, sans-serif; }
+:root[data-font="balsamiq"] { --sans: "Life Balsamiq", "Gaegu", system-ui, sans-serif; }
+:root[data-font="inter"] { --sans: "Life Inter", "Gaegu", system-ui, sans-serif; }

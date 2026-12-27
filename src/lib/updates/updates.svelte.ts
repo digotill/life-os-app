@@ -8,6 +8,7 @@ import { offerBack } from "$lib/undo.svelte";
 import { newest } from "$lib/newest";
 import { lacks, notDone, pageDay, sameCity, waitsFor } from "./logic";
 import { flip } from "./topics";
+import { flipCountry } from "./countries";
 import type { CityWeather, Edition } from "./types";
 
 export const up = $state({
@@ -64,15 +65,23 @@ export function tryAgain() { up.asked = true; make(); }
 // ---- The topics ----
 
 /** The parts that were turned on and that this page never had: they are made now, and their places wait. */
-export const coming = () => (up.page && fresh(up.page) && !up.late && canMake() ? lacks(up.page, prefs.topics) : []);
+export const coming = () => (up.page && fresh(up.page) && !up.late && canMake() ? lacks(up.page, prefs.topics, prefs.newsCountries) : []);
 /** Saves the topics that are on, in their order. The page has them at once; one that is new is made now, without the rest. */
 export async function setTopics(on: string[]) {
   up.problem = "";
   const more = on.some((t) => !prefs.topics.includes(t));
   try { await setPref("topics", on); } catch (e) { return fail(e); }
-  if (more && notDone(up.page, up.next, up.day, prefs.topics)) make();
+  if (more && notDone(up.page, up.next, up.day, prefs.topics, prefs.newsCountries)) make();
 }
 export const follow = (id: string) => setTopics(flip(prefs.topics, id));
+/** Puts a country's news on the page or takes it off. A new one is made now, without the rest. */
+export async function followCountry(id: string) {
+  const on = flipCountry(prefs.newsCountries, id);
+  if (on === prefs.newsCountries) return;
+  up.problem = "";
+  try { await setPref("newsCountries", on); } catch (e) { return fail(e); }
+  if (on.includes(id) && notDone(up.page, up.next, up.day, prefs.topics, prefs.newsCountries)) make();
+}
 export function showNext() {
   if (!up.next) return;
   Object.assign(up, { page: up.next, next: null, open: {} });
@@ -116,7 +125,7 @@ export function watch(busy: () => boolean): () => void {
   reading = busy;
   up.problem = ""; // of another visit
   let gone = false;
-  read().then(() => { if (!gone && notDone(up.page, up.next, up.day, prefs.topics)) make(); });
+  read().then(() => { if (!gone && notDone(up.page, up.next, up.day, prefs.topics, prefs.newsCountries)) make(); });
   towns().then(sky);
   // The events, and a look now and then while something is being made: a phone does not hear every event.
   const waits = () => !!up.page?.waiting?.length || !!up.next?.waiting?.length || !!coming().length || (!fresh(up.page) && !up.next);

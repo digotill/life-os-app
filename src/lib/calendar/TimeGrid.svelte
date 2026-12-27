@@ -44,6 +44,9 @@
   const PX = $derived(Math.max(1, boxH - 4) / DAY_MIN);
   const py = (min: number) => min * PX;
   const least = $derived(phone.current ? MIN_EV_TOUCH : MIN_EV);
+  const tall = (s: number, e: number) => Math.max(least, py(e) - py(s) - 2);
+  /** A short block just before midnight is taller than its time: it ends with the day, not under the edge of the card. */
+  const topOf = (s: number, h: number) => Math.min(py(s), py(DAY_MIN) - h);
   /** What stands in the hours: an event, a to-do that has a time, or the gym plan of the day. */
   type Block = Ev & { kind?: "todo" | "gym"; due?: Due; done?: boolean };
   const plans = $derived(days.map(beside.gymOn));
@@ -149,7 +152,7 @@
     drag.dd = drag.resize ? 0 : colAt(e.clientX) - drag.i;
     drag.out = !drag.resize && ev.kind === "todo" && n > 1 && e.clientY < gridEl!.getBoundingClientRect().top - 6;
     // Track the pointer 1:1 in snapped steps; the spring only plays when a drag is cancelled.
-    offset.set({ x: drag.dd * colW, y: drag.resize ? 0 : py(s) - py(ev.s) }, { instant: true });
+    offset.set({ x: drag.dd * colW, y: drag.resize ? 0 : topOf(s, tall(s, en)) - topOf(ev.s, tall(ev.s, ev.e)) }, { instant: true });
   }
 
   function release(cancel: boolean) {
@@ -390,7 +393,7 @@
 <div class="tg" class:one={n === 1} style:--n={n} style:--gutter="{GUTTER}px" bind:clientHeight={allH}>
   <!-- The quiet periods: calm bands over the whole height, behind everything. -->
   <div class="bands" data-strip aria-hidden="true">
-    <div class="pane" data-pane>
+    <div class="lay" data-pane>
       {#each tints as b (b.s)}
         <i class="band stretch" class:head={+b.q.from === +days[b.s]} class:tail={+b.q.to === +addDays(days[b.e - 1], 1)} style:--tone={b.q.tone} style:left="calc(100% * {b.s} / {n})" style:width="calc(100% * {b.e - b.s} / {n})"></i>
       {/each}
@@ -455,7 +458,7 @@
         </div>
       {/each}
 
-      <div class="cols" data-strip><div class="pane" data-pane>
+      <div class="cols" data-strip><div class="lay" data-pane>
       {#each days as d, i (d.getTime())}
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
         <div class="col" class:today={i === todayIdx} data-day={ymd(d)} style:left="calc(100% * {i} / {n})" onpointerdown={(e) => slotDown(e, i)} onclick={(e) => slotTap(e, i)}>
@@ -463,7 +466,7 @@
             {@const moving = drag?.id === ev.id && drag.i === i && drag.moved}
             {@const lift = held?.id === ev.id && held.i === i ? offset.current : null}
             {@const [s, en] = moving ? shift(ev.s, ev.e, drag!.dm, drag!.resize) : [ev.s, ev.e]}
-            {@const h = Math.max(least, py(en) - py(s) - 2)}
+            {@const h = tall(s, en)}
             {@const says = timesOn(ev, d)}
             {@const narrow = n > 1 && ev.cols > 1}
             {@const thin = ev.cols > (n > 1 ? 1 : 3)}<!-- room for the start only: "11:00", never "11:00 …" -->
@@ -486,7 +489,7 @@
               data-ev={ev.id}
               data-i={i}
               style:--cal={colorOf(ev)}
-              style:top="{py(ev.s)}px"
+              style:top="{topOf(ev.s, h)}px"
               style:height="{h}px"
               style:left="calc(100% * {ev.col / ev.cols})"
               style:width="calc(100% / {ev.cols} - 3px)"
@@ -567,7 +570,7 @@
   /* The lines are made of the ink, so they show on every ground: the card, a period of any colour, today, light, dark and Glass. */
   .tg { --line: color-mix(in oklab, var(--ink) 12%, transparent); position: relative; isolation: isolate; display: flex; flex-direction: column; flex: 1; }
   .win { margin-left: var(--gutter); position: relative; }
-  .pane { position: absolute; inset: 0; }
+  .lay { position: absolute; inset: 0; } /* not "pane": that name is a card of glass in the look */
 
   /* It reaches to the card's own edges, and is round only where it really starts and ends. */
   .bands { position: absolute; z-index: -1; left: var(--gutter); right: 0; top: calc(0px - var(--card-top, 14px)); bottom: calc(0px - var(--card-foot, 4px)); pointer-events: none; }
@@ -671,9 +674,9 @@
   /* One line: title and time. What has no room wraps out of sight as a whole, so no time is cut in the middle. */
   .ev.short { z-index: 2; border-radius: 999px; flex-flow: row wrap; align-items: baseline; align-content: flex-start; gap: 24px 6px; padding-top: 1px; padding-bottom: 1px; font-size: 11.5px; line-height: 14px; }
   /* Small and dense so a title fits a week column; a tall block lets it wrap to a second line. */
-  .ev-title { flex: none; padding-bottom: 1px; margin-bottom: -1px; font-size: 11.5px; line-height: 14px; font-weight: 600; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: normal; }
+  .ev-title { flex: none; font-size: 11.5px; line-height: 14px; font-weight: 600; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: normal; }
   .ev.low .ev-title { -webkit-line-clamp: 1; line-clamp: 1; } /* no room for two lines and the time */
-  .ev.short .ev-title { flex: none; max-width: 100%; display: block; white-space: nowrap; text-overflow: ellipsis; } /* a shrink under one pixel already cut it */
+  .ev.short .ev-title { flex: none; max-width: 100%; display: block; padding-bottom: 1px; margin-bottom: -1px; white-space: nowrap; text-overflow: ellipsis; } /* a shrink under one pixel already cut it */
   .ev.short .ev-time { display: contents; }
   /* A part of the time that has no room, the end or all of it, wraps out of sight as a whole. */
   .ev-time { flex: none; max-width: 100%; display: flex; flex-wrap: wrap; align-content: flex-start; column-gap: 0.3em; height: 14px; font-size: 11px; line-height: 14px; color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; } /* a softer ink is under 4.5:1 on the strong fills of dark */

@@ -74,7 +74,7 @@ export function acts<T extends Line>(s: Said | null, known: Known<T> | null, now
   const todo: Act<T> = { kind: "todo", text: t.text, date: t.date, label: `Add ${quote(t.name)} as a to-do${day ? `, ${day}${t.time && ` ${t.time}`}` : ""}`, where: "", href: "/plan" };
   if (s.verb === "todo" || mine) return only([todo]);
   const albums = known?.albums ?? [], href = "/shopping";
-  const split = (words: string) => (isLink(words) ? [words.trim()] : words.split(/,|&| and /i).map((x) => x.trim()).filter(Boolean));
+  const split = (words: string) => (isLink(words) ? [words.trim()] : words.split(/,| & | and /i).map((x) => x.trim()).filter(Boolean));
   /** Each thing goes where its name fits, or all of them to `to`. */
   const buy = (words: string, to?: { name: string; role: string }): Act<T>[] => {
     const items: string[] = [], things: { name: string; album: string }[] = [];

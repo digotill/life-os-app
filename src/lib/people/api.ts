@@ -1,7 +1,7 @@
 // The faces in his photos (src-tauri/src/faces) and what he writes about a person (life.rs). It all stays on this computer.
 import { invoke } from "@tauri-apps/api/core";
 import type { Clip } from "$lib/media/library";
-import type { FacePage, FaceState } from "./people-logic";
+import type { FacePage, FaceState, Who } from "./people-logic";
 
 export const faceState = () => invoke<FaceState>("faces_state");
 export const facesStart = () => invoke<void>("faces_start");
@@ -18,6 +18,9 @@ export const hideFace = (id: number, on: boolean) => invoke<number>("faces_hide"
 export const unnameFace = (name: string) => invoke<number>("faces_unname", { name });
 /** Takes the last of these back, as long as nothing else was said since. */
 export const facesBack = (rev: number) => invoke<void>("faces_back", { rev });
+
+/** Everyone with a name, and the keys of the photos they are in. */
+export const facesNamed = () => invoke<(Who & { keys: string[] })[]>("faces_named");
 
 export const newPerson = (name: string) => invoke<string>("life_person_new", { name });
 export const setTag = (line: number, raw: string, tag: string) => invoke<string>("life_person_tag", { line, raw, tag });

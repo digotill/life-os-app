@@ -1,4 +1,4 @@
-// The menu: 15 names. A name with more than one page shows them as tabs (ui/PageTabs.svelte), the same everywhere.
+// The menu: 12 names. A name with more than one page shows them as tabs (ui/PageTabs.svelte), the same everywhere.
 // A page shows only once it exists: no dead buttons. An address that moved goes into moved.ts, never away.
 import type { Fx } from "$lib/motion";
 // @ts-expect-error node needs the .ts extension here and the app build does not allow it
@@ -13,8 +13,7 @@ export type Sub = { href: string; label: string; shut?: true; some?: true; n?: n
 export type Area = { id: string; label: string; fx: Fx; subs: Sub[]; opens?: string; gap?: true; one?: true; always?: true };
 
 const ALL: Area[] = [
-  { id: "overview", label: "Overview", fx: "morph", subs: [{ href: "/", label: "Overview" }] },
-  { id: "updates", label: "Updates", fx: "fade", subs: [{ href: "/updates", label: "Updates" }] },
+  { id: "overview", label: "Overview", fx: "morph", subs: [{ href: "/", label: "Overview" }, { href: "/updates", label: "Updates" }] },
   {
     id: "calendar", label: "Calendar", fx: "slide", opens: "/calendar/week", one: true,
     subs: [{ href: "/calendar/day", label: "Day" }, { href: "/calendar/week", label: "Week" }, { href: "/calendar/month", label: "Month" }, { href: "/calendar/year", label: "Year" }, { href: "/calendar/details", label: "Details" }],
@@ -23,22 +22,23 @@ const ALL: Area[] = [
     id: "plan", label: "Plan", fx: "stack",
     subs: [{ href: "/plan", label: "To-do" }, { href: "/plan/focus", label: "Focus" }, { href: "/plan/travel", label: "Travel" }, { href: "/plan/documents", label: "Documents", shut: true }],
   },
+  { id: "media", label: "Media", fx: "still", gap: true, subs: [{ href: "/media", label: "Home" }, { href: "/media/games", label: "Games" }, { href: "/media/watch", label: "Watch" }, { href: "/media/read", label: "Read" }, { href: "/media/music", label: "Music" }] },
+  {
+    id: "photos", label: "Photos", fx: "circle",
+    subs: [{ href: "/photos", label: "Photos" }, { href: "/photos/review", label: "Review", some: true }, { href: "/people", label: "People" }, { href: "/photos/screenshots", label: "Screenshots" }, { href: "/photos/clips", label: "Clips" }, { href: "/photos/albums", label: "Albums" }],
+  },
+  {
+    id: "notes", label: "Notes", fx: "slide",
+    subs: [{ href: "/notes", label: "Notes" }, { href: "/notes/lists", label: "Lists" }, { href: "/journal", label: "Journal" }, { href: "/journal/reset", label: "Sunday reset" }],
+  },
   {
     id: "wellbeing", label: "Wellbeing", fx: "breath", gap: true,
     subs: [{ href: "/wellbeing/self-care", label: "Self-care" }, { href: "/wellbeing/meals", label: "Meals" }, { href: "/wellbeing/cleaning", label: "Cleaning" }, { href: "/fitness", label: "Fitness" }],
   },
   { id: "money", label: "Money", fx: "fade", subs: [{ href: "/money", label: "Spending" }, { href: "/shopping", label: "Shopping" }] },
   { id: "learning", label: "Learning", fx: "fade", subs: [{ href: "/learning", label: "Learning" }] },
-  { id: "media", label: "Media", fx: "still", gap: true, subs: [{ href: "/media/watch", label: "Watch" }, { href: "/media/read", label: "Read" }, { href: "/media/games", label: "Games" }, { href: "/media/music", label: "Music" }] },
-  {
-    id: "photos", label: "Photos", fx: "circle",
-    subs: [{ href: "/photos", label: "Photos" }, { href: "/photos/review", label: "Review", some: true }, { href: "/photos/screenshots", label: "Screenshots" }, { href: "/photos/clips", label: "Clips" }, { href: "/photos/albums", label: "Albums" }],
-  },
-  { id: "people", label: "People", fx: "fade", subs: [{ href: "/people", label: "People" }] },
-  { id: "journal", label: "Journal", fx: "ink", gap: true, subs: [{ href: "/journal", label: "Journal" }, { href: "/journal/reset", label: "Sunday reset" }] },
-  { id: "notes", label: "Notes", fx: "slide", subs: [{ href: "/notes", label: "Notes" }, { href: "/notes/lists", label: "Lists" }] },
-  { id: "jarvis", label: "Jarvis", fx: "fade", subs: [{ href: "/jarvis", label: "Jarvis" }] },
-  { id: "pc", label: "PC", fx: "slide", gap: true, subs: [{ href: "/pc/apps", label: "Apps" }, { href: "/pc/activity", label: "Activity" }, { href: "/pc/storage", label: "Storage" }, { href: "/pc/bin", label: "Bin" }] },
+  { id: "jarvis", label: "Jarvis", fx: "fade", gap: true, subs: [{ href: "/jarvis", label: "Jarvis" }] },
+  { id: "pc", label: "PC", fx: "slide", subs: [{ href: "/pc/apps", label: "Apps" }, { href: "/pc/activity", label: "Activity" }, { href: "/pc/storage", label: "Storage" }, { href: "/pc/bin", label: "Bin" }] },
   { id: "settings", label: "Settings", fx: "fade", always: true, subs: [{ href: "/settings/wallpapers", label: "Wallpapers" }, { href: "/settings", label: "General" }, { href: "/settings/pc", label: "PC" }] },
 ];
 

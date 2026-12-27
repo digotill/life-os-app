@@ -7,6 +7,7 @@
   import Sample from "$lib/look/Sample.svelte";
   import Slide from "$lib/look/Slide.svelte";
   import { clearNow, edgesNow, fileOf, idNow, keepTune, kindNow, prepare, tuneNow, wall } from "$lib/look/wall.svelte";
+  import { facesOf, FONTS } from "$lib/look/font-logic";
   import { GLASSES, SMALL, WALLS, isFlat, isFresh, wallOf, FRESH, type Tune } from "$lib/look/wall-logic";
   import { NAMES } from "$lib/idle/idle-logic";
   import { onPhone } from "$lib/phone";
@@ -26,17 +27,22 @@
   const walls = $derived(WALLS.filter((w) => w.id !== "own" || !phone || prefs.wallOwn));
   const name = $derived(mode === "away" ? NAMES.find(([n]) => n === wall.scene)?.[1] : wallOf(id).label);
   $effect(() => { wall.scene = mode === "away" ? wall.scene || NAMES.find(([n]) => !prefs.idleOut.includes(n))![0] : ""; });
-  // The page stays alive behind the others, and the scene is only for this one: the wallpaper is back as soon as it is left.
-  leaves(() => { const was = wall.scene; wall.scene = ""; return () => { wall.scene = was; }; });
+  leaves(() => { const was = wall.scene; wall.scene = ""; wall.trial = {}; return () => { wall.scene = was; }; }); // the page waits behind another one: that one has the wallpaper
   $effect(() => () => { wall.scene = ""; wall.trial = {}; clearTimeout(hush); });
 
   const whole = () => { wall.back = true; void goto("/"); };
-  let newest = 0;
+  let newest = 0, newestFont = 0;
   /** The new wallpaper is read first, then it fades in: nothing blinks. A second press while it is read wins. */
   async function pick(next: string) {
     const me = ++newest;
     await prepare(schemeIsDark(), next);
     if (me === newest) void reveal(() => { wall.trial = {}; void save("background", next as never); });
+  }
+  /** Read first, then one crossfade: no line of the page breaks twice. */
+  async function pickFont(f: string) {
+    const me = ++newestFont;
+    await Promise.race([Promise.all(facesOf(f).map((x) => document.fonts.load(x, "a0"))), new Promise((r) => setTimeout(r, 900))]).catch(() => {});
+    if (me === newestFont && f !== prefs.font) void reveal(() => void save("font", f as never));
   }
   function press(w: string) {
     if (w === "own" && !phone && (id === "own" || !prefs.wallOwn)) mine = true;
@@ -82,7 +88,7 @@
     {/if}
   </section>
 
-  <section class="card ed nobar" data-tell="The colour, the glass and the picture, each by itself." aria-label="The look">
+  <section class="card ed nobar" data-tell="The colour, the font, the glass and the picture, each by itself." aria-label="The look">
     {#if mode === "away"}<Away part="rows" {save} onsay={say} />
     {:else}
       <h2>Colour</h2>
@@ -91,6 +97,10 @@
         {#each palettes() as t (t.id)}
           <button aria-pressed={t.id === theme.palette} onclick={(e) => choosePalette(t.id, e)}><i data-palette={t.id} data-scheme={schemeIsDark() ? "dark" : "light"}></i>{t.label}</button>
         {/each}
+      </div>
+      <h2>Font</h2>
+      <div class="fonts" role="group" aria-label="Font">
+        {#each FONTS as f (f.id)}<button aria-pressed={f.id === prefs.font} data-font-of={f.id} style:font-family={`"${f.family}"`} onclick={() => pickFont(f.id)}>{f.label}</button>{/each}
       </div>
       <h2>Glass</h2>
       <Segmented label="Glass" options={GLASSES.map(([v, label]) => ({ v, label }))} value={kindNow()} onchange={(v) => save("glassKind", v as never)} />
@@ -121,16 +131,20 @@
   .whole { font-size: 15px; }
   .wp > :global(.sample) { grid-area: 2 / 1; }
   .low { display: none; }
-  @media (max-width: 1500px) { header .whole { display: none; } .low { display: inline-flex; } h1 { font-size: 36px; } .gal :global(.tile) { font-size: 13px; } }
+  @media (max-width: 1500px) { header .whole { display: none; } .low { display: inline-flex; } h1 { font-size: 36px; } .wp .gal { column-gap: 5px; } .gal :global(.tile) { font-size: 12px; } .wp .gal :global(.tile > span) { margin-right: -4px; padding-inline: 1px 0; letter-spacing: -0.06em; font-weight: 500; } } /* no bold name: it would break in its middle */
+  /* The tabs of the app stand on the same line. In a small window the name goes: the one that is chosen says it in the pictures too. */
+  @media (max-width: 1290px) and (min-width: 721px) { :global(.side .main:not(.duo *)) h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
+  @media (max-width: 1290px) and (min-width: 721px) { .wp { grid-template-columns: minmax(0, 1fr) 310px; } .wp .ed { padding-inline: 14px; } .wp .gal { gap: 10px 3px; padding: 12px 10px; } }
   .gal { grid-area: 3 / 1; display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 10px; align-items: start; max-height: 240px; overflow-y: auto; padding: 14px; }
   .seven { grid-template-columns: repeat(7, minmax(0, 1fr)); }
   .ed { grid-column: 2; grid-row: 2 / 4; overflow-y: auto; padding: 18px 20px; }
+  .ed :global([role=radio]) { padding-inline: 2px; } /* five in one row: "Never" was cut */
   .ed h2 { margin: 22px 0 8px; font-size: 17px; font-weight: 700; }
   .ed h2:first-child { margin-top: 0; }
   .foot { margin-top: 16px; }
   .gal :global(.tile) { min-width: 0; padding: 0; text-align: left; font-size: 14px; color: var(--ink-soft); }
   .gal :global(.tile > i) { display: grid; place-items: center; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 12px; border: 1px solid var(--card-line); background: var(--bg) center / cover; }
-  .gal :global(.tile > span) { display: block; padding: 6px 2px 0; line-height: 1.15; letter-spacing: -0.035em; }
+  .gal :global(.tile > span) { display: block; overflow-wrap: anywhere; padding: 6px 2px 0; line-height: 1.15; letter-spacing: -0.035em; }
   .gal :global(.tile svg) { width: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   .gal :global(.tile[aria-pressed="true"]) { color: var(--ink); font-weight: 700; }
   .gal :global(.tile[aria-pressed="true"] > i) { outline: 3px solid var(--accent); outline-offset: 1px; }
@@ -142,9 +156,14 @@
   .dots i { width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--card-line); background: linear-gradient(135deg, var(--accent) 50%, var(--fill) 50%); }
   .dots button[aria-pressed="true"] { color: var(--ink); font-weight: 700; }
   .dots button[aria-pressed="true"] i { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .fonts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .fonts button { min-height: 40px; padding: 4px 12px; border: 1px solid var(--card-line); border-radius: 999px; font-size: 15px; color: var(--ink-soft); white-space: nowrap; }
+  .fonts button[aria-pressed="true"] { border-color: transparent; background: var(--accent); color: var(--accent-ink); }
+  @media (hover: hover) and (pointer: fine) { .fonts button:not([aria-pressed="true"]):hover { color: var(--ink); } }
   .say { position: fixed; z-index: 30; left: 50%; bottom: 24px; translate: -50%; margin: 0; padding: 10px 20px; border-radius: 999px; opacity: 0; pointer-events: none; transition: opacity 180ms var(--ease-out); }
   .say.on { opacity: 1; }
   @media (max-width: 720px) {
+    .fonts button { min-height: 44px; }
     .wp { position: static; display: grid; grid: none; gap: 12px; }
     header { flex-wrap: wrap; gap: 8px 14px; padding: 0; }
     .wp > :global(.sample) { display: none; }

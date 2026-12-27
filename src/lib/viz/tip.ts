@@ -33,6 +33,8 @@ function show(el: Element, text: string) {
   if (!warm) { void bubble.offsetWidth; bubble.style.transition = "opacity 120ms var(--ease-out),transform 140ms var(--ease-out)"; }
   bubble.style.opacity = "1";
 }
+/** At once: the page of its mark is put away, and a mark that is taken out says no pointerleave. */
+export const dropTip = () => { if (bubble) bubble.style.opacity = "0"; };
 const off = () => { hide = window.setTimeout(() => bubble && (bubble.style.opacity = "0"), 60); };
 
 /** Svelte action: shows `text` over the element while the pointer or keyboard focus is on it. */

@@ -99,3 +99,9 @@ test("the switch is known everywhere, and a phone cannot say yes to what leaves"
   assert.ok(prefs.includes("shopClaude: s.shopping_claude !== false") && prefs.includes('shopClaude: "shopping_claude"'));
   assert.ok(merge.includes('"shopping_claude"') && !phone.includes("shopping_claude"));
 });
+
+test("a price of thousands reads like the sums beside it", async () => {
+  const { priced } = await import("../src/lib/shopping/shop-logic.ts");
+  for (const [file, page] of [["£1299.90", "£1,299.90"], ["£80", "£80"], ["R$1200", "R$1,200"], ["1250 SEK", "1,250 SEK"], ["ask", "ask"], ["", ""]]) assert.equal(priced(file), page);
+  assert.equal((await import("../src/lib/shopping/shop-logic.ts")).sumOf([{ price: "80 CHF" }, { price: "1200.50 CHF" }]).all, "1,280.50 CHF");
+});

@@ -394,10 +394,10 @@
   <div class="empty none" data-tell="New photos will stand here.">
     <Art name="empty/photos" width={150} />
     {#if failed}<button class="btn sm" onclick={again}>Try again</button>
-    {:else if !nothing && filter !== "all"}<p>No {FILTERS.find(([v]) => v === filter)?.[1].toLowerCase()} here.</p><button class="btn sm" onclick={() => pick("all")}>Show all</button>
-    {:else if larger.length}<p>All that is left is in your photos already, only smaller.</p><button class="btn sm" onclick={showHave}>Look at them</button>
-    {:else if review.now?.going}<p>The first photos come in a moment.</p>
-    {:else}<p>Nothing waits here. What you kept is in Photos, by its month.</p><a class="btn sm" href="/photos">Go to Photos</a>{/if}
+    {:else if !nothing && filter !== "all"}<p class="pane bare words">No {FILTERS.find(([v]) => v === filter)?.[1].toLowerCase()} here.</p><button class="btn sm" onclick={() => pick("all")}>Show all</button>
+    {:else if larger.length}<p class="pane bare words">All that is left is in your photos already, only smaller.</p><button class="btn sm" onclick={showHave}>Look at them</button>
+    {:else if review.now?.going}<p class="pane bare words">The first photos come in a moment.</p>
+    {:else}<p class="pane bare words">Nothing waits here. What you kept is in Photos, by its month.</p><a class="btn sm" href="/photos">Go to Photos</a>{/if}
   </div>
 {/if}
 

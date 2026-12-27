@@ -28,7 +28,7 @@ const STREAMS: usize = 6;
 /// Settings a phone may change: how things look and what shows. Never one that sends data out or moves backups.
 const SETTINGS: &[&str] = &[
     "hidden_pages", "today_order", "today_hidden", "cards", "calendars_hidden", "calendar_kinds_hidden", "calendar_colors", "user_name", "countdown", "weather_town", "morning_page",
-    "glass", "delight", "sounds", "daylight", "daylight_sun", "background", "anim_speed", "text_size", "idle", "idle_minutes", "idle_off", "idle_every", "idle_out", "glass_kind", "glass_clear", "wall_edges", "wall_tune", "tab_icons", "tab_icons_phone", "shopping_wait",
+    "glass", "delight", "sounds", "daylight", "daylight_sun", "background", "anim_speed", "text_size", "idle", "idle_minutes", "idle_off", "idle_every", "idle_out", "glass_kind", "font", "glass_clear", "wall_edges", "wall_tune", "tab_icons", "tab_icons_phone", "shopping_wait",
 ];
 /// What a change may be checked against before it is done (`expect`).
 const EXPECT: &[&str] = &["read_day", "gym_sessions"];

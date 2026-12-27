@@ -29,7 +29,7 @@
 </script>
 
 {#if apps?.claude || apps?.opencode}
-  <div class="open" data-tell="Bigger work goes on in Claude or OpenCode, in your folder.">
+  <div class="open pane bare words" data-tell="Bigger work goes on in Claude or OpenCode, in your folder.">
     <span>{tool ? "Go on with a copy in" : "Bigger work? Open it in"}</span>
     {#if at}
       {#if apps.claude}<button class="btn sm" disabled={going} onclick={() => open("claude", "Claude")}>Claude</button>{/if}
@@ -44,7 +44,7 @@
 {/if}
 
 <style>
-  .open { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 14px; color: var(--ink-soft); }
+  .open { justify-self: center; --pane-y: 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 14px; color: var(--ink-soft); }
   .where { min-width: 0; overflow-wrap: anywhere; }
   p { flex-basis: 100%; margin: 0; overflow-wrap: anywhere; }
   .problem { color: var(--bad); }

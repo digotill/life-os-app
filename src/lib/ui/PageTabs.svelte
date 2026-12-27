@@ -44,7 +44,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<nav class="subs" class:still bind:this={row} aria-label={label} onkeydown={keys}>
+<nav class="subs" class:still class:two={tabs.length === 2} bind:this={row} aria-label={label} onkeydown={keys}>
   {#if pill}
     <span class="pill" class:gone={!pill.size} aria-hidden="true" use:ink={pill}></span>
   {/if}
@@ -105,7 +105,9 @@
   @media (max-width: 720px) {
     .subs { max-width: 100%; overflow-x: auto; scrollbar-width: none; height: 48px; padding: 1px; }
     .subs { grid-area: subs; justify-self: start; }
+    .subs.two:global(.tight) :global(.ti) { display: none; } /* two names fit whole without them, a longer row slides */
     .tab { height: 44px; padding: 0 13px; display: flex; align-items: center; --ic-m: 0 6px 0 0; font-size: 15px; animation-name: none; }
+    .subs.two:global(.tight) .tab { padding: 0 10px; }
     :global(.timing) .subs .tab { padding: 0 9px; } /* the timer is wider than Search: a third page still shows its first letters */
     :global(.timing) .subs :global(.ti) { display: none; }
     @media (max-width: 380px) { :global(.timing) .subs .tab { padding: 0 6px; font-size: 14px; } }

@@ -18,7 +18,7 @@ type Kept = { key: string; read: Read; value: unknown };
 // Answered here: the laptop keeps these to itself, and the pages ask for them on their own.
 const HERE: Record<string, unknown> = {
   window_glass: false, tasks_waiting: 0, dictation_recording: false, private_state: { has_pin: true, open: false }, private_lock: null,
-  spell_other: [], foryou_playing: null, phone_info: { exists: false, waiting: 0, filed: [] }, tasks_admin_info: { set: false, current: false },
+  spell_other: [], foryou_playing: null, phone_info: { exists: false, waiting: 0, filed: [] }, tasks_admin_info: { set: false, current: false }, pill_over: null,
   convert_status: { busy: false, current: "", pct: 0, queued: [], failed: [], done: [] },
   yt_status: { busy: false, current: "", title: "", pct: 0, speed: "", eta: "", queued: [], failed: [], done: [] },
   yt_check: "", capture_last: 0, pill_say: false, pill_unsay: null, pill_said: [], health_check: [], backup_info: { dir: "", last: null },

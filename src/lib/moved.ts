@@ -17,7 +17,7 @@ export const MOVED: Record<string, string> = {
   "/life/people": "/people",
   "/home": "/wellbeing/cleaning", "/home/cleaning": "/wellbeing/cleaning", "/home/closet": "/shopping/have", "/wellbeing/closet": "/shopping/have", "/home/money": "/money",
   "/life": "/plan/travel", "/life/travel": "/plan/travel", "/life/learning": "/learning", "/life/papers": "/plan/documents",
-  "/media": "/media/watch", "/media/clips": "/photos/clips", "/media/photos": "/photos", "/media/lists": "/notes/lists",
+  "/media/clips": "/photos/clips", "/media/photos": "/photos", "/media/lists": "/notes/lists",
   "/mind": "/journal", "/mind/journal": "/journal", "/mind/journal/reset": "/journal/reset", "/mind/reset": "/journal/reset",
   "/mind/notes": "/notes", "/mind/notes/lists": "/notes/lists", "/mind/lists": "/notes/lists", "/mind/jarvis": "/jarvis", "/jarvis/make": "/jarvis",
   "/pc": "/pc/apps", "/pc/capture": "/settings/pc", "/pc/updates": "/pc/apps", "/pc/startup": "/pc/apps#start-up", "/pc/playtime": "/media/games", "/media/games/playtime": "/media/games",
@@ -52,7 +52,9 @@ const HELD: Record<string, string[]> = {
   life: ["/plan/travel", "learning"],
   travel: ["/plan/travel"], // it was a name of its own
   "/wellbeing": [], "/wellbeing/health": [], "/wellbeing/health/doctor": [], "/notes/papers": [], "/life/papers": [], // they went: what stands beside them was not hidden
-  mind: ["journal", "notes", "jarvis"],
+  // Names of their own before the 12, tabs now. Notes and Photos have no line here: this is read at each start, so hiding one whole would not last.
+  updates: ["/updates"], people: ["/people"], journal: ["/journal", "/journal/reset"],
+  mind: ["notes", "jarvis"],
   "/jarvis/make": [], // a part of Jarvis now, and Jarvis was not the one hidden
   "/pc/updates": [], "/pc/startup": [], // parts of Apps now, and Apps was not the one hidden
   "/mind/journal": ["/journal", "/journal/reset"], "/mind/notes": ["/notes", "/notes/lists"],

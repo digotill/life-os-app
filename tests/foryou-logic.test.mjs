@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { small, steamId, planAs, linkWord, same, ended } from "../src/lib/media/foryou-logic.ts";
+import { small, steamId, planAs, linkWord, same, ended, kindWord } from "../src/lib/media/foryou-logic.ts";
 
 const p = (date, why = "") => ({ title: "T", kind: "game", why, date, link: "" });
 
@@ -35,4 +35,8 @@ test("the end of a run says how many are new on this page, or what went wrong", 
   assert.equal(ended(s("", [0, 4, 1]), "games"), "Done. Nothing new this time.");
   assert.equal(ended(s("You are offline.", [1, 1, 1]), "games"), "You are offline.");
   assert.equal(ended(s("", null), "games"), "");
+});
+
+test("a kind has one name, whatever its file calls it", () => {
+  assert.deepEqual(["movie", "show", "series", "anime", ""].map(kindWord), ["Film", "Series", "Series", "Anime", ""]);
 });

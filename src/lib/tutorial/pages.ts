@@ -21,6 +21,7 @@ export const SAY: Record<string, string> = {
   "/shopping/have": "The clothes you have, and what to wear today.",
   "/plan/travel": "Your trips, each with a packing list and a plan.",
   "/learning": "Your courses, lesson by lesson.",
+  "/media": "Go on where you stopped, in any game, film or book.",
   "/media/watch": "Films, shows and videos you can watch right here.",
   "/media/read": "Manga and comics, open at the page you left.",
   "/media/games": "The games on this PC, and what to play next.",

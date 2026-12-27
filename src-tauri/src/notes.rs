@@ -23,12 +23,7 @@ One goal per line, as `- Name: target`. Today's page fills a ring for each one.\
 Change a target here; every day keeps its own progress in `today\\`.\n\n\
 - Water: 8\n- Workout: 1\n- Read: 1\n";
 
-pub(crate) fn root() -> PathBuf {
-    // Right after OneDrive was set up a program may not know the name yet. The registry has it, also when it is not in the usual place.
-    let od = std::env::var("OneDrive").ok().filter(|v| !v.is_empty()).or_else(|| crate::apps::win::Key::open(crate::apps::win::Hive::User, r"Software\Microsoft\OneDrive").map(|k| k.text("UserFolder")).filter(|v| !v.is_empty())).map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(std::env::var("USERPROFILE").unwrap_or_default()).join("OneDrive"));
-    od.join(r"01_Personal\Life OS")
-}
+pub(crate) fn root() -> PathBuf { crate::homedir::here().join(r"01_Personal\Life OS") }
 
 /// A missing file reads as empty; any other error (locked, not UTF-8) stops the caller, so a write never wipes it.
 pub(crate) fn read(p: &Path) -> Result<String, String> {
@@ -72,9 +67,17 @@ pub(crate) fn saving() -> Saving {
 }
 /// The same, None after `ms`.
 pub(crate) fn saving_within(ms: u32) -> Option<Saving> {
-    static LOCK: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-    let lock = *LOCK.get_or_init(|| lock_named(&format!("Local\\LifeOS-saving-{}", root().to_string_lossy().replace('\\', "/").to_lowercase())) as usize);
-    take(lock as _, ms)
+    take(lock_here("LifeOS-saving"), ms)
+}
+/// The lock with this name for the data folder as it is now, made once for each folder he had.
+pub(crate) fn lock_here(name: &str) -> *mut std::ffi::c_void {
+    static ALL: std::sync::Mutex<std::collections::BTreeMap<String, usize>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
+    let name = format!("Local\\{name}-{}", root().to_string_lossy().replace('\\', "/").to_lowercase());
+    let mut all = ALL.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(l) = all.get(&name) { return *l as _; }
+    let l = lock_named(&name);
+    all.insert(name, l as usize);
+    l
 }
 
 /// The lock with this name. One made by a program that runs as admin can only be opened with the small right. If Windows

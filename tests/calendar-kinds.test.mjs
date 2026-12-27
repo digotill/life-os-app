@@ -62,6 +62,11 @@ test("a repeat has one line with its next day, and what is on now stands first",
   assert.equal(ymd(got[2].from), "2026-12-25");
 });
 
+test("a birthday is one line, the next one, also where the list reaches into a third year", () => {
+  const b = (y) => ({ id: `bd:Leo:${y}`, calendar_id: "people", title: "*Leo", all_day: true, start: `${y}-01-03`, end: `${y}-01-04` });
+  assert.deepEqual(linesOf([b(2026), b(2027), b(2028)], new Date(2026, 11, 27)).map((l) => [l.name, l.ev.id, l.left]), [["Leo", "bd:Leo:2027", "In 7 days"]]);
+});
+
 test("the card that brings Google Calendar in stands in Details and on Start here, and nowhere else", () => {
   const src = new URL("../src/", import.meta.url), files = fs.readdirSync(src, { recursive: true }).filter((f) => /\.(svelte|ts)$/.test(f)).map((f) => f.replaceAll("\\", "/"));
   const has = (re) => files.filter((f) => re.test(fs.readFileSync(new URL(f.replace(/[[\]]/g, encodeURIComponent), src), "utf8"))).sort();

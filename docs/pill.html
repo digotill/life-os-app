@@ -57,11 +57,11 @@
 
 <script id="water">
 // ---- The same numbers as the Rust code. Lengths in points, times in seconds.
-const FEEL = { COME: [900, 0.86], WIDTH: [700, 0.9], TEXT: [1600, 1], BACK: [6400, 1], DRAIN: [260, 1], TURN: [160, 0.7], PUSH: [900, 0.5] };
+const FEEL = { COME: [1600, 0.9], WIDTH: [1300, 0.9], TEXT: [1600, 1], BACK: [6400, 1], DRAIN: [260, 1], TURN: [160, 0.7], PUSH: [900, 0.5] };
 const LIQUID = { LONG: 96, THICK: 6, CELL: 2, WAVE: 170, DRAG: 9, PULL: 160, POUR: 5, RATE: 38, NEAR: 8, WIDE: 6, MOST: 14, HIGH: 6.5, LOW: 2.6, FILM: 2, TAIL: 20, DRY: 9, BUMP: 5 };
-const DROP = { LEAD: 0.26, SPLASH: 0.36, END: 0.7, WORDS: 0.14, SINK: 0.05, SIZE: 10, GONE: 0.06, MEET: 24, FALL: 18, PUSH: 220, FAR: 4 };
-/** Where each droplet flies from the drop (right, down), and its size. For a level that went up; mirrored when it went down. */
-const BEADS = [[-50, -10, 2.6], [-31, -25, 4], [-17, -11, 2], [-4, -31, 3], [15, -21, 4.8], [33, -29, 2.4], [47, -8, 3.6]];
+const DROP = { LEAD: 0.26, SPLASH: 0.36, END: 0.91, WORDS: 0.14, SINK: 0.05, SIZE: 10, GONE: 0.12, FLAT: 11, MEET: 24, FALL: 700, SLOW: 3, RING: 0.42, PUSH: 220, FAR: 4 };
+/** How fast each droplet leaves the drop (right, down), its size, and how long it lives. For a level that went up; mirrored when it went down. */
+const BEADS = [[-175, -95, 2.2, 0.42], [-120, -175, 3.4, 0.52], [-85, -110, 1.8, 0.4], [-52, -205, 2.6, 0.55], [-18, -150, 4.2, 0.48], [14, -212, 2.0, 0.55], [46, -165, 4.6, 0.52], [84, -120, 2.2, 0.42], [118, -190, 3.0, 0.55], [168, -100, 3.2, 0.45]];
 const H = 36;
 
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
@@ -160,18 +160,25 @@ class Close {
   get meet() { return (this.from.l + this.from.r) / 2 + this.toward * DROP.MEET; }
   shape() {
     const { from: f, t, toward } = this, lead = cubic(clamp(t / DROP.LEAD)), trail = cubic(clamp(t / DROP.SPLASH));
-    const [pl, pr] = toward > 0 ? [lead, trail] : [trail, lead];
+    const [pl, pr] = toward > 0 ? [lead, trail] : [trail, lead], hit = clamp((t - DROP.SPLASH) / DROP.GONE), flat = 1 - (1 - hit) ** 2;
     return {
-      l: f.l + (this.meet - DROP.SIZE / 2 - f.l) * pl, r: f.r + (this.meet + DROP.SIZE / 2 - f.r) * pr,
-      h: f.h + (DROP.SIZE - f.h) * sine(clamp((t - DROP.SINK) / (DROP.SPLASH - DROP.SINK))),
-      words: f.words * (1 - sine(clamp(t / DROP.WORDS))), body: f.body * (1 - clamp((t - DROP.SPLASH) / DROP.GONE)),
+      l: f.l + (this.meet - DROP.SIZE / 2 - f.l) * pl - DROP.FLAT * flat, r: f.r + (this.meet + DROP.SIZE / 2 - f.r) * pr + DROP.FLAT * flat,
+      h: f.h + (DROP.SIZE - f.h) * sine(clamp((t - DROP.SINK) / (DROP.SPLASH - DROP.SINK))) - 0.7 * DROP.SIZE * flat,
+      words: f.words * (1 - sine(clamp(t / DROP.WORDS))), body: f.body * (1 - hit),
     };
   }
-  /** The droplets now: right and down from the middle, radius, how much they show. */
+  /** The droplets now: right and down from the middle, how long and how thick (half), which way they lie, how much they show. */
   beads() {
-    const lin = clamp((this.t - DROP.SPLASH) / (DROP.END - DROP.SPLASH)), p = 1 - (1 - lin) ** 3;
-    if (!lin || lin === 1) return [];
-    return BEADS.map(([dx, dy, size]) => [this.meet + this.toward * dx * p, dy * p + DROP.FALL * lin * lin, size * (1 - 0.6 * lin), 1 - lin * lin]);
+    const t = this.t - DROP.SPLASH;
+    return BEADS.filter(([, , , life]) => t > 0 && t < life).map(([vx, vy, size, life]) => {
+      const slow = Math.exp(-DROP.SLOW * t), x = this.toward * vx * slow, y = vy + DROP.FALL * t, now = size * (1 - 0.45 * t / life), long = 1 + Math.min(0.5, Math.hypot(x, y) / 420);
+      return [this.meet + this.toward * vx * (1 - slow) / DROP.SLOW, vy * t + DROP.FALL * t * t / 2, now * long, now / Math.sqrt(long), Math.atan2(y, x), 1 - (t / life) ** 3];
+    });
+  }
+  /** The ring that runs out from where the drop fell: its middle, its half width, and how much it shows. */
+  ring() {
+    const k = (this.t - DROP.SPLASH) / DROP.RING;
+    return k > 0 && k < 1 ? [this.meet, 6 + 38 * (1 - (1 - k) ** 3), 0.55 * (1 - k) ** 1.5] : null;
   }
   get done() { return this.t >= DROP.END; }
 }
@@ -196,7 +203,8 @@ class Shell {
     this.back = { at, t: 0 };
   }
   /** The droplets still fly when it comes back, and are gone at once. */
-  beads() { const more = this.back ? clamp(1 - this.back.t / 0.08) : 1; return (this.close?.beads() ?? []).map(([x, y, r, a]) => [x, y, r, a * more]); }
+  beads() { const more = this.back ? clamp(1 - this.back.t / 0.08) : 1; return (this.close?.beads() ?? []).map((b) => [...b.slice(0, 5), b[5] * more]); }
+  ring() { const r = this.close?.ring(), more = this.back ? clamp(1 - this.back.t / 0.08) : 1; return r && [r[0], r[1], r[2] * more]; }
   step(dt, w) {
     this.push.forEach((p) => p.step(dt));
     if (this.close) this.close.t += dt;
@@ -262,7 +270,9 @@ class Pill {
       for (const [k, f] of Object.entries(this.fades)) this.row(g, +k, a * clamp(s.words) * clamp(f.x));
       g.restore();
     }
-    for (const [x, y, r, shows] of this.shell.beads()) bead(g, x, y, r, shows);
+    const ring = this.shell.ring();
+    if (ring) { g.strokeStyle = css(WATER, ring[2]); g.lineWidth = 1.4; g.beginPath(); g.ellipse(ring[0], 3, ring[1], ring[1] * 0.26, 0, 0, 7); g.stroke(); }
+    for (const b of this.shell.beads()) bead(g, ...b);
     g.restore();
   }
   row(g, kind, a) {
@@ -284,8 +294,8 @@ class Pill {
   }
 }
 /** A droplet, with a little light on it. */
-function bead(g, x, y, r, a) {
-  g.fillStyle = css(WATER, a); g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+function bead(g, x, y, long, r, turn, a) {
+  g.fillStyle = css(WATER, a); g.beginPath(); g.ellipse(x, y, long, r, turn, 0, 7); g.fill();
   g.fillStyle = css(INK, 0.3 * a); g.beginPath(); g.arc(x - 0.3 * r, y - 0.35 * r, 0.3 * r, 0, 7); g.fill();
 }
 function sun(g, x, level) {

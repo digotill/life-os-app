@@ -22,6 +22,7 @@
     if (pick?.on) return `Now, until ${hhmm(new Date(first.end))}`;
     const tomorrow = isTomorrow(first, now);
     if (first.all_day) return tomorrow ? "Tomorrow, all day" : "All day today";
+    if (Date.parse(first.start) <= +now) return `Now, ${timeOf(first, now).toLowerCase()}`; // it runs over days
     return tomorrow ? `Tomorrow, ${timeOf(first, now)}` : `Next, at ${timeOf(first, now)}`;
   });
   const away = $derived(!first || first.all_day ? "" : pick?.on || Date.parse(first.start) <= +now ? left(Date.parse(first.end) - +now) : `Starts ${countdown(Date.parse(first.start) - +now)}`);

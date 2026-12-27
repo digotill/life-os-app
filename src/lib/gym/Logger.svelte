@@ -16,7 +16,7 @@
   import RestTimer from "./RestTimer.svelte";
   import { phone } from "$lib/phone";
   import { Sure } from "$lib/sure.svelte";
-  import { liftAt, dropSet, before, setText, typedKg, typedReps } from "./live";
+  import { liftAt, dropSet, before, setText, typedKg, typedReps, yearToo } from "./live";
   import { iso } from "$lib/today";
   import { bestSet, lastDone, e1rm, kg, bigKg, same, setsVolume, day, type Session } from "./gym";
 
@@ -41,7 +41,7 @@
   const nth = (i: number) => draft.exercises.slice(0, i).filter((e) => same(e.name, draft.exercises[i].name)).length;
   function lastTime(name: string, i: number) {
     const e = lastDone(earlier, name, draft.routine, nth(i));
-    return e ? `${e.sets.map((s) => `${s.kg ? kg(s.kg) : "bw"}×${s.reps}`).join(", ")} · ${fmtDate(day(e.date), { day: "numeric", month: "short" })}` : "";
+    return e ? `${e.sets.map((s) => `${s.kg ? kg(s.kg) : "bw"}×${s.reps}`).join(", ")} · ${fmtDate(day(e.date), yearToo(e.date, draft.date, { day: "numeric", month: "short" }))}` : "";
   }
 
   const clampKg = (n: number) => Math.max(0, Math.min(999, Math.round(n * 100) / 100));

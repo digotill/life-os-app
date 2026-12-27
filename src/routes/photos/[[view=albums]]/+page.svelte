@@ -1,4 +1,5 @@
-<!-- Photos, Screenshots and Albums: three tabs with one wall, by month. Photos are the sorted library of the Google export; the flagged
+<!-- Photos, Screenshots and Albums: three tabs with one wall, by month. Photos has its search first (media/PhotoSeek.svelte) and the photos of
+     this week in other years (media/Memories.svelte). Photos are the sorted library of the Google export; the flagged
      files in _review open from a line above it, the private ones from Albums. An album holds photos, screenshots and clips together,
      and so does Private. One justified grid, real ratios, a round mark that selects, one menu and one big view for
      all of them. Clips have their own page: folders with the art of the game. -->
@@ -20,6 +21,13 @@
   import { DESKTOP, finds, groupOf, groups as games, sameFile, wordsOf } from "$lib/media/clips-logic";
   import { fromPill, lists, look, looked, made as shotPics, moveLook, onCapture } from "$lib/media/captures.svelte";
   import SearchField from "$lib/media/SearchField.svelte";
+  import PhotoSeek from "$lib/media/PhotoSeek.svelte";
+  import Memories from "$lib/media/Memories.svelte";
+  import InPhoto from "$lib/media/InPhoto.svelte";
+  import { findsAll, memories, sift, whens } from "$lib/media/find-logic";
+  import ThingsLine from "$lib/media/ThingsLine.svelte";
+  import { thingsFind, thingsTop, type Thing } from "$lib/media/find";
+  import { facesNamed } from "$lib/people/api";
   import ViewMenu from "$lib/media/ViewMenu.svelte";
   import PicMenu, { menuAt, type Act, type Menu } from "$lib/media/PicMenu.svelte";
   import GamePic from "$lib/media/GamePic.svelte";
@@ -50,7 +58,7 @@
   import LiveFilm from "$lib/media/LiveFilm.svelte";
   import IconBar, { type Tool } from "$lib/media/IconBar.svelte";
   import TimeBar from "$lib/media/TimeBar.svelte";
-  import Crop from "$lib/media/Crop.svelte";
+  import Editor from "$lib/media/edit/Editor.svelte";
   import { ahead } from "$lib/media/ahead";
   import { clearFlights, fly, home, onScreen } from "$lib/media/fly";
   import { dialog, stands } from "$lib/media/dialog";
@@ -363,13 +371,36 @@
   const says = $derived.by(() => {
     if (!searching) return [];
     const names = new Map<string, string>(), named = (m: string) => names.get(m) ?? (names.set(m, wordsOf(`${month(m)} ${m.slice(0, 4)}`)), names.get(m)!);
-    return files.map((c) => `${named(monthIn(c))} ${wordsOf(`${view === "shots" ? `${c.game} ${clipName(c)}` : photoTitle(c.name)} ${tagged.get(relOf(c.path, root)) ?? ""}`)}`);
+    return files.map((c) => `${named(monthIn(c))} ${wordsOf(whoIn.get(c.key)?.join(" ") ?? "")} ${wordsOf(`${view === "shots" ? `${c.game} ${clipName(c)}` : photoTitle(c.name)} ${tagged.get(relOf(c.path, root)) ?? ""}`)}`);
   });
-  const hits = $derived(finds(files, says, q));
+  // ---- People and things, in the search of Photos and under the large photo. Both are known on the laptop only ----
+  let people = $state.raw<Awaited<ReturnType<typeof facesNamed>>>([]);
+  let top = $state.raw<Thing[]>([]);
+  if (!away) whileShown(() => { facesNamed().then((l) => (people = l), () => {}); thingsTop().then((l) => (top = l)); });
+  const whoIn = $derived.by(() => { const m = new Map<string, string[]>(); if (view !== "shots") for (const p of people) for (const k of p.keys) m.set(k, [...(m.get(k) ?? []), p.name]); return m; });
+  const MONTHS = Array.from({ length: 12 }, (_, i) => month(`2000-${i + 1}`));
+  const typed = $derived(view === "library" ? sift(q, [...people.map((p) => p.name), ...albums.map((a) => a.name)], MONTHS) : { known: [], rest: "" });
+  let seenIn = $state.raw({ words: "", keys: new Set<string>() }); // what the finder said last
+  const asks = $derived(!away && typed.rest.length > 2 && typed.rest !== seenIn.words); // it is asked now: what shows stays until it answers
+  const rest = $derived(typed.rest);
+  $effect(() => {
+    if (!asks) return;
+    const words = rest, t = setTimeout(async () => { const keys = new Set(await thingsFind(words)); if (words === rest) seenIn = { words, keys }; }, 300);
+    return () => clearTimeout(t);
+  });
+  const hits = $derived(!searching || view === "shots" ? finds(files, says, q) : findsAll(files, says, q, typed.known, typed.rest ? seenIn.keys : new Set()));
+  const back = $derived(view === "library" && loaded && !searching && !fewer ? memories(things, new Date(), (c) => relsOf(c, root).some((r) => stars.has(r))) : []);
+  const byKey = $derived(new Map(top.length ? things.map((c) => [c.key, c]) : []));
+  const shows8 = $derived(top.slice(0, 8).flatMap((t) => { const c = byKey.get(t.key); return c ? [{ name: t.name, src: picOf(c) }] : []; }));
+  const dates = $derived(whens(library.map((c) => c.game), month, new Date().getFullYear()));
+  /** A word pressed under the large photo: the wall shows what has it. */
+  async function look4(words: string) { shutBig(); if (view !== "library") { await goto("/photos"); await tick(); pick("library"); } q = words; }
+  const knows = $derived(!away && view !== "private" && (people.length > 0 || top.length > 0));
   // The library comes newest first, by the month of its folder. The file's own date may be another one, so Oldest only turns the list round.
   const ordered = $derived(view === "shots" || sort === "size" || sort === "name" ? sortClips(hits, sort) : sort === "old" ? hits.toReversed() : hits);
   const months = (l: Clip[]) => group(l, monthIn).map(([m, items]) => ({ key: m, items, head: HEAD }));
-  const wallGroups = $derived<G[]>(sort === "size" || sort === "name" ? [{ key: "", items: ordered, head: 0 }] : months(ordered));
+  const FEW = 60; // a search that finds no more than this shows them side by side, else a month would hold one photo each
+  const wallGroups = $derived<G[]>(sort === "size" || sort === "name" || (view === "library" && searching && ordered.length <= FEW) ? [{ key: "", items: ordered, head: 0 }] : months(ordered));
   const reasonGroups = $derived.by<G[]>(() => group(review, (c) => c.game).map(([r, items]) => ({ key: r, items, head: WHY_HEAD })));
   /** What an album shows of these files, by month. */
   const inside = (photos: Clip[], others: Clip[], items: string[]) => together(albumPhotos(photos, root, items), albumPhotos(others, root, items));
@@ -613,6 +644,7 @@
     if (!away) l.push({ label: "Copy", run: () => copy(c) });
     if (view === "review") l.push({ label: "Keep", run: () => actOn([c], true) });
     else l.push(add);
+    if (canEdit(c)) l.push({ label: "Edit", run: () => edit(c) });
     if (view !== "review" && !away) l.push({ label: "Hide", run: () => { if (vault.has_pin) return actOn([c], false, "hide"); also(c); hide(); } });
     if (view === "albums") l.push(...inOne);
     return [...l, { label: "Delete", sure: true, run: () => actOn([c], false) }];
@@ -630,15 +662,24 @@
   }
   let liveFilm = $state<ReturnType<typeof LiveFilm>>(), livePlays = $state(false), liveCan = $state(true); // the film of the live photo in the big view
   let editing = $state(false);
+  const canEdit = (c: Clip) => !away && view !== "review" && view !== "private" && !isVideo(c) && !/\.gif$/i.test(c.path);
+  /** From the big view, or from the menu of a tile: then the big view opens under it. */
+  async function edit(c: Clip) {
+    if (open < 0) { open = shown.findIndex((x) => x.path === c.path); await tick(); }
+    for (let n = 0; isHeic(c) && !fullSrc && n < 100 && shown[open]?.path === c.path; n++) await sleep(100); // its full size copy is on its way
+    if (shown[open]?.path !== c.path || (isHeic(c) && !fullSrc)) return;
+    liveFilm?.stop();
+    editing = true;
+  }
   $effect(() => { void shown[open]?.path; untrack(() => { editing = livePlays = false; liveCan = true; }); });
   function toolsOf(c: Clip): Tool[] {
-    const still = !isVideo(c) && !/\.gif$/i.test(c.path), armed = sure.key === "view";
+    const armed = sure.key === "view";
     const bin: Tool = { icon: "bin", name: armed ? "Sure?" : "Bin", armed, run: () => sure.hit("view", () => actOn([c], false)) }, close: Tool = { icon: "close", name: "Close", run: shutBig };
     if (view === "private") return [{ icon: "show", name: "Unhide", run: () => actOn([c], false, "unhide") }, close];
     const l: Tool[] = view === "review" ? [{ icon: "keep", name: "Keep", run: () => actOn([c], true) }] : [{ icon: "star", name: "Star", on: relsOf(c, root).some((x) => stars.has(x)), run: () => star(c) }];
     if (c.live && liveCan) l.unshift({ icon: "live", name: livePlays ? "Stop" : "Play", on: livePlays, run: () => liveFilm?.play() });
     if (!away) l.push({ icon: "share", name: "Share", run: () => copy(c) });
-    if (!away && still && view !== "review" && !(isHeic(c) && !fullSrc)) l.push({ icon: "edit", name: "Edit", run: () => { liveFilm?.stop(); editing = true; } });
+    if (canEdit(c) && !(isHeic(c) && !fullSrc)) l.push({ icon: "edit", name: "Edit", run: () => edit(c) });
     return [...l, bin, close];
   }
   /** The edited copy stands beside its original, in an open album too, and the big view shows it. */
@@ -678,7 +719,7 @@
     home(tileOf(open));
     open = -1;
   }
-  const tileOf = (n: number) => (sheet ?? document).querySelector<HTMLElement>(`.jw[data-n="${n}"] .jt`); // the page beside it may have a wall too
+  const tileOf = (n: number) => (sheet ?? document).querySelector<HTMLElement>(`.jw[data-n="${n}"] .jt`) ?? (sheet?.parentElement ?? document).querySelector<HTMLElement>(`.mem [data-n="${n}"]`); // the page beside it may have a wall too
   let last = 0; // the photo the big view showed last, whose tile gets the focus back
   let began = -1; // the one it was opened with: the wall stands as he left it as long as he looks at no other
   /** The wall stands where this photo is. */
@@ -767,25 +808,40 @@
 <svelte:window onkeydown={onkey} />
 
 <header class="page-head">
+  {#if view === "library"}
+    <div class="seek rise" style="--d: 40ms">
+      <h1 class="unseen">{title}</h1>
+      <PhotoSeek bind:q {people} things={shows8} {dates} />
+      {#if takesPhotos}<button class="btn" onclick={() => adder?.pick()}>Add photos</button>{/if}
+      {#if away}<AddFiles kind="photos" label="Add photos" onadded={load} />{/if}
+    </div>
+  {:else}
   <div>
     <h1 class="page-title rise" class:named={inAlbum || !!secret} style="--d: 40ms">{#if inAlbum}{#key album}<Rename name={album} onrename={renameAlbum} />{/key}{:else if secret}{#key secret}<Rename name={secret} onrename={renameSecret} />{/key}{:else}{title}{/if}</h1>
-    <p class="page-sub rise" role="status" style="--d: 70ms">{open < 0 && said ? said : !ready || wall ? "\u00a0" : searching && onWall ? `${many(shown.length)} with "${q.trim()}"` : view === "library" && fewer ? onlySays : inAlbum || (view === "private" && vault.open && shown.length) ? says1(shown) : "\u00a0"}</p>
+    <p class="page-sub rise" role="status" style="--d: 70ms">{open < 0 && said ? said : !ready || wall ? "\u00a0" : searching && onWall ? `${many(shown.length)} with "${q.trim()}"` : inAlbum || (view === "private" && vault.open && shown.length) ? says1(shown) : "\u00a0"}</p>
   </div>
-  <div class="does rise" style="--d: 70ms">
-    {#if onWall}
-      <SearchField bind:q hint={view === "shots" ? "Game or month" : "Month or album"} label={view === "shots" ? "Search screenshots" : "Search photos"} combo={view === "shots" ? "shot-games" : undefined} />
-      {#if view === "shots"}<Combo id="shot-games" options={gameList} />{/if}
+  {/if}
+  <div class="does rise" class:after={view === "library"} style="--d: 70ms">
+    {#if view === "shots"}
+      <SearchField bind:q hint="Game or month" label="Search screenshots" combo="shot-games" />
+      <Combo id="shot-games" options={gameList} />
     {/if}
     {#if wall}<button class="btn" onclick={startFrame}>Photo frame</button>
     {:else if view !== "private" || vault.open}
       <button class="btn" class:pri={selecting} aria-pressed={selecting} onclick={() => (selecting ? clear() : (selecting = true))}>Select</button>
       <ViewMenu kinds={view === "library" ? SHOWS.map((v) => ({ v, label: KIND[v], on: kindsOn.includes(v) })) : []} onkind={(v) => showKinds(pressed(kindsOn, v as Shows))} sorts={onWall ? SORTS.filter(([id]) => id !== "len") : []} {sort} {size} onsort={(v) => (sort = v)} onsize={setSize} />
     {/if}
-    {#if takesPhotos}<button class="btn" onclick={() => adder?.pick()}>Add photos</button>{/if}
-    {#if away && view === "library"}<AddFiles kind="photos" label="Add photos" onadded={load} />{/if}
+    {#if takesPhotos && view !== "library"}<button class="btn" onclick={() => adder?.pick()}>Add photos</button>{/if}
     {#if view === "shots"}<AddFiles kind="shots" label="Add screenshots" games={gameList} onadded={loadShots} />{/if}
   </div>
 </header>
+
+{#if view === "library" && (searching || fewer || (open < 0 && said))}
+  <div class="found" role="status">
+    {#if searching && !said}<h2>{q.trim()}</h2><span>{asks && !shown.length ? "Looking…" : many(shown.length)}</span>{#if shown.length}<button class="btn sm" onclick={() => (q = "")}>Show all photos</button>{/if}
+    {:else}<span>{said || onlySays}</span>{/if}
+  </div>
+{/if}
 
 {#if inAlbum || aside}
   <div class="inside">
@@ -804,7 +860,7 @@
   </div>
 {/if}
 
-{#if view === "library" && loaded && !searching}<ReviewLine />{/if}
+{#if view === "library" && loaded && !searching}<ReviewLine /><ThingsLine />{/if}
 {#if view === "library" && loaded && review.length && !searching}
   <button class="look" data-tell="Pictures the sorter was not sure about." onclick={() => lookAt(true)}>
     <span class="two" data-album={LOOK} aria-hidden="true">{#each review.slice(0, 2) as c (c.path)}<span data-key={c.key} use:watch><Thumb fill src={made[c.key] ?? c.thumb} /></span>{/each}</span>
@@ -812,6 +868,8 @@
     <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5" /></svg>
   </button>
 {/if}
+
+{#if back.length}<Memories list={back} pic={picOf} numberOf={(c) => placeOf.get(c.path) ?? -1} {watch} onopen={(n) => (open = n)} />{/if}
 
 {#if (selecting || held) && (view !== "private" || vault.open)}
   <div class="selbar float" class:up={!!undo.key} data-tell="What you picked, to add, hide or delete together." data-foot transition:lift>
@@ -907,7 +965,8 @@
   </div>
 {:else if ready}
   <div class="empty none" data-tell="Your pictures will stand here.">
-    {#if onWall && searching}<Art name="empty/search" width={150} /><p>Nothing matches "{q.trim()}". Try fewer letters.</p><button class="btn sm" onclick={() => (q = "")}>Show all</button>
+    {#if asks}<p>Looking at your photos for "{typed.rest}".</p>
+    {:else if onWall && searching}<Art name="empty/search" width={150} /><p>Nothing matches "{q.trim()}". {view === "library" ? "Try a thing, a person or a month." : "Try fewer letters."}</p><button class="btn sm" onclick={() => (q = "")}>Show all</button>
     {:else if view === "library" && fewer && things.length}<Art name="empty/photos" width={150} /><p>No {kindsOn.map((k) => KIND[k].toLowerCase()).join(" or ")} here.</p><button class="btn sm" onclick={() => showKinds([...SHOWS])}>Show all</button>
     {:else}<Art name="empty/photos" width={150} />
       <p>{secret ? "Nothing in this album. Press Add photos, or go back, select some and press Add to album." : view === "private" ? "Nothing hidden yet. In Photos, Screenshots or Clips, select some and press Hide." : view === "albums" ? away ? "No photos in this album. In Photos, Screenshots or Clips, select some and press Add to album." : "No photos in this album. Press Add photos, or select some in Photos, Screenshots or Clips and press Add to album." : view === "shots" ? "No screenshots yet. Press Add screenshots to copy some in." : view === "review" ? "Nothing to look at." : away ? "No photos yet. Press Add photos to bring some in." : "No photos yet. Press Add photos, or drop some here. Each one finds its day by itself."}</p>{/if}
@@ -919,7 +978,7 @@
 
 {#if open >= 0 && shown[open]}
   {@const c = shown[open]}
-  <div class="view" use:portal use:stands={false} use:dialog={() => tileOf(last)} use:swipeView={{ key: c.path, can: (d) => !!shown[open + d], go: (d) => (open += d), close: shutBig, zoom: true, flies: true }} use:fly={{ key: c.path, tile: () => tileOf(open), close: shutBig }} role="dialog" aria-modal="true" aria-label={sayOf(c)} data-scheme="dark">
+  <div class="view" class:told={knows} use:portal use:stands={false} use:dialog={() => tileOf(last)} use:swipeView={{ key: c.path, can: (d) => !!shown[open + d], go: (d) => (open += d), close: shutBig, zoom: true, flies: true }} use:fly={{ key: c.path, tile: () => tileOf(open), close: shutBig }} role="dialog" aria-modal="true" aria-label={sayOf(c)} data-scheme="dark">
     <button class="shut" aria-label="Close" tabindex="-1" onclick={shutBig}></button>
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div class="frame" data-swipe oncontextmenu={(e) => (menu = menuAt(e, sayOf(c), actsOf(c), true))}>
@@ -942,7 +1001,8 @@
       <span class="said" role="status">{said}</span>
       <div class="acts"><IconBar tools={toolsOf(c)} /></div>
     </div>
-    {#if editing}<Crop src={url(isHeic(c) ? fullSrc : c.path)} lossless={!/\.(jpe?g|hei[cf]|avif)$/i.test(c.path)} onsave={(pic) => saveCut(c, pic)} onclose={() => (editing = false)} />{/if}
+    {#if knows}<InPhoto photo={c.key} {people} things={top.length > 0} onthing={look4} onperson={(name) => { open = -1; goto(`/people?person=${encodeURIComponent(name)}`); }} />{/if}
+    {#if editing}<Editor src={url(isHeic(c) ? fullSrc : c.path)} lossless={!/\.(jpe?g|hei[cf]|avif)$/i.test(c.path)} onsave={(pic) => saveCut(c, pic)} onclose={() => (editing = false)} />{/if}
   </div>
 {/if}
 
@@ -953,6 +1013,12 @@
   .does { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
   .does > .btn, .does :global(.add > .btn) { min-height: 40px; font-size: 14px; }
   .page-head > .does { flex: 10 1 440px; max-width: max-content; flex-wrap: nowrap; } /* the search field gives way first */
+  .page-head > .seek { flex: 1 1 380px; position: relative; display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .seek > .btn, .seek :global(.add > .btn) { flex: none; min-height: 40px; font-size: 14px; }
+  .unseen { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .found { display: flex; align-items: center; gap: 10px; min-height: 40px; margin: 0 2px 8px; font-size: 15px; font-variant-numeric: tabular-nums; }
+  .found h2 { min-width: 0; margin: 0; font-size: 24px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .found .btn { margin-left: auto; }
   .named { white-space: normal; } /* the name of an album may be long */
   .named :global(.nm) { margin: -2px -6px; }
   .named :global(.rn) { width: min(620px, 50vw); }
@@ -1022,6 +1088,10 @@
   .view { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; padding: 64px 84px 24px; color: var(--ink); background: rgb(12 6 8 / 0.94); }
   .frame { position: relative; z-index: 1; display: grid; max-width: 100%; max-height: 100%; min-height: 0; --bp-w: calc(100vw - 168px); --bp-h: calc(100vh - 88px); }
   .frame :global(.bp) { border-radius: 14px; }
+  /* Who and what is in the photo has a row of its own under it. */
+  .view.told { padding-bottom: 78px; }
+  .told .frame { --bp-h: calc(100vh - 142px); }
+  .told .vid { --bp-h: calc(100vh - 196px); }
   .step { position: absolute; z-index: 2; top: 50%; left: 18px; margin-top: -24px; display: grid; place-items: center; width: 48px; height: 48px; padding: 0; border-radius: 50%; color: #fff; background: rgb(255 255 255 / 0.12); transition: background-color 130ms var(--ease-out), transform 130ms var(--ease-out); }
   .step.next { left: auto; right: 18px; }
   .step:hover { background: rgb(255 255 255 / 0.22); }
@@ -1044,6 +1114,12 @@
     .frame { --bp-w: 100vw; --bp-h: calc(100dvh - 170px); }
     .frame :global(.bp) { border-radius: 0; }
     .vid { --bp-h: calc(100dvh - 224px); }
+    .view.told { padding: 0; }
+    .told .frame { --bp-h: calc(100dvh - 250px); }
+    .told .vid { --bp-h: calc(100dvh - 304px); }
+    .page-head > .seek { display: contents; } /* the field has its row, all buttons share the next one */
+
+    .seek > .btn, .seek :global(.add > .btn) { min-height: 44px; }
     .hold { grid-template-columns: repeat(3, 1fr); gap: 4px; margin-top: 52px; }
     .hold .skel { border-radius: 8px; }
     .jw { --tile: 8px; }
@@ -1057,6 +1133,7 @@
   }
   @media (max-width: 720px) {
     .page-head > .does { flex: 1 1 100%; max-width: none; flex-wrap: wrap; justify-content: flex-start; }
+    .page-head > .does.after { flex: 0 1 auto; }
     .does > .btn, .does :global(.add > .btn) { min-height: 44px; }
     .look { margin-bottom: 8px; }
     .look .txt { font-size: 14.5px; }

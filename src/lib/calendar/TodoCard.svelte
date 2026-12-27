@@ -75,7 +75,7 @@
 </form>
 
 <style>
-  .todocard { position: fixed; z-index: 80; width: 384px; display: grid; gap: 8px; padding: 14px; border-radius: 18px; outline: none; }
+  .todocard { position: fixed; z-index: 80; width: 420px; display: grid; gap: 8px; padding: 14px; border-radius: 18px; outline: none; }
   .name { font-size: 16px; overflow-wrap: anywhere; }
   .from { margin-top: -6px; font-size: 12px; color: var(--ink-soft); }
   .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

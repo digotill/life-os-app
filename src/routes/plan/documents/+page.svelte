@@ -165,7 +165,7 @@
     try {
       const inside = await saveCode();
       if (n !== shuts || inside === null) return;
-      note = `The code is saved as "Life OS documents code". ${inside ? "That folder is in OneDrive, beside your papers. A USB stick is safer." : "Keep it away from this PC."}`;
+      note = `The code is saved as "Life OS documents code". ${inside ? "That folder is beside your papers. A USB stick is safer." : "Keep it away from this PC."}`;
     } catch (e) { if (n === shuts) problem = String(e); }
   }
   /** The key of another PC comes to this one, and all papers go under one key. */
@@ -314,7 +314,7 @@
   .bin li b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
   .bin li span { flex: none; font-size: 14px; color: var(--ink-soft); }
   .code { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin-top: 18px; padding: 18px 20px; }
-  .code > div { flex: 1 1 380px; }
+  .code > div { flex: 1 1 240px; }
   .code h2, .bin h2 { margin: 0 0 2px; font-size: 17px; font-weight: 700; letter-spacing: normal; text-transform: none; color: var(--ink); }
   .code p, .bin p { margin: 0; max-width: 70ch; font-size: 14.5px; color: var(--ink-soft); }
   output { padding: 8px 16px; border-radius: 12px; background: var(--card-2); font-family: Consolas, ui-monospace, monospace; font-size: 19px; /* each sign must be read right, so not the font by hand */ font-weight: 600; letter-spacing: 0.04em; font-variant-numeric: tabular-nums; }

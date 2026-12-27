@@ -1,15 +1,18 @@
 <!-- Lesson blocks (p, h, ul, ol, code, note) as Svelte elements. Text is never parsed as HTML. -->
 <script lang="ts">
-  import { inline, type Part } from "./learning-logic";
+  import { openLink } from "$lib/home/home";
+  import { undo } from "$lib/undo.svelte";
+  import { inline, linked, type Part } from "./learning-logic";
   import type { Block } from "./learning";
 
-  let { blocks }: { blocks: Block[] } = $props();
+  let { blocks, own = false }: { blocks: Block[]; /** typed in the app: links open, and line breaks stay */ own?: boolean } = $props();
+  const go = (e: Event, url: string) => { e.preventDefault(); openLink(url).catch((x) => (undo.problem = String(x))); };
 </script>
 
-{#snippet parts(list: Part[])}{#each list as x}{#if x.k === "t"}{x.s}{:else if x.k === "c"}<code>{x.s}</code>{:else if x.k === "b"}<strong>{@render parts(x.kids)}</strong>{/if}{/each}{/snippet}
-{#snippet txt(s: string)}{@render parts(inline(s))}{/snippet}
+{#snippet parts(list: Part[])}{#each list as x}{#if x.k === "t"}{x.s}{:else if x.k === "c"}<code>{x.s}</code>{:else if x.k === "b"}<strong>{@render parts(x.kids)}</strong>{:else if x.k === "a"}<a href={x.href} onclick={(e) => go(e, x.href)}>{x.s}</a>{/if}{/each}{/snippet}
+{#snippet txt(s: string)}{@render parts((own ? linked : inline)(s))}{/snippet}
 
-<div class="blocks">
+<div class="blocks" class:own>
   {#each blocks as b}
     {#if b.h !== undefined}
       <h3>{@render txt(b.h)}{#if b.src}<span class="src">From the code, not the video: {@render txt(b.src)}</span>{/if}</h3>
@@ -29,6 +32,8 @@
   ul, ol { padding-left: 22px; }
   li { margin-bottom: 5px; }
   h3 { margin: 1.5em 0 0.4em; font-size: 1.12em; font-weight: 600; line-height: 1.3; }
+  .own p { white-space: pre-line; }
+  a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
   .src { display: block; margin-top: 1px; font-size: 12px; font-weight: 400; color: var(--ink-faint); }
   code { padding: 1px 6px; border-radius: 6px; background: var(--hover); font-family: ui-monospace, Consolas, monospace; font-size: 0.88em; font-size-adjust: none; overflow-wrap: anywhere; }
   pre { margin: 0 0 12px; padding: 12px 14px; border-radius: 10px; background: var(--card-2); overflow-x: auto; }

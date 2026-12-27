@@ -366,6 +366,7 @@ test("day counts for the cards beside the day", () => {
   assert.equal(count(d(1, 2, 2027), d(1, 5, 2027), d(12, 30)).text, "In 3 days");
   assert.equal(count(d(12, 23), d(12, 26), d(12, 22)).text, "Starts tomorrow");
   assert.equal(count(d(1, 2, 2027), d(1, 5, 2027), d(12, 30), d(12, 22)).text, "Starts 2 Jan");
+  assert.equal(count(d(1, 3, 2027), d(1, 4, 2027), d(12, 31), d(12, 27)).text, "3 Jan", "a birthday does not start");
 });
 
 test("cards: one-day events, then running ones, then the next 7 days", () => {

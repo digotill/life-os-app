@@ -91,7 +91,7 @@
 <Row label="Your words" help="No red line under these. Add what you type or what it hears too, and it becomes your word. Put a comma between two.">
   {#snippet detail()}
     <form class="line new" onsubmit={put}>
-      {@render fields(add, ["Your word", "When I type, may stay empty", "When it hears, may stay empty"], ["A word or name", "When I type", "When it hears"])}
+      {@render fields(add, ["Your word", "When I type, may stay empty", "When it hears, may stay empty"], ["Your word", "When I type", "When it hears"])}
       <button class="btn sm pri" disabled={busy || !add.word.trim()}>Add</button>
     </form>
     {#if wrong}<p class="wrong" role="alert">{wrong}</p>{/if}
@@ -103,7 +103,7 @@
             {#if editing === m.word}
               <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
               <form class="line" onsubmit={(e) => { e.preventDefault(); close(true); }} onfocusout={left} onkeydown={(e) => { if (e.key === "Escape") { e.stopPropagation(); close(false); } }}>
-                {@render fields(draft, [`Word of ${m.word}`, `When I type, for ${m.word}`, `When it hears, for ${m.word}`], ["A word or name", "When I type", "When it hears"])}
+                {@render fields(draft, [`Word of ${m.word}`, `When I type, for ${m.word}`, `When it hears, for ${m.word}`], ["Your word", "When I type", "When it hears"])}
                 <button class="btn sm pri" disabled={busy || !draft.word.trim()}>Save</button>
               </form>
             {:else}

@@ -111,7 +111,7 @@
   .born > :global(.mark) { color: var(--born, var(--gold)); }
   a, .link { display: inline-flex; align-items: center; min-height: 28px; padding: 0; font-size: 13px; color: var(--ink-soft); text-decoration: underline; text-underline-offset: 3px; text-align: left; }
   .ways { display: flex; flex-wrap: wrap; gap: 0 16px; }
-  .quiet { display: flex; align-items: baseline; gap: 12px; width: 100%; padding: 12px 18px; border-radius: 18px; text-align: left; }
+  .quiet { display: flex; align-items: baseline; gap: 12px; width: 100%; padding: 12px 18px; border-radius: 18px; text-align: left; background-color: color-mix(in oklab, var(--tone) var(--stretch), var(--card)); text-shadow: none; } /* it lies on the wallpaper itself, so it is no veil as over the hours */
   .quiet .serif-i { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 25px; line-height: 1.05; color: color-mix(in oklab, var(--tone) 55%, var(--ink)); }
   small { font-size: 12.5px; color: var(--ink-soft); font-variant-numeric: tabular-nums; white-space: nowrap; }
   .todo { padding: 14px 16px 10px; }
@@ -120,6 +120,7 @@
   li :global(.task) { flex: 1; min-height: 34px; overflow-wrap: anywhere; margin: 0; font-size: 14px; line-height: 19px; --box: 34px; --ring: 17px; }
   .others :global(.task) { border-style: dashed; }
   .soon { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 0 6px; }
+  :global(html[data-bg="pic"]) .soon.pane.bare { margin-inline: 0; padding: 10px 6px; } /* on a picture it is a card like those above it, as wide as they are */
   .line { display: flex; align-items: center; gap: 10px; min-height: 28px; padding: 0 10px; border-radius: 999px; text-align: left; font-size: 13.5px; }
   .line > :global(.mark) { color: var(--born, var(--gold)); margin: 0 -3px; }
   .line span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -127,7 +128,7 @@
   button.quiet, button.line { transition: transform 160ms var(--ease-out), background-color 150ms var(--ease-out); }
   button.quiet:active, button.line:active { transform: scale(0.98); }
   @media (hover: hover) and (pointer: fine) {
-    button.quiet:hover { background: color-mix(in oklab, var(--tone) calc(var(--stretch) + 6%), transparent); }
+    button.quiet:hover { background: color-mix(in oklab, var(--tone) calc(var(--stretch) + 6%), var(--card)); }
     button.line:hover { background: var(--hover); }
     a:hover, .link:hover { color: var(--ink); }
   }

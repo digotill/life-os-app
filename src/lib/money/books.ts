@@ -1,19 +1,19 @@
 // The months as a bank book: what was there at the start, what the lines did to it, and what was there at the end. And what the
 // lines show by themselves: the money day by day, and payments that come back. No Tauri or $lib imports, so node can test it.
 // @ts-expect-error node needs the .ts extension here and the app build does not allow it
-import { addMonth, billTx, byMonth, daysIn, flow, isInterest, isPassed, isSaving, isTransfer, low, monthOf, names, NONE, notSpent, p2, paydays, refundFor, utc, type Plan, type Tx } from "./money-logic.ts";
+import { addMonth, billTx, byMonth, daysIn, flow, isInterest, isPassed, isSaving, isTransfer, low, monthOf, names, NONE, notSpent, p2, paydays, utc, type Plan, type Tx } from "./money-logic.ts";
 
 type Balance = { month: string; /** missing: it is that of the end of the month */ day?: string; amount: number; cur?: string };
-type Typed = { name: string; months: Balance[]; words?: string[] };
-/** An account that holds savings: its balance stands apart from the money for each day. The words are those of SAVERS in money.rs. */
-export const isSaver = (name: string) => /saving|saver|\bisa\b|invest|premium bond|jonas|pension|\bsjp\b/i.test(name);
+type Typed = { name: string; months: Balance[]; words?: string[]; /** its file says so, whatever its name is */ saver?: boolean };
+/** An account that holds savings: its balance stands apart from the money for each day. The words are those of `saver` in twice.rs. */
+export const isSaver = (a: { name: string; saver?: boolean }) => !!a.saver || /saving|saver|\bisa\b|invest|premium bond|jonas|pension|\bsjp\b/i.test(a.name);
 export const lastDay = (month: string) => `${month}-${daysIn(month)}`;
 
 /** A balance at the end of `date`. `inside`: it was typed in the middle of that day, so some lines of the day can be later. */
 export type Point = { date: string; amount: number; inside: boolean };
 /** The balances of the accounts of each day, all of them together: only months for which each one has its balance. As `points` in twice.rs. */
 export function typed(accounts: Typed[]): Point[] {
-  const day = accounts.filter((a) => a.months.length && !isSaver(a.name) && !a.months.some((m) => m.cur));
+  const day = accounts.filter((a) => a.months.length && !isSaver(a) && !a.months.some((m) => m.cur));
   return (day[0]?.months ?? []).flatMap(({ month }) => {
     const each = day.map((a) => a.months.find((m) => m.month === month)).filter((b) => b !== undefined);
     if (each.length < day.length) return [];
@@ -97,20 +97,6 @@ export function estimate(a: Typed, txs: Tx[], day: string): { amount: number; fr
 /** Lines that look like a second copy, by the days they stand on. The user is asked about each. */
 export const doubts = (txs: Tx[]) => [...Map.groupBy(txs.filter((t) => t.maybe), (t) => t.maybe!)].map(([days, list]) => ({ from: days.slice(0, 10), to: days.slice(-10), list }));
 
-export type Step = { day: number; value: number; tx: Tx | null };
-/** The money at the end of each day of a month up to `last`, with the largest line of the day. With no known start it is what is
-    left over, from 0: then savings and own accounts do not count, as in the large number. */
-export function dayLine(txs: Tx[], start: number | null, last: number): Step[] {
-  const mine = txs.filter((t) => !t.cur && !isInterest(t) && (start !== null || !notSpent(t) || refundFor(t.cat)));
-  const day = Map.groupBy(mine, (t) => Number(t.date.slice(8)));
-  let value = start ?? 0;
-  return Array.from({ length: last }, (_, i) => {
-    const l = day.get(i + 1) ?? [];
-    value = p2(value + sum(l));
-    return { day: i + 1, value, tx: l.reduce<Tx | null>((a, t) => (!a || Math.abs(t.amount) > Math.abs(a.amount) ? t : a), null) };
-  });
-}
-
 export type Due = { day: number; name: string; amount: number; /** its day has passed, and no line paid it */ late?: true };
 /** What the plan still expects this month: bills that no line has paid yet and pay that is not there, in order of their day. What is
     late comes today. `lines`: the day the lines go on to. `value`: the day of the balance that the line starts from; a bill of a day
@@ -133,7 +119,8 @@ export const planned = (r: Repeat, p: Plan) => p.bills.some((b) => names(r.name,
 
 /** The place in a bank line: "VIS BASKETTO STORES 3372 LONDON" is "BASKETTO STORES". */
 export function place(desc: string): string {
-  const words = desc.trim().split(/\s+/).filter((w, i, all) => !(i < all.length - 1 && /^(vis|cr|bp|dd|so|obp|atm|tfr|int'l|card|\)\)\))$/i.test(w)));
+  // Only the codes before it go: without the "CARD" of "BIRTHDAY CARD SHOP" a rule for the place would fit no line.
+  const all = desc.trim().split(/\s+/), from = all.findIndex((w, i) => i === all.length - 1 || !/^(vis|cr|bp|dd|so|obp|atm|tfr|int'l|card|\)\)\))$/i.test(w)), words = all.slice(from);
   const n = words.findIndex((w, i) => i > 0 && /[\d…]/.test(w));
   return words.slice(0, n < 0 ? 4 : Math.min(n, 4)).join(" ") || desc.trim();
 }
@@ -159,6 +146,15 @@ export function repeats(txs: Tx[]): Repeat[] {
   }).sort((a, b) => b.amount - a.amount);
 }
 
+/** The day a payment comes next: a month after the last one, or the first such day from today on. The 31st is the last day of a short month. */
+export function nextDue(last: string, today: string): string {
+  const day = Number(last.slice(8));
+  for (let m = addMonth(monthOf(last), 1); ; m = addMonth(m, 1)) {
+    const d = `${m}-${String(Math.min(day, daysIn(m))).padStart(2, "0")}`;
+    if (d >= today) return d;
+  }
+}
+
 /** For each of the kinds that took the most, up to four, where that was: "Groceries: mostly BASKETTO STORES". */
 export function where(txs: Tx[], kinds: { name: string; amount: number }[]): { name: string; text: string }[] {
   const out = txs.filter((t) => !t.cur && t.amount < 0 && !notSpent(t));
@@ -174,7 +170,7 @@ export function where(txs: Tx[], kinds: { name: string; amount: number }[]): { n
 export function equation(txs: Tx[]): { name: string; amount: number }[] {
   const f = flow(txs);
   return [
-    { name: "came in", amount: f.moneyIn }, { name: "from savings", amount: f.fromSaved }, { name: "spent", amount: p2(f.refunds - f.out) },
+    { name: "came in", amount: f.moneyIn }, { name: "from savings", amount: f.fromSaved }, { name: f.refunds > f.out ? "paid back" : "spent", amount: p2(f.refunds - f.out) },
     { name: "to savings", amount: -f.saved }, { name: "moved", amount: p2(f.transfersIn - f.transfersOut) }, { name: f.passedIn > f.passedOut ? "still to pass on" : "passed on", amount: p2(f.passedIn - f.passedOut) },
   ].filter((p) => p.amount);
 }

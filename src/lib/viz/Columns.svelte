@@ -9,7 +9,7 @@
   const shape = morph(() => cols.map((c) => Math.max((c.value ? 6 : 3) / height, c.value / max)), id || "cols:" + cols.map((c) => c.label).join());
 </script>
 
-<div class="cols" style:height="{height}px" role="img" aria-label={cols.map((c) => c.tip).join("; ")}>
+<div class="cols" class:many={cols.length > 20} style:height="{height}px" role="img" aria-label={cols.map((c) => c.tip).join("; ")}>
   <i class="mid"></i>
   {#each cols as c, i}
     <span class="col" use:tip={c.tip}>
@@ -21,6 +21,8 @@
 
 <style>
   .cols { position: relative; display: flex; align-items: flex-end; gap: 6px; margin-bottom: 22px; justify-content: space-between; }
+  .many { gap: clamp(2px, 1%, 6px); } /* a month of days fits a narrow card too */
+  .many .col { min-width: 2px; }
   .mid { position: absolute; left: 0; right: 0; top: 50%; border-top: 1px dashed var(--card-line); pointer-events: none; }
   .col { position: relative; flex: 1; min-width: 6px; max-width: 72px; height: 100%; display: flex; align-items: flex-end; border-radius: 8px; transition: background-color 150ms var(--ease-out); }
   @media (hover: hover) and (pointer: fine) { .col:hover { background: var(--hover); } .col:hover .bar { opacity: 1; } }

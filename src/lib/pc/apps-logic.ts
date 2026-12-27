@@ -9,12 +9,12 @@ export type Updates = { at: number; auto_at: number; missing: boolean; items: Up
 export type App = { id: string; name: string; version: string; publisher: string; size: number | null; game: boolean; kind: "app" | "store" | "epic" | /** only the install tool of Windows knows it */ "other"; open: boolean; uninstall: boolean };
 
 /** The new versions by the row that shows them, those that did not update yet. One that Windows' install tool knows and the
-    list does not comes in `other`: it gets a row of its own, so no new version is lost. */
+    list does not comes in `other`: it gets a row of its own, so no new version is lost, and one that is held back can be let go. */
 export function fresh({ items, apps = [] }: Updates) {
   const open = items.filter((i) => i.ok !== true), of = new Map(open.map((i) => [i.id, i])), by = new Map<string, Update>();
   for (const a of apps) { const i = of.get(a.winget); if (i) by.set(a.id, i); }
   const shown = new Set([...by.values()].map((i) => i.id));
-  return { by, other: open.filter((i) => !i.held && !shown.has(i.id)) };
+  return { by, other: open.filter((i) => !shown.has(i.id)) };
 }
 
 /** What to know before an update, or how the last try went. */

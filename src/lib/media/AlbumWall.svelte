@@ -130,7 +130,7 @@
     </form>
   </li>
 </ul>
-{#if !albums.length && !secret}<p class="empty">{empty}</p>{/if}
+{#if !albums.length && !secret}<p class="empty pane bare words">{empty}</p>{/if}
 
 <style>
   .wall { position: relative; display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 30px 26px; margin: 0; padding: 10px 0 0; list-style: none; }

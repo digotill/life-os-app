@@ -16,8 +16,8 @@
   import { about, source } from "./where-logic";
   import { closes } from "$lib/shell/first.svelte";
 
-  let { page, own = [], onopen }: { page: "watch" | "read" | "games"; /** what he has himself */ own?: T[]; onopen: (x: T) => void } = $props();
-  const T = $derived({ read: { ph: "Find any manga", none: "No manga has this name." }, watch: { ph: "Find any film, series or anime", none: "No title has this name." }, games: { ph: "Find any game", none: "" } }[page]);
+  let { page, own = [], onopen }: { page: "home" | "watch" | "read" | "games"; /** what he has himself */ own?: T[]; onopen: (x: T) => void } = $props();
+  const T = $derived({ read: { ph: "Find any manga", none: "No manga has this name." }, watch: { ph: "Find any film, series or anime", none: "No title has this name." }, games: { ph: "Find any game", none: "" }, home: { ph: "Find any title", none: "No title has this name." } }[page]);
 
   const n = new Names(() => (page === "games" ? "" : page));
   let out = $state(false);

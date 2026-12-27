@@ -48,12 +48,14 @@ pub(crate) fn steam_tool(id: &str, name: &str) -> bool {
 
 /// Steam's own tall cover on this PC: `<id>_library_600x900.jpg` in old versions, then `<id>\library_600x900.jpg`,
 /// and now a folder per picture, `<id>\<hash>\library_capsule.jpg` (or the older name).
-fn steam_art(cache: &Path, id: &str) -> Option<PathBuf> {
+fn steam_art(cache: &Path, id: &str) -> Option<PathBuf> { steam_picture(cache, id, &["library_600x900_2x.jpg", "library_600x900.jpg", "library_capsule_2x.jpg", "library_capsule.jpg"], "library_600x900.jpg") }
+
+/// The first of `names` in the game's folder or a folder in it, else `<id>_<flat>` of old versions.
+fn steam_picture(cache: &Path, id: &str, names: &[&str], flat: &str) -> Option<PathBuf> {
     let home = cache.join(id);
     let mut dirs = vec![home.clone()];
     dirs.extend(fs::read_dir(&home).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir()));
-    ["library_600x900_2x.jpg", "library_600x900.jpg", "library_capsule_2x.jpg", "library_capsule.jpg"].iter()
-        .flat_map(|n| dirs.iter().map(move |d| d.join(n))).chain([cache.join(format!("{id}_library_600x900.jpg"))]).find(|p| p.is_file())
+    names.iter().flat_map(|n| dirs.iter().map(move |d| d.join(n))).chain([cache.join(format!("{id}_{flat}"))]).find(|p| p.is_file())
 }
 
 /// One game in a Steam library.
@@ -83,7 +85,10 @@ fn steam_apps(steam: &Path) -> Vec<SteamApp> {
 pub(crate) fn steam_list() -> (PathBuf, Vec<SteamApp>) { steam_root().map(|r| { let all = steam_apps(&r); (r, all) }).unwrap_or_default() }
 
 fn art_of(steam: &Path, id: &str) -> Option<String> { steam_art(&steam.join("appcache").join("librarycache"), id).map(|p| p.to_string_lossy().into_owned()) }
-
+/// Steam's wide picture of a game, without its name on it.
+fn wide_of(steam: &Path, id: &str) -> Option<String> {
+    steam_picture(&steam.join("appcache").join("librarycache"), id, &["library_hero_2x.jpg", "library_hero.jpg"], "library_hero.jpg").map(|p| p.to_string_lossy().into_owned())
+}
 
 /// One manifest of Epic's: a finished game, no engine and no add-on.
 pub(crate) fn epic_item(json: &str) -> Option<(Installed, serde_json::Value)> {
@@ -120,6 +125,10 @@ pub struct Game {
     /// Its row on Apps, and the name its time has on Playtime.
     app: String,
     played: String,
+    /// Steam's wide picture, when Steam has one cached.
+    wide: Option<String>,
+    /// Bytes on the disk as its shop or Windows wrote them, 0 when not known.
+    size: u64,
 }
 
 /// A row on Apps as a game.
@@ -154,7 +163,8 @@ pub fn games_installed(app: tauri::AppHandle) -> Vec<Game> {
     if !here.contains(&"steam") && steam_app() { here.push("steam"); }
     rows(age, shown).iter().map(|e| {
         let game = as_game(e, steam.as_deref());
-        Game { shop: find::shelf(game.source, &here), game, icon: icons::saved(e), app: e.id.clone(), played: find::called(e) }
+        let wide = steam.as_deref().filter(|_| game.source == "steam").and_then(|s| wide_of(s, &game.id));
+        Game { wide, size: e.size.unwrap_or(0), shop: find::shelf(game.source, &here), game, icon: icons::saved(e), app: e.id.clone(), played: find::called(e) }
     }).collect()
 }
 
@@ -240,6 +250,16 @@ mod tests {
         assert!(art_of(&steam, "1145360").is_some_and(|a| a.ends_with("library_capsule.jpg")));
         let epics: Vec<_> = ["a", "b", "c"].iter().filter_map(|n| epic_item(&fs::read_to_string(epic.join(format!("{n}.item"))).unwrap())).map(|g| (g.0.name, g.0.id)).collect();
         assert_eq!(epics, [("Fortnite".to_string(), "fn:4fe7:Fortnite".to_string())]);
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn finds_the_wide_picture_in_each_layout() {
+        let d = tmp("wide");
+        for f in ["620_library_hero.jpg", "730/library_hero.jpg", "1145360/0a1b/library_hero.jpg", "1145360/0a1b/library_hero_blur.jpg", "440/0a1b/library_hero_blur.jpg", "440/library_600x900.jpg"] { put(&d, &format!("appcache/librarycache/{f}"), "x"); }
+        let at = |id: &str| wide_of(&d, id).map(|p| p.replace('\\', "/").rsplit_once("librarycache/").unwrap().1.to_string());
+        assert_eq!(["620", "730", "1145360"].map(|id| at(id).unwrap()), ["620_library_hero.jpg", "730/library_hero.jpg", "1145360/0a1b/library_hero.jpg"]);
+        assert_eq!((at("440"), at("1")), (None, None));
         let _ = fs::remove_dir_all(&d);
     }
 

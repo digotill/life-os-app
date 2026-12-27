@@ -1,7 +1,7 @@
 // How the app feels: every page change in the real window (WebView2), timed from the press, with a library of the real size.
 //   python scripts/e2e/big-data.py <data>                       once
 //   python scripts/e2e/feel-launch.py <exe> <port> <data>       the app, on a desktop of its own: nothing shows
-//   node scripts/e2e/feel.mjs <port> [what] [--runs 3] [--json f] [--only "journal > media"] [--why]
+//   node scripts/e2e/feel.mjs <port> [what] [--runs 3] [--json f] [--only "notes > media"] [--why]
 // what: "areas" every area to every other, "pages" every page from its neighbour, "first" every page once in a fresh window,
 //       "cards" each card of each page: when its frame shows, when its data stands, and how far it jumped.
 // Times are ms. start: press to the first new frame drawn. worst: the longest gap between drawn frames until the page stands.

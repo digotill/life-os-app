@@ -9,7 +9,7 @@
   import Problem from "$lib/ui/Problem.svelte";
   import { prefs } from "$lib/prefs.svelte";
   import { up, canMake, coming, openLink, showNext, tryAgain, watch } from "$lib/updates/updates.svelte";
-  import { blank, longDay, missing, NEWS, oldName, quiet, readLine, stateOf, topicState, trim, type PartId } from "$lib/updates/logic";
+  import { blank, longDay, missing, newsOf, oldName, quiet, readLine, stateOf, storiesOf, topicState, trim, type PartId } from "$lib/updates/logic";
   import { partsOf, topic } from "$lib/updates/topics";
   import { calm, glide, main } from "$lib/updates/move";
   import { WARN } from "$lib/updates/icons";
@@ -32,20 +32,21 @@
   const first: Edition = { ...blank(up.day), waiting: prefs.topics.includes("news") ? ["one", "world"] : prefs.topics.slice(0, 1) }; // for the moment before the file is read
   const none = $derived(up.page === null && up.late); // no page was ever made, and none comes
   const nothing = $derived(!prefs.topics.length); // every topic is off: there is only the weather
-  const e = $derived(trim(up.page ?? (up.page === null ? blank(up.day, prefs.topics) : first), up.less));
+  const e = $derived(trim(up.page ?? (up.page === null ? blank(up.day, prefs.topics, prefs.newsCountries) : first), up.less, prefs.newsCountries));
   const old = $derived(!!up.page && up.page.date < up.day);
   const soon = $derived(coming()); // turned on a moment ago
   const at = (id: PartId) => stateOf(e, id) || (soon.includes(id) ? "wait" : "");
-  const mine = $derived(partsOf(prefs.topics));
+  const mine = $derived(partsOf(prefs.topics, prefs.newsCountries));
+  const lists = $derived(newsOf(prefs.newsCountries));
   const making = $derived((e.waiting.some((p) => mine.includes(p)) || soon.length > 0) && !!up.page);
-  const gone = $derived(missing(e));
+  const gone = $derived(missing(e, prefs.newsCountries));
 
   // New data changes heights: what stands lower glides to its new place.
   let lost = $state(""); // a picture whose file is gone leaves its words, not a broken frame
   let root = $state<HTMLElement>();
   let choosing = $state(false); // the card of the topics is open: it stays under the hand while parts come and go above it
   $effect.pre(() => {
-    void up.page; void up.weather; void prefs.topics;
+    void up.page; void up.weather; void prefs.topics; void prefs.newsCountries;
     const done = untrack(() => {
       if (!root) return;
       const card = choosing ? root.querySelector<HTMLElement>("[data-part=topics]") : null, was = card?.getBoundingClientRect().top ?? 0;
@@ -62,10 +63,11 @@
 {#snippet weather()}<Part id="weather" name="Weather" tell="The weather now and in the next hours; pick a city."><Weather wait={!none && (at("weather") === "wait" || making)} /></Part>{/snippet}
 
 {#snippet news()}
-  {#if NEWS.some(([id]) => at(id))}<Part id="news" name="News" tell="The biggest news, Brazil and the UK first; press for more." busy={NEWS.some(([id]) => at(id) === "wait")}>
-    {#each NEWS as [id, name], i (id)}
-      {#if at(id) === "full"}<ul class="pane bare" class:next={NEWS.slice(0, i).some(([b]) => at(b))}>{#each e[id] as s (s.id)}<Story {s} over={name} />{/each}</ul>{:else if at(id)}<Bars id="up.{id}" lines={2} h={210} />{/if}
-    {/each}
+  {@const some = lists.some(([id]) => at(id) === "full")}
+  {#if lists.some(([id]) => at(id))}<Part id="news" name="News" tell="The biggest news, home first; press for more." busy={lists.some(([id]) => at(id) === "wait")}>
+    <div class={some ? "pane bare" : ""}>{#each lists as [id, name], i (id)}
+      {#if at(id) === "full"}<ul class:next={lists.slice(0, i).some(([b]) => at(b))}>{#each storiesOf(e, id) as s (s.id)}<Story {s} over={name} />{/each}</ul>{:else if at(id)}<Bars id="up.{id}" lines={2} h={210} />{/if}
+    {/each}</div>
   </Part>{/if}
 {/snippet}
 
@@ -156,7 +158,7 @@
     <Later>
     {#if e.night}<Part id="night" name="Last night's" accent="question" tell="What you asked last night, with its answer."><Night n={e.night} /></Part>{/if}
 
-    <Topics bind:open={choosing} coming={[...new Set([...e.waiting, ...soon])].filter((p) => topic(p)?.own && prefs.topics.includes(p))} />
+    <Topics bind:open={choosing} coming={[...new Set([...e.waiting, ...soon])].filter((p) => (topic(p)?.own && prefs.topics.includes(p)) || (prefs.topics.includes("news") && prefs.newsCountries.some((c) => c === p)))} />
 
     {#if up.page && !nothing}
       <footer class="end" data-part="end">
@@ -184,7 +186,8 @@
   .warning p { flex: 1; min-width: 0; margin: 0; font-size: 16px; line-height: 1.4; overflow-wrap: anywhere; }
   .warning span { color: var(--ink-soft); font-size: 14px; }
   ul { margin: -14px 0 0; padding: 0; }
-  ul.next { margin-top: var(--between, 0); border-top: 1px solid var(--card-line); }
+  ul.next { margin-top: 0; border-top: 1px solid var(--card-line); }
+  :global(html[data-bg="pic"]) .pane.bare > ul { margin: 0; }
   .quiet { margin: 3px 0 0; font-size: 15.5px; color: var(--ink-soft); }
   .outs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(236px, 100%), 1fr)); gap: 24px; }
   figure { display: grid; justify-items: center; margin: 0; }
@@ -204,7 +207,7 @@
     .warning p { flex-basis: calc(100% - 40px); }
     .warning .btn { margin-left: 36px; }
     ul { margin-top: -8px; }
-    ul.next { margin-top: var(--between, 0); }
+    ul.next { margin-top: 0; }
     figure img, .pic { border-radius: 16px; }
     .pic { aspect-ratio: 4 / 3; }
     .end { padding: 6px 0 10px; }

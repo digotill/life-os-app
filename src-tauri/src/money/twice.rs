@@ -15,7 +15,7 @@ struct Point { date: String, amount: f64, inside: bool }
 
 /// Only months for which each account has its balance. As `typed` in books.ts.
 fn points(accounts: &[Account]) -> Vec<Point> {
-    let day: Vec<&Account> = accounts.iter().filter(|a| !a.months.is_empty() && !saver(&a.name) && a.months.iter().all(|m| m.cur.is_empty())).collect();
+    let day: Vec<&Account> = accounts.iter().filter(|a| !a.months.is_empty() && !a.saver && !saver(&a.name) && a.months.iter().all(|m| m.cur.is_empty())).collect();
     let Some(first) = day.first() else { return vec![] };
     first.months.iter().filter_map(|m| {
         let all: Vec<_> = day.iter().filter_map(|a| a.months.iter().find(|x| x.month == m.month)).collect();

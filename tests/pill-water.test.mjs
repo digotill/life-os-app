@@ -13,7 +13,7 @@ const LEVELS = [
   [[0.5, false, 0], [0.52, false, 6]], [[0.5, false, 0], [0.52, false, 30]], [[0.44, false, 4], ...Array.from({ length: 12 }, (_, i) => [(46 + 2 * i) / 100, false, 4])],
   [[0.8, false, 0], ...Array.from({ length: 10 }, (_, i) => [(78 - 2 * i) / 100, false, 4])], [[0.5, false, 0], [0.5, true, 14]], [[0.5, true, 0], [0.5, false, 14]], [[1, false, 0], [1, false, 8]], [[0.04, false, 0], [0, false, 6]],
 ];
-const CLOSES = [[1, 12, 0], [1, 30, 0], [-1, 40, 0], [1, 48, 0], [-1, 60, 0], [1, 24, 4], [-1, 50, 6]];
+const CLOSES = [[1, 12, 0], [1, 30, 0], [-1, 40, 0], [1, 48, 0], [-1, 60, 0], [1, 24, 4], [-1, 50, 6], [1, 90, 0]];
 
 function liquid(play) {
   const l = new Liquid();
@@ -26,7 +26,7 @@ function splash([toward, out, back]) {
   if (back) s.open(WIDE);
   for (let i = 0; i < back; i++) s.step(FRAME, WIDE);
   const { l, r, h, words, body } = s.shape(WIDE);
-  return [l, r, h, words, body, ...s.beads().flat()];
+  return [l, r, h, words, body, ...(s.ring() ?? []), ...s.beads().flat()];
 }
 
 test("the page gives the numbers that the pill gives", () => {

@@ -26,8 +26,9 @@
 </div>
 
 <style>
-  .sample { position: relative; min-width: 0; overflow: hidden; margin: 0 -12px; padding: 0 12px; }
+  .sample { container-type: inline-size; position: relative; min-width: 0; overflow: hidden; margin: 0 -12px; padding: 0 12px; }
   .at { zoom: 0.76; }
   .two { display: grid; grid-template-columns: minmax(0, 1.22fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+  @container (max-width: 560px) { .two { grid-template-columns: minmax(0, 1fr); } }
   .col { --above: 0px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 </style>

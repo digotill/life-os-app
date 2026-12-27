@@ -163,7 +163,7 @@ pub fn keep_lines(od: &Path, file: &Path, before: &str, after: &str, day: &str, 
 fn keep(od: &Path, file: &Path, t: Taken, day: &str, time: &str, why: &str) -> R<String> {
     if t.blocks.is_empty() && t.whole.is_none() { return Ok(String::new()); }
     let _saving = saving();
-    let rel_path = file.strip_prefix(od).map_err(|_| "That file is not in OneDrive".to_string())?;
+    let rel_path = file.strip_prefix(od).map_err(|_| "That file is not in the folder of your files".to_string())?;
     let trash = od.join("_trash");
     let manifest = trash.join("manifest.md");
     let mut m = read_manifest(&manifest)?;
@@ -257,7 +257,7 @@ pub(crate) fn folder_in(od: &Path, dir: &Path, day: &str, time: &str, why: &str)
     let _saving = saving();
     if !is_tool(dir) || dir.components().any(|c| matches!(c, Component::ParentDir)) { return Err("That is not there any more".into()); }
     let trash = od.join("_trash");
-    let to = trash.join(day).join(dir.strip_prefix(od).map_err(|_| "That is not in OneDrive")?);
+    let to = trash.join(day).join(dir.strip_prefix(od).map_err(|_| "That is not in the folder of your files")?);
     let (above, name) = (to.parent().ok_or("That has no folder")?, to.file_name().unwrap_or_default().to_string_lossy().into_owned());
     fs::create_dir_all(above).map_err(|e| e.to_string())?;
     let (to, manifest) = (free_name(above, &name), trash.join("manifest.md"));
@@ -301,13 +301,13 @@ pub fn restore_in(od: &Path, kept: &str, day: &str, time: &str) -> R<String> {
     let from = moves(&m).into_iter().find(|x| x.2 == kept).map(|x| x.1).ok_or("The bin log does not say where it came from")?;
     let from = here(od, &from, kept);
     // Only back into OneDrive, and never through `..`.
-    if !from.starts_with(od) || from.components().any(|c| matches!(c, Component::ParentDir)) { return Err("It came from outside OneDrive".into()); }
+    if !from.starts_with(od) || from.components().any(|c| matches!(c, Component::ParentDir)) { return Err("It came from outside the folder of your files".into()); }
     if kept.ends_with(".lines.json") {
         let from = crate::projects::moved_to(&from).unwrap_or(from); // a line of an old Work file goes back where that file is now
         if returned(&m).contains(kept) { return Err("Those lines are back already".into()); }
         let t = read_taken(&src).ok_or("Could not read those lines in the bin")?;
         let was = raw(&from)?;
-        let mut files = vec![(from.clone(), put_back(&was, &t)?, was)]; // each with its new text and its old one
+        let mut files = vec![(from.clone(), match crate::learning::own::back(&from, &was, &t) { Some(s) => s, None => put_back(&was, &t)? }, was)]; // each with its new text and its old one
         if let Some(went) = &t.went {
             let other = went.file(from.parent().unwrap_or(od));
             if other == from { files[0].1 = went.out_of(&files[0].1); } else {

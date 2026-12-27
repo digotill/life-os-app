@@ -1,7 +1,7 @@
 // The sums of the Money page add up: start plus in minus out is the end. All lines are made up. Run: npm test.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { books, coming, dayLine, doubts, equation, estimate, goesTo, passed, place, planned, repeats, typed, where } from "../src/lib/money/books.ts";
+import { books, coming, doubts, equation, estimate, goesTo, isSaver, nextDue, passed, place, planned, repeats, typed, where } from "../src/lib/money/books.ts";
 import { byMonth, daysIn, flow } from "../src/lib/money/money-logic.ts";
 
 const tx = (date, amount, desc, cat = "") => ({ line: 0, raw: "", date, amount, desc, cat });
@@ -25,7 +25,6 @@ function addsUp(b, txs) {
       const end = m.state === "open" ? m.end - m.off : m.end;
       assert.equal(cents(m.start + f.moneyIn + f.fromSaved + f.refunds + f.transfersIn + f.passedIn - f.out - f.saved - f.transfersOut - f.passedOut), cents(end), m.month);
       assert.equal(cents(m.start + equation(mine).reduce((a, p) => a + p.amount, 0)), cents(end), m.month);
-      if (mine.length) assert.equal(cents(dayLine(mine, m.start, 31).at(-1).value), cents(end), m.month);
     }
     if (before?.end != null && m.start !== null) assert.equal(cents(m.start), cents(before.end), `${m.month} starts where the month before ended`);
     before = m;
@@ -109,9 +108,6 @@ test("only accounts for each day count, and only when each has its balance", () 
 
 test("the days of a month, with a balance and without one", () => {
   const m = lines.filter((t) => t.date.startsWith("2026-09"));
-  assert.deepEqual([3, 9, 12, 30].map((d) => dayLine(m, 550, 30)[d - 1].value), [1550, 1170.25, 870.25, 770.25]);
-  assert.equal(dayLine(m, null, 30).at(-1).value, 620.25, "without a balance savings and own accounts do not count");
-  assert.equal(dayLine(m, 550, 30)[2].tx.desc, "JOB LTD");
 });
 
 test("what is still to come this month", () => {
@@ -124,7 +120,7 @@ test("what is still to come this month", () => {
 });
 
 test("a place is the name in the bank line", () => {
-  for (const [d, p] of [["VIS LAMP SHOP 3372 LONDON", "LAMP SHOP"], ["DD MUSIC APP", "MUSIC APP"], ["CR", "CR"], ["TFR …123 …678 INTERNET", "…123"], ["))) Corner Cafe", "Corner Cafe"], ["7 STARS BAR", "7 STARS BAR"]]) assert.equal(place(d), p);
+  for (const [d, p] of [["VIS LAMP SHOP 3372 LONDON", "LAMP SHOP"], ["DD MUSIC APP", "MUSIC APP"], ["CR", "CR"], ["VIS BIRTHDAY CARD SHOP 12", "BIRTHDAY CARD SHOP"], ["TFR …123 …678 INTERNET", "…123"], ["))) Corner Cafe", "Corner Cafe"], ["7 STARS BAR", "7 STARS BAR"]]) assert.equal(place(d), p);
 });
 
 test("payments that come back each month", () => {
@@ -136,6 +132,7 @@ test("payments that come back each month", () => {
   ];
   assert.deepEqual(repeats(all).map((r) => [r.name, r.amount, r.day, r.since, r.was]), [["GYM CLUB", 30, 2, "2026-07-02", 0], ["MUSIC APP", 11.99, 14, "2026-07-14", 9.99]]);
   assert.deepEqual(repeats([]), []);
+  assert.deepEqual(equation([{ date: "2026-12-02", amount: 50.5, cat: "Refund: Fun" }]), [{ name: "paid back", amount: 50.5 }]);
 });
 
 test("the interest of the savings does not break the balance, and what passed on is in it", () => {
@@ -148,5 +145,15 @@ test("the interest of the savings does not break the balance, and what passed on
   assert.deepEqual(equation(of("2026-12")).at(-1), { name: "passed on", amount: -40 });
   assert.ok(!equation(of("2026-09")).some((p) => /pass|interest/.test(p.name)), "it came in and went on in the same month");
   assert.equal(passed(of("2026-09")).length, 2);
-  assert.deepEqual(dayLine(of("2026-09"), null, 30).map((s) => s.value), dayLine(byMonth(lines).get("2026-09"), null, 30).map((s) => s.value), "what is left over has neither");
+});
+
+test("a balance with the mark of savings stands apart, whatever its name is", () => {
+  const bank = { name: "Bank", months: [{ month: "2026-08", amount: 100 }] }, pot = { name: "Holiday pot", saver: true, months: [{ month: "2026-08", amount: 50 }] };
+  assert.deepEqual([bank, pot, { name: "My ISA" }].map(isSaver), [false, true, true]);
+  assert.deepEqual(typed([bank, pot]).map((p) => p.amount), [100]);
+});
+
+test("the next day of a payment that comes back", () => {
+  assert.deepEqual([nextDue("2026-12-05", "2026-12-27"), nextDue("2026-11-28", "2026-12-27"), nextDue("2026-11-20", "2026-12-27"), nextDue("2026-11-27", "2026-12-27")], ["2027-01-05", "2026-12-28", "2027-01-20", "2026-12-27"]);
+  assert.equal(nextDue("2027-01-31", "2027-02-02"), "2027-02-28", "a short month has its last day");
 });

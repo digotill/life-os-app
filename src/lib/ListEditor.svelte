@@ -1,7 +1,9 @@
 <!-- Edits a plain list of lines in place: rename by typing, delete with two clicks, add at the end. The page saves each change. -->
 <script lang="ts">
+  import { onDestroy } from "svelte";
   import { saving } from "$lib/run";
   import { Sure } from "$lib/sure.svelte";
+  import { undo } from "$lib/undo.svelte";
 
   let { items, what = "item", placeholder = "Add one", onadd, onrename, onremove }: {
     items: string[]; what?: string; placeholder?: string;
@@ -11,7 +13,7 @@
   let problem = $state("");
   const sure = new Sure();
   const tidy = (s: string) => s.trim().replace(/\s+/g, " ");
-  const go = (job: Promise<unknown>) => saving(job).then(() => (problem = ""), (e) => (problem = String(e)));
+  const go = (job: Promise<unknown>) => saving(job).then(() => { problem = ""; return true; }, (e) => { problem = String(e); return false; });
 
   function rename(old: string, el: HTMLInputElement) {
     const t = tidy(el.value);
@@ -23,8 +25,10 @@
     const t = tidy(fresh);
     if (!t) return;
     fresh = "";
-    await go(onadd(t));
+    if (!(await go(onadd(t)))) fresh = fresh.trim() ? `${t} ${fresh}` : t; // the save failed: the words come back
   }
+  // The list is closed with a line still in the box: it is added, as Lists does.
+  onDestroy(() => { const t = tidy(fresh); if (t) saving(onadd(t)).catch(() => (undo.problem = `Not saved: ${t}`)); });
 </script>
 
 <div class="le">

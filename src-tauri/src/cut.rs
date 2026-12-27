@@ -161,7 +161,7 @@ fn save_beside(file: &Path, pic: &[u8], tmp: &Path) -> R<PathBuf> {
 }
 
 /// The time of the original, also when it was made: Windows shows both.
-fn times(md: &fs::Metadata) -> fs::FileTimes {
+pub(crate) fn times(md: &fs::Metadata) -> fs::FileTimes {
     let mut t = fs::FileTimes::new();
     if let Ok(m) = md.modified() { t = t.set_modified(m).set_accessed(m); }
     #[cfg(windows)]

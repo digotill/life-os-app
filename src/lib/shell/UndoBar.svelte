@@ -52,6 +52,7 @@
     min-height: 44px; width: max-content; max-width: min(560px, calc(100vw - 32px)); padding: 6px 8px 6px 16px; border-radius: 999px;
     color: var(--ink);
   }
+  :global(body:has(.jarvis:not(.start))) .undo { bottom: 112px; } /* above the message box of an open chat */
   .what { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; font-weight: 550; }
   [role="alert"] .what { white-space: normal; } /* what is wrong is never cut off */
   .x { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; color: var(--ink-faint); }

@@ -19,16 +19,24 @@ export function together<P extends { name: string }>(people: P[], faces: FacePag
   return { all, strangers: [...faces.people.filter((w) => !known.has(low(w.name))), ...faces.strangers] };
 }
 
+/** Everyone by their tag, the largest group first and those without one last. With one tag in use, or none, it is one group without a heading. */
+export function byTag<T extends { person: { relation: string } }>(all: T[]): { tag: string; all: T[] }[] {
+  const m = new Map<string, { tag: string; all: T[] }>();
+  for (const o of all) { const k = low(o.person.relation); m.get(k)?.all.push(o) ?? m.set(k, { tag: o.person.relation.trim(), all: [o] }); }
+  if (m.size < 2) return all.length ? [{ tag: "", all }] : [];
+  return [...m.values()].sort((a, b) => +!a.tag - +!b.tag || b.all.length - a.all.length || a.tag.localeCompare(b.tag)).map((g) => ({ ...g, tag: g.tag || "Others" }));
+}
+
 const num = (n: number) => n.toLocaleString("en-GB");
 export const photosSay = (n: number) => `${num(n)} photo${n === 1 ? "" : "s"}`;
 
-/** What the search for faces is doing, in one line. */
-export function stateSays(s: FaceState): string {
+/** What the search for faces is doing, in one line. The finder of things (ThingsLine.svelte) says it with its own words. */
+export function stateSays(s: FaceState, [get, look] = ["Getting the face finder", "Looking for faces"]): string {
   if (s.problem) return s.problem;
   const far = s.all ? `${num(s.done)} of ${num(s.all)} photos` : "";
   if (!s.on) return far && s.done < s.all ? `Paused at ${far}.` : "";
-  if (s.step === "get") return `Getting the face finder, ${s.done}%.`;
-  if (s.step === "look") return `Looking for faces: ${far}${leftSays(s.left)}.`;
+  if (s.step === "get") return `${get}, ${s.done}%.`;
+  if (s.step === "look") return `${look}: ${far}${leftSays(s.left)}.`;
   if (s.step === "wait") return `${far ? `Waiting at ${far}` : "Waiting"}. It goes on when no game or film runs and battery saver is off.`;
   return s.step === "done" ? "" : "Starting…";
 }

@@ -44,7 +44,7 @@
           <h3>Last 7 days</h3>
           <Columns id="days" height={90} cols={totals.days.map((d) => ({ value: d.minutes, hi: d.date === today, label: long(d.date).slice(0, 3), tip: `${long(d.date)}: ${d.minutes ? hm(d.minutes) : "none"}` }))} />
           <h3>Last 8 weeks</h3>
-          <Columns id="weeks" height={90} cols={weeks.map((w, i) => ({ value: w.minutes, hi: i === 7, label: phone.current && !(i % 2) ? "" : short(w.from), tip: `Week of ${short(w.from)}: ${w.minutes ? hm(w.minutes) : "none"}` }))} />
+          <Columns id="weeks" height={90} cols={weeks.map((w, i) => ({ value: w.minutes, hi: i === 7, label: i % 2 ? short(w.from) : "", tip: `Week of ${short(w.from)}: ${w.minutes ? hm(w.minutes) : "none"}` }))} />
         </div>
       {/if}
     {:else}<Skeleton id="focus.week" lines={3} h={180} />{/if}
@@ -63,9 +63,9 @@
   .track i { display: block; height: 100%; background: var(--accent); transition: transform 560ms var(--spring); }
   .day { font-size: 15px; line-height: 24px; color: var(--ink-soft); }
   .now .day { color: var(--accent); font-weight: 700; }
-  .say { margin: 6px 0 0; color: var(--ink-soft); }
-  .more { min-height: 28px; padding: 2px 10px; border-radius: 9px; font-weight: 600; color: var(--accent); }
-  @media (hover: hover) and (pointer: fine) { .more:hover { background: var(--hover); } }
+  .say { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; margin: 6px 0 0; color: var(--ink-soft); }
+  .more { min-height: 28px; padding: 2px 0; border-radius: 9px; font-weight: 600; color: var(--accent); }
+  @media (hover: hover) and (pointer: fine) { .more:hover { text-decoration: underline; text-underline-offset: 3px; } }
   .old { margin-top: -4px; }
   h3 { margin: 14px 0 8px; font-size: 15px; font-weight: 600; color: var(--ink-soft); }
   .none { display: flex; align-items: center; gap: 24px; }

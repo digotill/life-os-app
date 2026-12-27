@@ -38,7 +38,7 @@ const HOPS = [
   ["/plan", "/plan/focus"], ["/plan/focus", "/plan"],
   ["/fitness", "/wellbeing/meals"], ["/wellbeing/meals", "/fitness"], ["/wellbeing/cleaning", "/money"], ["/money", "/wellbeing/cleaning"],
   ["/plan/travel", "/learning"], ["/learning", "/plan/travel"], ["/journal", "/notes"], ["/notes", "/journal"],
-  ["/pc/apps", "/pc/activity"], ["/pc/activity", "/pc/apps"], ["/pc/activity", "/pc/storage"], ["/pc/storage", "/pc/activity"], ["/photos", "/photos/clips"], ["/photos/clips", "/photos"], ["/journal", "/media/watch"], ["/media/watch", "/journal"],
+  ["/pc/apps", "/pc/activity"], ["/pc/activity", "/pc/apps"], ["/pc/activity", "/pc/storage"], ["/pc/storage", "/pc/activity"], ["/photos", "/photos/clips"], ["/photos/clips", "/photos"], ["/notes", "/media/watch"], ["/media/watch", "/notes"],
   ["/calendar/week", "/"], ["/", "/calendar/week"], ["/plan", "/settings"], ["/settings", "/settings/wallpapers"], ["/", "/updates"], ["/updates", "/plan"], ["/media/games", "/media/read", "back"],
 ];
 const SIZES = { top: [1294, 800], side: [1294, 800], phone: [390, 844] };

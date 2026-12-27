@@ -18,7 +18,8 @@ export type Back = { key: string; name: string; folder: string; error: string };
 export type Item = { name: string; from: string; size: number };
 export type Peek = { kind: "text" | "pdf" | "folder" | "cloud" | ""; text: string; cut: boolean; pages: number; items: Item[]; count: number; more: boolean; shut: number };
 
-const LIFE = "OneDrive/01_Personal/Life OS";
+/** The data folder, below the folder of all files: OneDrive, or the one that was chosen. */
+const LIFE = /^[^/]+\/01_Personal\/Life OS(?=\/|$)/;
 
 export const ofLife = (b: Binned): Thing => ({
   key: b.id, name: b.name, from: b.from ? `OneDrive/${b.from}` : "OneDrive", at: new Date(`${b.day}T${b.time || "12:00"}`).getTime() || 0,
@@ -47,7 +48,7 @@ const ENDS = new Map<string, Kind>([
 
 export const endOf = (name: string) => { const i = name.lastIndexOf("."); return i > 0 || (i === 0 && name.length > 1) ? name.slice(i + 1).toLowerCase() : ""; };
 export function kindOf(t: Thing): Kind {
-  if (t.day || t.lines || t.text || (t.left !== null && (t.from === LIFE || t.from.startsWith(`${LIFE}/`)))) return "life";
+  if (t.day || t.lines || t.text || (t.left !== null && LIFE.test(t.from))) return "life";
   return t.folder ? "folders" : (ENDS.get(endOf(t.name)) ?? "other");
 }
 /** Its format as a small label: PNG, HEIC, ZIP, folder. An end that is no format, such as in "Notes 3. draft two", is none. */
@@ -68,7 +69,7 @@ export function titleOf(t: Thing): string {
   if (t.day) return `Deleted in Life OS on ${fmtDate(new Date(`${t.day}T12:00`), { day: "numeric", month: "long", year: "numeric" })}`;
   return t.text || t.name;
 }
-const short = (from: string) => (from === LIFE || from.startsWith(`${LIFE}/`) ? from.slice(LIFE.length - 7) : from);
+const short = (from: string) => from.replace(LIFE, "Life OS");
 /** The place it was in. A line was in a file: that is its place. */
 export const placeOf = (t: Thing) => (t.lines || t.text ? `${short(t.from)}/${t.name.replace(/\.md$/, "")}` : short(t.from));
 /** The same for a small place: a long one loses its first folders, so the folder that it was in stays. */

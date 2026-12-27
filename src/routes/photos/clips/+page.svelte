@@ -25,7 +25,7 @@
   import { binThings, hideThings } from "$lib/media/things";
   import { relOf } from "$lib/media/album-logic";
   import AddTo from "$lib/media/AddTo.svelte";
-  import { clipName, dayShort, gameNames, whenSays } from "$lib/media/names";
+  import { clipName, dayShort, fileSays, gameNames, whenSays } from "$lib/media/names";
   import { bytes, clock, clipDate, sortClips, sortOf, stretch, SORTS, ROW_HEIGHTS, sameFiles, tileSize, type Sort, type TileSize } from "$lib/media/lib-logic";
   import { holdSelect } from "$lib/media/holdselect";
   import { onBack } from "$lib/ui/back";
@@ -40,6 +40,7 @@
   import { near } from "$lib/media/near";
   import { afterSwap } from "$lib/motion";
   import { navigating } from "$app/state";
+  import { invoke } from "@tauri-apps/api/core";
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { onDestroy, tick, untrack } from "svelte";
   import Thumb from "$lib/media/Thumb.svelte";
@@ -47,6 +48,10 @@
   import TimeBar from "$lib/media/TimeBar.svelte";
   import { ratios } from "$lib/media/ratios.svelte";
   import Player from "$lib/media/Player.svelte";
+  import ClipEdit from "$lib/media/ClipEdit.svelte";
+  import PostBox from "$lib/media/PostBox.svelte";
+  import PostLine from "$lib/media/PostLine.svelte";
+  import { post } from "$lib/media/post.svelte";
   import { fade } from "svelte/transition";
   import { lift } from "$lib/ui/pop";
   import { Sure } from "$lib/sure.svelte";
@@ -73,6 +78,7 @@
   let size = $state<TileSize>(tileSize(localStorage.getItem("lifeos.clips.size")));
   const rat = ratios("lifeos.clips.ratio");
   let copied = $state("");
+  let editing = $state.raw<Clip>(), posting = $state.raw<Clip>(); // the clip that is made shorter or smaller, and the one for YouTube
   const sure = new Sure();
   let selecting = $state(false);
   let picked = $state<string[]>([]); // paths chosen in Select mode
@@ -356,6 +362,7 @@
     if (ratio) rat.set(r.key, ratio);
     if (lens[c.key]) lens[r.key] = lens[c.key];
     moveLook(c.key, r.key, r.thumb);
+    post.moved(path, r.path);
     list = list.map((x) => (x.path === path ? { ...x, path: r.path, name: r.name, key: r.key, thumb: r.thumb } : x));
     lists.clips = list;
     if (playing) playing.items = playing.items.map((x) => (x.path === path ? playable({ ...c, path: r.path, name: r.name }) : x));
@@ -419,6 +426,14 @@
     endSelect();
     return bin(items, () => hideThings(items), false);
   }
+  /** The player closes, and `go` gets the clip it showed. */
+  const outOf = (go: (c: Clip) => void) => (it: { path: string }) => { const c = list.find((x) => x.path === it.path); playing = undefined; if (c) go(c); };
+  /** The copy stands beside its original, which stays. Undo puts the copy in the bin. */
+  async function edited(path: string) {
+    editing = undefined;
+    await load();
+    offerBack("Saved", fileSays(path), () => invoke("clips_recycle", { kind: "clips", paths: [path] }));
+  }
   const when = (c: Clip) => whenSays(clipDate(c));
   /** The name for a screen reader: a hundred clips are all called by their game, so those say the date too. */
   const said = (c: Clip) => { const n = clipName(c); return n === c.game ? `${n}, ${when(c)}` : n; };
@@ -434,7 +449,7 @@
   $effect(() => (phone.current && at !== undefined ? onBack(leave) : undefined));
   function onkey(e: KeyboardEvent) {
     if (e.defaultPrevented || (e.target instanceof HTMLInputElement && e.target.type !== "range")) return;
-    if (e.key !== "Escape" || playing || !(selecting || at !== undefined)) return;
+    if (e.key !== "Escape" || playing || editing || posting || !(selecting || at !== undefined)) return;
     if (selecting) endSelect(); else leave();
     e.preventDefault();
   }
@@ -444,6 +459,7 @@
     menu = menuAt(e, said(c), [
       { label: "Play", run: () => open(n()) },
       { label: "Select", run: () => { selecting = true; toggle(n(), false); } },
+      ...(onPhone() ? [] : [{ label: "Edit", run: () => (editing = c) }, { label: "Post to YouTube", run: () => (posting = c) }]),
       { label: "Add to album", run: () => addTo(c) },
       ...(onPhone() ? [] : [{ label: "Hide", run: () => hide([c]) }]),
       { label: "Delete", sure: true, run: () => del(c) },
@@ -576,7 +592,11 @@
   </div>
 {/snippet}
 
-{#if playing}<Player items={playing.items} start={playing.start} track={false} back={(it) => { const n = shown.findIndex((c) => c.path === it.path); grille?.show(n); return tileOf(n); }} onclose={() => (playing = undefined)} oncopy={(it) => copy(it.path)} said={copied} onrename={(it, to) => rename(it.path, to)} onadd={(it) => { const c = list.find((x) => x.path === it.path); playing = undefined; if (c) addTo(c); }} onhide={onPhone() ? undefined : (it) => { const c = list.find((x) => x.path === it.path); playing = undefined; if (c) hide([c]); }} ondelete={(it) => { const c = list.find((x) => x.path === it.path); playing = undefined; if (c) del(c); }} />{/if}
+{#if playing}<Player items={playing.items} start={playing.start} track={false} back={(it) => { const n = shown.findIndex((c) => c.path === it.path); grille?.show(n); return tileOf(n); }} onclose={() => (playing = undefined)} oncopy={(it) => copy(it.path)} said={copied} onrename={(it, to) => rename(it.path, to)} onedit={onPhone() ? undefined : outOf((c) => (editing = c))} onpost={onPhone() ? undefined : outOf((c) => (posting = c))} onadd={(it) => { const c = list.find((x) => x.path === it.path); playing = undefined; if (c) addTo(c); }} onhide={onPhone() ? undefined : (it) => { const c = list.find((x) => x.path === it.path); playing = undefined; if (c) hide([c]); }} ondelete={(it) => { const c = list.find((x) => x.path === it.path); playing = undefined; if (c) del(c); }} />{/if}
+
+{#if editing}{@const c = editing}<ClipEdit path={c.path} name={clipName(c)} back={() => tileWith(c.path)?.querySelector<HTMLElement>(".jt")} onsaved={edited} onclose={() => (editing = undefined)} />{/if}
+{#if posting}{@const c = posting}<PostBox path={c.path} name={clipName(c)} game={![DESKTOP, LOOSE].includes(groupOf(c.game))} back={() => tileWith(c.path)?.querySelector<HTMLElement>(".jt")} onclose={() => (posting = undefined)} />{/if}
+{#if !onPhone()}<PostLine />{/if}
 
 {#if menu}<PicMenu {...menu} onclose={() => (menu = undefined)} />{/if}
 

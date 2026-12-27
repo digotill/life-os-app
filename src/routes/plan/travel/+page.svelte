@@ -8,7 +8,7 @@
 </script>
 
 <script lang="ts">
-  import { dateField } from "$lib/ui/DatePop.svelte";
+  import { badDay, dateField } from "$lib/ui/DatePop.svelte";
   import Glide from "$lib/ui/Glide.svelte";
   import Skeleton from "$lib/ui/Skeleton.svelte";
   import Problem from "$lib/ui/Problem.svelte";
@@ -35,6 +35,7 @@
   import { days } from "$lib/projects/logic";
   import type { Item } from "$lib/plan";
   import { swap } from "$lib/motion";
+  import { hold } from "$lib/mind/autosave";
   import { Keeper } from "$lib/mind/keep.svelte";
   import { planText } from "$lib/mind/kinds";
   import { closes } from "$lib/shell/first.svelte";
@@ -130,7 +131,7 @@
   }
   /** Another trip. It stays where it is when the plan typed here did not reach its file, with the reason above it. */
   async function show(file: string, near = false) {
-    if (file === text.id || !(await text.flush())) return;
+    if (file === text.id || !(await text.flush()) || !(await keepHead())) return;
     const turn = async () => {
       if (!(await text.flush()) || !(await load())) return; // a letter typed meanwhile, and the plan as the file has it now
       place(file);
@@ -178,15 +179,27 @@
     if (!(await text.flush())) return; // the plan goes with it, whole
     await run(() => archiveTrip(t));
   }
-  const editHead = (t: Trip) => { headWas = { name: t.name, from: t.from, to: t.to }; head = head ? null : { ...headWas }; };
-  async function saveHead(e: SubmitEvent, t: Trip) {
-    e.preventDefault();
+  let headForm = $state<HTMLElement>();
+  async function editHead(t: Trip) {
+    if (head) return void keepHead();
+    headWas = { name: t.name, from: t.from, to: t.to };
+    head = { ...headWas };
+  }
+  async function saveHead(t: Trip) {
     if (busy || !head?.name.trim()) return;
     const f = head;
     busy = true;
     if (await run(() => setTrip(t.file, f, headWas))) head = null; // not saved: the form stays, with the reason
     busy = false;
   }
+  /** What was typed for the name and the dates is saved before another trip shows. False when it did not reach the file. */
+  async function keepHead() {
+    if (!head || !shown || badDay(headForm)) return !head;
+    if (!head.name.trim() || (head.name === headWas.name && head.from === headWas.from && head.to === headWas.to)) head = null;
+    else await saveHead(shown);
+    return !head;
+  }
+  $effect(() => { if (head) return hold(keepHead); });
   const past = $derived(!!shown && isPast(shown, today));
   const leave = () => show(first());
   closes(() => making || head || year || open !== first(), () => { making = year = false; head = null; if (open !== first()) return leave(); });
@@ -302,7 +315,7 @@
           <button class="btn sm" onclick={() => sure.hit(t.file, () => putAway(t))} onblur={() => sure.key === t.file && (sure.key = "")}>{sure.key === t.file ? "Put it away?" : "Put away"}</button>
         </TripFace>
         {#if head}
-          <form class="card make" data-tell="The name and the dates of this trip." onsubmit={(e) => saveHead(e, t)}>
+          <form class="card make" data-tell="The name and the dates of this trip." bind:this={headForm} onsubmit={(e) => { e.preventDefault(); saveHead(t); }}>
             <input class="field grow" bind:value={head.name} placeholder="Name" aria-label="Trip" use:takeFocus />
             <label>From <input class="field" data-date use:dateField={[head.from, (v) => (head!.from = v)]} aria-label="From" /></label>
             <label>To <input class="field" data-date use:dateField={[head.to, (v) => (head!.to = v), head.from]} aria-label="To" /></label>

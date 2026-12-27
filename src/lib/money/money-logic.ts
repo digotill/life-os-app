@@ -162,9 +162,6 @@ export function breakdown(txs: Tx[]): { cat: string; amount: number }[] {
   return [...m.all].map(([cat, a]) => ({ cat, amount: p2(a) })).filter((c) => c.amount > 0).sort((a, b) => b.amount - a.amount);
 }
 
-/** The largest payments, so nothing that went to savings, to an own account or on to somebody else's. */
-export const largest = (txs: Tx[], n: number) => inPounds(txs).filter((t) => t.amount < 0 && !notSpent(t)).sort((a, b) => a.amount - b.amount).slice(0, n);
-
 /** The kinds that took most of the money, one to three of them, from the largest: "Most of it went on Rent and Groceries." When three
     are less than half, they are only the largest. Empty with one kind or none: its row says it. */
 export function most(kinds: { name: string; amount: number }[]): string {
@@ -178,15 +175,31 @@ export function most(kinds: { name: string; amount: number }[]): string {
 
 export const byMonth = (txs: Tx[]) => Map.groupBy(txs, (t) => monthOf(t.date));
 
-/** The normal month: what each kind cost on average in the last three months with lines before `month`, by its name in lower
-    case. The first month of all counts only when its lines start at its start. Null with fewer than two such months. */
-export function normal(by: Map<string, Tx[]>, month: string): { of: Map<string, number>; months: number } | null {
+/** The last three months with lines before `month`, two at least. The first month of all counts only when its lines start at its start. */
+function lately(by: Map<string, Tx[]>, month: string): string[] | null {
   const ms = [...by.keys()].sort();
   if (ms.length && by.get(ms[0])!.every((t) => Number(t.date.slice(8)) > 7)) ms.shift();
-  const last = ms.filter((m) => m < month).slice(-3), of = new Map<string, number>();
-  if (last.length < 2) return null;
+  const last = ms.filter((m) => m < month).slice(-3);
+  return last.length < 2 ? null : last;
+}
+/** The normal month: what each kind cost on average in those months, by its name in lower case. */
+export function normal(by: Map<string, Tx[]>, month: string): { of: Map<string, number>; months: number } | null {
+  const last = lately(by, month), of = new Map<string, number>();
+  if (!last) return null;
   for (const m of last) for (const c of breakdown(by.get(m)!)) of.set(low(c.cat), (of.get(low(c.cat)) ?? 0) + c.amount / last.length);
   return { of, months: last.length };
+}
+/** What was spent by the end of each day from the 1st to `days`, bills apart: its last one is `spent` of summary(). */
+export function running(txs: Tx[], bills: Bill[], days: number): number[] {
+  const each = Array<number>(days).fill(0);
+  for (const t of [...spending(txs, bills), ...refunds(txs, bills)]) each[Math.min(days, Number(t.date.slice(8))) - 1] -= t.amount;
+  let sum = 0;
+  return each.map((n) => p2(sum += n));
+}
+/** The same for a normal month: the average of each day. A shorter month stays at its end. */
+export function usualRun(by: Map<string, Tx[]>, month: string, bills: Bill[]): number[] | null {
+  const last = lately(by, month)?.map((m) => running(by.get(m)!, bills, daysIn(m)));
+  return last ? Array.from({ length: daysIn(month) }, (_, i) => p2(last.reduce((a, l) => a + (l[i] ?? l.at(-1)!), 0) / last.length)) : null;
 }
 
 /** What may be spent on each kind: from the user's sheet, or from the plan when there is none. As left_in in money.rs. */
@@ -208,6 +221,15 @@ export function rows(txs: Tx[], month: string, p: Plan, sheet: Sheet | null, usu
     name: cat, amount, target: goal.get(low(cat)) ?? null, normal: usual && cat !== NONE ? p2(usual.get(low(cat)) ?? 0) : null, sheet: said.get(low(cat)) ?? null }));
 }
 
+/** What stands under the sum of a kind: how it is beside its plan, then beside a normal month when that says more. `over`: the month is over. */
+export function besideText(k: Row, over: boolean): string {
+  if (k.name === NONE) return "Say what it is";
+  const left = k.target === null ? null : p2(k.target - k.amount), d = k.normal === null ? 0 : Math.round(k.amount - k.normal);
+  if (left !== null && left < 0) return `${money(-left)} over your plan`;
+  const usual = Math.abs(d) < Math.max(3, (k.normal ?? 0) * 0.05) ? "" : d > 0 ? `${money(d)} more than normal` : `${money(-d)} less than normal${over ? "" : " so far"}`;
+  return [left === null ? "" : left ? `${money(left)} left` : "As planned", usual].filter(Boolean).join(", ");
+}
+
 /** The lines matching the search text (in the description or category) and the category ("" is all), newest first.
     The refunds of a category stand with it, so its lines add up to its sum. */
 /** `came`: only what came in as this kind, as in `sources`. */
@@ -221,7 +243,7 @@ export function spentBy(txs: Tx[], bills: Bill[]): Map<string, number> {
   const m = new Sums();
   for (const t of spending(txs, bills)) m.add(t.cat || NONE, -t.amount);
   for (const t of refunds(txs, bills)) m.add(refundFor(t.cat), -t.amount);
-  return m.all;
+  return new Map([...m.all].map(([k, n]) => [k, p2(n)]));
 }
 
 export const nth = (n: number) => n + ["th", "st", "nd", "rd"][(n % 100 >> 3 ^ 1) && n % 10 < 4 ? n % 10 : 0];

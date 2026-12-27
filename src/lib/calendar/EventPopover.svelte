@@ -49,6 +49,7 @@
   import Glide from "$lib/ui/Glide.svelte";
   import Select from "$lib/ui/Select.svelte";
   import { dateField } from "$lib/ui/DatePop.svelte";
+  import { cardDay } from "$lib/ui/date";
   import { prefs, setPref } from "$lib/prefs.svelte";
   import { iso } from "$lib/today";
   import { phone } from "$lib/phone";
@@ -185,7 +186,7 @@
 
   // ---- The day ----
 
-  const dayText = (v: string) => (v ? fmtDate(midnight(new Date(`${v}T00:00`)), { weekday: "short", day: "numeric", month: "short", ...(v.slice(0, 4) === String(new Date().getFullYear()) ? {} : { year: "numeric" }) }) : "");
+  const dayText = (v: string) => (v ? cardDay(v) : "");
   function setDay(v: string) {
     // "Clear" has no meaning here: the field shows its day again.
     draft.date = v ? midnight(new Date(`${v}T00:00`)) : new Date(draft.date);
@@ -237,7 +238,7 @@
 
   function submit(e: SubmitEvent) {
     e.preventDefault();
-    if (!ok) return;
+    if (!ok || !draft) return; // no draft: a second Enter while the card goes
     const words = kept.get();
     drop(); // at once: the next new event starts empty while this one is on its way
     onsave({ ...draft, title }).then((saved) => {
@@ -372,7 +373,7 @@
         {confirm ? "Delete?" : "Delete"}
       </button>
     {/if}
-    {#if draft.id && title && (counted || iso(draft.date) >= iso(new Date()))}
+    {#if draft.id && title && !confirm && (counted || iso(draft.date) >= iso(new Date()))}
       <button type="button" class="del count" class:on={counted} aria-pressed={counted} onclick={() => count(!counted)}>Count down</button>
     {/if}
     <span class="gap"></span>

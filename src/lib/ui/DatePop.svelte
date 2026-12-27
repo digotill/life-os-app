@@ -14,6 +14,8 @@
 
   /** The first field in `box` whose words are no date. It gets the focus, so nothing is saved without him. */
   export function badDay(box: Element | null | undefined): boolean {
+    // The browser says no "change" when the words are again what they were at the last one. So each field tells what was typed.
+    box?.querySelectorAll("[data-date]").forEach((el) => el.dispatchEvent(new Event("change")));
     const el = box?.querySelector<HTMLInputElement>("[data-date][aria-invalid]");
     if (el) open = null; // the calendar would lie over the line that says why
     el?.focus();
@@ -48,7 +50,7 @@
       typed = true;
       good();
       const v = readDay(el.value);
-      if (open?.el === el && v) open = { ...open, cursor: parse(v), moved: false };
+      if (open?.el === el) open = { ...open, cursor: v ? parse(v) : open.cursor, moved: false }; // Enter means the words now, not the day the arrows stood on
     }
     function key(e: KeyboardEvent) {
       const k = e.key, o = open?.el === el ? open : null;

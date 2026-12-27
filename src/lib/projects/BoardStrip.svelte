@@ -21,7 +21,7 @@
   });
 </script>
 
-<a class="strip" href="/plan/vision" data-tell="Your board of words and pictures, one press away." use:near={() => (here = true)}>
+<a class="strip pane bare" href="/plan/vision" data-tell="Your board of words and pictures, one press away." use:near={() => (here = true)}>
   {#if files.length}
     <span class="photos" aria-hidden="true">{#each files as f (f)}<span>{#if urls.has(f)}<img src={urls.get(f)} alt="" decoding="async" />{/if}</span>{/each}</span>
   {:else}<Art name="empty/vision" width={84} />{/if}

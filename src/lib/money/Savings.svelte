@@ -1,22 +1,26 @@
 <!-- Savings: what moved this month, and an estimate of what is in each account. The estimate is the last amount the user typed and each
-     payment after that day. A press on it types the real amount, and that is the new start. -->
+     payment after that day. A press on it types the real amount, and that is the new start. Any other balance can be added. -->
 <script lang="ts">
   import Spark from "$lib/viz/Spark.svelte";
   import { hold } from "$lib/mind/autosave";
+  import { phone } from "$lib/phone";
+  import { onBack } from "$lib/ui/back";
   import { takeFocus } from "$lib/run";
+  import type { Sure } from "$lib/sure.svelte";
   import * as api from "./money";
   import { estimate, isSaver, lastDay, place } from "./books";
   import { dayLong, monthLong } from "./dates";
   import { notAmount, type Desk } from "./desk.svelte";
   import { flow, isSaving, low, money, monthOf, readAmount, type Tx } from "./money-logic";
 
-  let { accounts, all, txs, month, today, desk }: { accounts: api.Account[]; /** every line */ all: Tx[]; /** those of the month */ txs: Tx[]; month: string; today: string; desk: Desk } = $props();
+  let { accounts, all, txs, month, today, desk, sure }: { accounts: api.Account[]; /** every line */ all: Tx[]; /** those of the month */ txs: Tx[]; month: string; today: string; desk: Desk; sure: Sure } = $props();
 
   const fl = $derived(flow(txs)), now = $derived(month === monthOf(today)), day = $derived(now ? today : lastDay(month));
-  const list = $derived(accounts.filter((a) => isSaver(a.name)).map((a) => ({ a, e: estimate(a, all, day) })));
+  const list = $derived(accounts.filter((a) => isSaver(a)).map((a) => ({ a, e: estimate(a, all, day) })));
   // The names on the lines of savings, for an account whose own name the bank writes in another way.
   const places = $derived([...new Map(all.filter((t) => isSaving(t) && !t.cur).map((t) => [low(place(t.desc)), place(t.desc)])).values()]);
 
+  let W = $state(560); // of a card, for its line
   let open = $state(""), typed = $state(""), was = "";
   function edit(a: api.Account, amount: number | null) {
     desk.oops.at = "";
@@ -35,13 +39,29 @@
   }
   $effect(() => { if (open && typed !== was) return hold(save); });
   $effect(() => { month; open = ""; });
+  // One more balance, such as a pot or an ISA. It has the day of today, whatever month shows.
+  let adding = $state(false), f = $state({ name: "", amount: "" });
+  $effect(() => (phone.current && adding ? onBack(() => (adding = false)) : undefined));
+  function add(ev: SubmitEvent) {
+    ev.preventDefault();
+    if (desk.busy || desk.wrong("account", f.name, f.amount, true)) return;
+    if (accounts.some((x) => low(x.name) === low(f.name))) { desk.oops = { at: "account", text: `There is a balance called ${f.name.trim()} already.` }; return; }
+    desk.run(() => api.addAccount(f.name.trim(), today, readAmount(f.amount)), () => { f = { name: "", amount: "" }; adding = false; });
+  }
   const has = (a: api.Account, p: string) => (a.words ?? []).some((w) => low(w) === low(p));
   const words = (a: api.Account, p: string) => desk.run(() => api.setWords(a.name, has(a, p) ? a.words.filter((w) => low(w) !== low(p)) : [...(a.words ?? []), p]));
 </script>
 
-{#if list.length || fl.saved || fl.fromSaved || fl.interest}
-  <section class="card pad saved rise" data-tell="What you paid into savings, and about how much is there." style="--d: 170ms" aria-label="Savings">
-    <h2>Savings</h2>
+<section class="card pad saved rise" data-tell="What you paid into savings, and about how much is there." style="--d: 170ms" aria-label="Savings">
+    <div class="head"><h2>Savings</h2><button class="btn sm" aria-expanded={adding} onclick={() => { desk.oops.at = ""; adding = !adding; }}>Add a balance</button></div>
+    {#if adding}
+      <form class="sub" onsubmit={add}>
+        <label class="grow"><span>Name</span><input class="field" bind:value={f.name} placeholder="Holiday pot" aria-label="Name of the balance" use:takeFocus /></label>
+        <label><span>In it now</span><input class="field w" bind:value={f.amount} inputmode="decimal" placeholder="£250" aria-label="Amount in it now" /></label>
+        <button class="btn pri sm" disabled={desk.busy}>Add</button>
+        {#if desk.oops.at === "account" && desk.oops.text}<p class="said" role="alert">{desk.oops.text}</p>{/if}
+      </form>
+    {/if}
     {#if fl.saved || fl.fromSaved || fl.interest}<p class="moved">{#if fl.saved}<span><b>{money(fl.saved)}</b> paid in</span>{/if}{#if fl.fromSaved}<span><b>{money(fl.fromSaved)}</b> came back</span>{/if}{#if fl.interest}<span class="int"><b>{money(fl.interest)}</b> interest, in no other sum</span>{/if}</p>{/if}
     {#each list as { a, e } (a.name)}
       <div class="account" aria-label={a.name} role="group">
@@ -61,15 +81,18 @@
               <p class="meta which">Which payments go there?{a.words?.length ? "" : " Life OS looks for its name."}</p>
               <div class="which">{#each places as p (p)}<button type="button" class="chip" aria-pressed={has(a, p)} disabled={desk.busy} onclick={() => words(a, p)}>{p}</button>{/each}</div>
             {/if}
+            <button type="button" class="btn sm away" class:bad={sure.key === "account" + a.name} aria-label={sure.key === "account" + a.name ? `Confirm: delete ${a.name}` : `Delete ${a.name}`} disabled={desk.busy} onclick={() => sure.hit("account" + a.name, () => desk.run(() => api.dropAccount(a.name), () => (open = "")))} onblur={() => sure.key === "account" + a.name && (sure.key = "")}>{sure.key === "account" + a.name ? "Delete it with all its amounts?" : "Delete this balance"}</button>
           </form>
         {/if}
-        {#if a.months.length > 1}<Spark values={a.months.map((m) => m.amount)} width={560} height={40} label="{a.name} by month" />{/if}
+        {#if a.months.length > 1}<div class="spark" bind:clientWidth={W}><Spark values={a.months.map((m) => m.amount)} width={W} height={40} label="{a.name} by month" /></div>{/if}
       </div>
     {/each}
-  </section>
-{/if}
+    {#if month === monthOf(today) && list.filter((x) => x.e).length > 1}<p class="meta">{money(Math.round(list.reduce((n, x) => n + (x.e && !x.e.from.cur ? x.e.amount : 0), 0) * 100) / 100)} in all.</p>{/if}
+</section>
 
 <style>
+  .away.bad { color: var(--bad); }
+  .account + .account { margin-top: 6px; border-top: 1px solid var(--card-line); }
   .moved { display: flex; flex-wrap: wrap; gap: 4px 20px; margin: 0 0 6px; }
   .moved b, .sum { font-family: var(--serif); font-style: italic; font-size: 28px; font-weight: 400; line-height: 1.1; font-size-adjust: none; font-variant-numeric: tabular-nums; }
   .sum { flex: none; margin-right: -10px; padding: 4px 10px; border-radius: 12px; color: inherit; }
@@ -78,6 +101,7 @@
   .grow { overflow: visible !important; }
   .account form.sub { align-items: flex-end; }
   .sub label { display: grid; gap: 2px; font-size: 12.5px; }
+  .spark { min-width: 0; overflow: hidden; }
   .which { flex: 1 1 100%; }
   div.which { display: flex; flex-wrap: wrap; gap: 6px; }
   .chip { min-height: 28px; padding: 2px 10px; border: 1px solid transparent; border-radius: 999px; background: var(--gold-soft); font-size: 12px; font-weight: 600; }

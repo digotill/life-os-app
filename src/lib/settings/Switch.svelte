@@ -15,10 +15,11 @@
     width: 42px;
     height: 26px;
     border-radius: 999px;
-    background: color-mix(in srgb, var(--ink) 15%, var(--card));
+    background: color-mix(in srgb, var(--ink) 42%, var(--card)); /* off is seen on any wallpaper, also in the light */
     transition: background-color 200ms var(--ease-out);
   }
-  .switch[aria-checked="true"] { --x: 16px; background: var(--accent); }
+  :global([data-scheme="dark"]) .switch { background: color-mix(in srgb, var(--ink) 15%, var(--card)); }
+  .switch[aria-checked="true"], :global([data-scheme="dark"]) .switch[aria-checked="true"] { --x: 16px; background: var(--accent); }
   .knob {
     position: absolute;
     top: 3px;

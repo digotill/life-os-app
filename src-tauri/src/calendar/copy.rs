@@ -383,15 +383,11 @@ pub fn run<G>(ask: Ask, to: &To, backup: impl FnOnce() -> R<()>, hold: impl FnOn
 fn note() -> PathBuf { google::dir().join("calendar-copy.json") }
 pub fn tried() -> Tried { std::fs::read_to_string(note()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default() }
 
-type Lock = std::sync::OnceLock<usize>;
-fn lock(which: &Lock, name: &str, ms: u32) -> Option<crate::notes::Saving> {
-    let folder = || crate::notes::root().to_string_lossy().replace('\\', "/").to_lowercase();
-    crate::notes::take(*which.get_or_init(|| crate::notes::lock_named(&format!("Local\\LifeOS-calendar-{name}-{}", folder())) as usize) as _, ms)
-}
+fn lock(name: &str, ms: u32) -> Option<crate::notes::Saving> { crate::notes::take(crate::notes::lock_here(&format!("LifeOS-calendar-{name}")), ms) }
 
 /// Keeps every other change to Google waiting, in all windows and in the background. Each change takes it too, so none falls
 /// between the last look at Google and `copied.md`.
-pub fn hold(ms: u32) -> Option<crate::notes::Saving> { static GOOGLE: Lock = Lock::new(); lock(&GOOGLE, "google", ms) }
+pub fn hold(ms: u32) -> Option<crate::notes::Saving> { lock("google", ms) }
 
 const BUSY: &str = "Your calendar is being copied already.";
 
@@ -405,10 +401,9 @@ pub fn press() -> R<()> {
 
 /// Makes the copy. None when the calendar is here already.
 pub fn now() -> R<Option<Tried>> {
-    static ONE: Lock = Lock::new();
-    let Some(_one) = lock(&ONE, "copy", 0) else { return Err(BUSY.into()) };
+    let Some(_one) = lock("copy", 0) else { return Err(BUSY.into()) };
     if own::on() { return Ok(None); }
-    if !crate::notes::root().is_dir() { return Err("Your Life OS folder is not here yet. Wait until OneDrive is done.".into()); }
+    if !crate::notes::root().is_dir() { return Err(own::not_here(&crate::notes::root())); }
     let at = chrono::Local::now().timestamp();
     // A deleted event is still at Google while its Undo bar stands.
     let settled = || if google::waiting() { Err("An event that you deleted is still on its way to Google. Press again in two minutes.".to_string()) } else { Ok(()) };

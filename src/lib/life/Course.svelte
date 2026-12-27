@@ -1,9 +1,9 @@
 <!-- One course as a row that folds open to its lessons. A long course shows the lessons around the next one, and finds the others. -->
 <script lang="ts">
   import Ring from "$lib/viz/Ring.svelte";
-  import { filterLessons, readCount, resume, SECTIONS, type Course, type Progress } from "./learning-logic";
+  import { filterLessons, readCount, resume, sectionName, type Course, type Progress } from "./learning-logic";
 
-  let { c, prog, open, near, pace, ontoggle, onlesson }: { c: Course; prog: Progress; open: boolean; /** the lesson that was open last */ near: string; pace: string; ontoggle: () => void; onlesson: (key: string) => void } = $props();
+  let { c, prog, open, near, pace, ontoggle, onlesson, onnew, onedit }: { c: Course; prog: Progress; open: boolean; /** the lesson that was open last */ near: string; pace: string; ontoggle: () => void; onlesson: (key: string) => void; /** for a course of your own */ onnew: () => void; onedit: () => void } = $props();
   const FEW = 12;
   let filter = $state("");
   let all = $state(false);
@@ -19,10 +19,10 @@
   });
 </script>
 
-<li data-tell="One course; press it for its lessons.">
+<li data-course={c.id} data-tell="One course; press it for its lessons.">
   <button class="course" aria-expanded={open} onclick={ontoggle}>
     <Ring value={c.lessons.length ? n / c.lessons.length : 0} size={44} width={5} />
-    <span class="info"><b>{c.name || c.id}</b><span class="soft">{SECTIONS.find((s) => s.id === c.section)?.name}. {n} of {c.lessons.length} lessons read{pace ? `. ${pace}` : ""}</span></span>
+    <span class="info"><b>{c.name || c.id}</b><span class="soft">{c.section ? `${sectionName(c.section)}. ` : ""}{n} of {c.lessons.length} lessons read{pace ? `. ${pace}` : ""}</span></span>
     <svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" /></svg>
   </button>
   {#if open}
@@ -38,6 +38,12 @@
         </button>
       {:else}<p class="soft">{filter.trim() ? `No lesson matches "${filter}".` : "No lessons yet."}</p>{/each}
       {#if !filter.trim() && shown.length < c.lessons.length}<button class="btn sm more" onclick={() => (all = true)}>All {c.lessons.length} lessons</button>{/if}
+      {#if c.own}
+        <div class="own">
+          <button class="btn sm" onclick={onnew}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>New lesson</button>
+          <button class="btn sm" onclick={onedit}>Edit course</button>
+        </div>
+      {/if}
     </div>
   {/if}
 </li>
@@ -61,6 +67,7 @@
   .ltitle { flex: 1; min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
   .pill { flex: none; padding: 3px 11px; border-radius: 999px; background: var(--accent); color: var(--accent-ink); font-size: 13px; font-weight: 600; }
   .more { margin-top: 8px; }
+  .own { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
   @media (hover: hover) and (pointer: fine) { .lrow:hover { background: var(--hover); } }
   @media (max-width: 720px) {
     .course { gap: 12px; }

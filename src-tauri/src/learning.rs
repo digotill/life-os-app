@@ -1,8 +1,10 @@
 //! Study guides: read-only JSON, one file per chunk of lessons, in two folders of OneDrive\04_Learning:
 //!   Courses\Study\_build        sections Coding (cpp, lua) and Work (everything else)
 //!   Uni Learning\_build         section Uni, every course; names from an optional `courses.json` {"abc107": "AI and ML"}
+//! The courses a person writes in the app are Markdown, in `learning\` of the Life OS folder: see `own`.
 //! Progress is `learning.md` in the Life OS folder, hand-editable:
 //!   ## Read     `- client-1-01#3`        a lesson is file name + index (ids repeat, so never keys)
+//!               `- my_algebra#t8x2k1` one of your own: the ids of the course and of the lesson
 //!   ## Answers  `- client-1-01#3.0`      lesson key + task index whose answer was opened
 //!   ## Last     `- client: client-1-01#3` where to continue in each course
 //! A write adds or replaces only its own line; every other line stays.
@@ -11,6 +13,8 @@ use crate::notes::{read, root, write_atomic};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{collections::BTreeMap, fs, path::{Path, PathBuf}};
+
+pub mod own;
 
 type R<T> = Result<T, String>;
 
@@ -22,7 +26,7 @@ struct Raw { id: String, title: String, en: String, video: String, body: Vec<Val
 pub struct Head { pub key: String, pub id: String, pub title: String, pub en: String, pub video: String, pub tasks: usize }
 
 #[derive(Serialize, Debug, PartialEq)]
-pub struct Course { pub id: String, pub name: String, pub section: String, pub lessons: Vec<Head> }
+pub struct Course { pub id: String, pub name: String, pub section: String, pub lessons: Vec<Head>, pub own: bool }
 
 #[derive(Serialize, Debug, PartialEq, Default)]
 pub struct Progress { pub read: Vec<String>, pub answers: Vec<String>, pub last: BTreeMap<String, String> }
@@ -31,7 +35,7 @@ pub struct Progress { pub read: Vec<String>, pub answers: Vec<String>, pub last:
 pub struct Index { pub courses: Vec<Course>, pub problems: Vec<String>, pub progress: Progress }
 
 #[derive(Serialize, Debug)]
-pub struct Lesson { pub head: Head, pub body: Vec<Value>, pub tasks: Vec<Value>, pub problems: Vec<Value> }
+pub struct Lesson { pub head: Head, pub body: Vec<Value>, pub tasks: Vec<Value>, pub problems: Vec<Value>, #[serde(skip_serializing_if = "Option::is_none")] pub own: Option<own::Own> }
 
 /// OneDrive is two levels above the Life OS folder, so tests that set `OneDrive` read sample data.
 fn build_dir() -> PathBuf {
@@ -45,8 +49,8 @@ fn uni_dir() -> PathBuf {
 /// The Courses courses `cpp` and `lua` are Coding; the other Courses courses are Work.
 fn section_of(id: &str) -> &'static str { if matches!(id, "cpp" | "lua") { "coding" } else { "work" } }
 
-/// `client-1-01` is course `client`.
-fn course_id(file: &str) -> &str { file.split('-').next().unwrap_or(file) }
+/// `client-1-01` is course `client`, and so is `client#3`.
+fn course_id(file: &str) -> &str { file.split(['-', '#']).next().unwrap_or(file) }
 
 fn course_name(id: &str) -> String {
     match id {
@@ -66,7 +70,7 @@ fn files(dir: &Path) -> Vec<String> {
 
 /// The newest change and the size of all study files, so Ask reads them again only after a change.
 pub(crate) fn stamp() -> (std::time::SystemTime, u64) {
-    [build_dir(), uni_dir()].iter().flat_map(|d| fs::read_dir(d).into_iter().flatten().flatten()).filter_map(|e| e.metadata().ok())
+    [build_dir(), uni_dir(), own::dir()].iter().flat_map(|d| fs::read_dir(d).into_iter().flatten().flatten()).filter_map(|e| e.metadata().ok())
         .fold((std::time::SystemTime::UNIX_EPOCH, 0), |(t, n), m| (t.max(m.modified().unwrap_or(t)), n + m.len()))
 }
 
@@ -92,7 +96,7 @@ fn scan(ix: &mut Index, dir: &Path, names: Option<&BTreeMap<String, String>>) {
                         Some(n) => (uni_name(id, n), "uni"),
                         None => (course_name(id), section_of(id)),
                     };
-                    ix.courses.push(Course { id: id.into(), name, section: section.into(), lessons: vec![] });
+                    ix.courses.push(Course { id: id.into(), name, section: section.into(), lessons: vec![], own: false });
                     ix.courses.len() - 1
                 });
                 ix.courses[at].lessons.extend(ls.iter().enumerate().map(|(i, l)| head(&f, i, l)));
@@ -109,7 +113,9 @@ fn uni_name(id: &str, names: &BTreeMap<String, String>) -> String {
 
 fn index_in(dir: &Path, uni: &Path, prog: &str) -> Index {
     let mut ix = Index { progress: parse_progress(prog), ..Default::default() };
-    if dir.is_dir() { scan(&mut ix, dir, None); } else { ix.problems.push(format!("Study folder not found: {}", dir.display())); }
+    if dir.is_dir() { scan(&mut ix, dir, None); } 
+    // Nobody misses a folder that was never there. One whose lessons were read before is missed.
+    else if [&ix.progress.read, &ix.progress.answers].into_iter().flatten().chain(ix.progress.last.values()).any(|k| !k.starts_with("my_")) { ix.problems.push(format!("Study folder not found: {}", dir.display())); }
     if uni.is_dir() { // a missing Uni folder is fine: that section is just empty
         let names = fs::read_to_string(uni.join("courses.json")).ok()
             .and_then(|t| serde_json::from_str::<BTreeMap<String, String>>(t.trim_start_matches('\u{feff}')).ok()).unwrap_or_default();
@@ -123,7 +129,7 @@ fn lesson_in(dirs: [&Path; 2], key: &str) -> R<Lesson> {
     // the name must be a real file in one of the folders, never a typed path
     let dir = dirs.into_iter().find(|d| files(d).iter().any(|f| f == file)).ok_or(format!("No such file: {file}.json"))?;
     let l = lessons_of(dir, file)?.into_iter().nth(i).ok_or(format!("{file}.json has no lesson {i} now. Go back and reopen."))?;
-    Ok(Lesson { head: head(file, i, &l), body: l.body, tasks: l.tasks, problems: l.problems })
+    Ok(Lesson { head: head(file, i, &l), body: l.body, tasks: l.tasks, problems: l.problems, own: None })
 }
 
 // ---- Progress file ----
@@ -179,7 +185,7 @@ fn drop(text: &str, sec: &str, entry: &str) -> String {
 }
 
 fn mark_in(path: &Path, kind: &str, key: &str) -> R<()> {
-    let ok = key.rsplit_once('#').is_some_and(|(f, n)| !f.is_empty() && f.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') && !n.is_empty() && n.chars().all(|c| c.is_ascii_digit() || c == '.'));
+    let ok = key.rsplit_once('#').is_some_and(|(f, n)| !f.is_empty() && f.chars().all(|c| c.is_alphanumeric() || c == '-' || c == '_') && !n.is_empty() && n.chars().all(|c| c.is_alphanumeric() || c == '_' || c == '.'));
     if !ok { return Err(format!("Bad lesson key: {key}")); }
     let mut text = read(path)?;
     if text.trim().is_empty() { text = START.into(); }
@@ -198,10 +204,16 @@ fn mark_in(path: &Path, kind: &str, key: &str) -> R<()> {
 fn prog_path() -> PathBuf { root().join("learning.md") }
 
 #[tauri::command(async)]
-pub fn learning_index() -> R<Index> { Ok(index_in(&build_dir(), &uni_dir(), &read(&prog_path())?)) }
+pub fn learning_index() -> R<Index> {
+    let mut ix = index_in(&build_dir(), &uni_dir(), &read(&prog_path())?);
+    let (courses, problems) = own::courses_in(&own::dir());
+    ix.courses.extend(courses);
+    ix.problems.extend(problems);
+    Ok(ix)
+}
 
 #[tauri::command(async)]
-pub fn learning_lesson(key: String) -> R<Lesson> { lesson_in([&build_dir(), &uni_dir()], &key) }
+pub fn learning_lesson(key: String) -> R<Lesson> { own::lesson_in(&own::dir(), &key).unwrap_or_else(|| lesson_in([&build_dir(), &uni_dir()], &key)) }
 
 /// `kind` is `read` or `unread` (key `file#3`), `answer` (key `file#3.0`) or `last` (key `file#3`).
 #[tauri::command(async)]
@@ -257,7 +269,7 @@ mod tests {
         let c: Vec<_> = ix.courses.iter().map(|c| (c.name.as_str(), c.lessons.len())).collect();
         assert_eq!(c, [("ABC109 · Databases", 2), ("ABC124", 1)]); // no name: just the upper-case code
         assert_eq!(ix.courses[0].lessons[0].key, "abc109-00#0"); // 00 sorts first
-        assert_eq!(ix.problems.len(), 1); // only the missing Courses folder
+        assert!(ix.problems.is_empty(), "nobody misses the Courses folder here: {:?}", ix.problems);
         w("courses.json", "{ not json");
         assert_eq!(index_in(&no_uni(), &d, "").courses[0].name, "ABC109"); // bad names file: fall back, no crash
         assert!(mark_in(&d.join("learning.md"), "read", "abc109-01#0").is_ok());
@@ -299,7 +311,8 @@ mod tests {
         assert_eq!(ix.problems.len(), 2);
         assert!(ix.problems[0].starts_with("b-1.json"));
         assert_eq!(lesson_in([&d, &uni()], "a-1#0").unwrap().tasks.len(), 0);
-        assert!(index_in(&d.join("nope"), &no_uni(), "").problems[0].starts_with("Study folder not found"));
+        assert!(index_in(&d.join("nope"), &no_uni(), "## Read\n- a-1#0\n").problems[0].starts_with("Study folder not found"));
+        for never in ["", "## Read\n- my_algebra#t8x2k1\n## Last\n- my_algebra: my_algebra#t8x2k1\n"] { assert!(index_in(&d.join("nope"), &no_uni(), never).problems.is_empty()); }
     }
 
     #[test]
@@ -343,6 +356,8 @@ mod tests {
         assert_eq!(pr.last["client"], "client-1-01#2");
         assert_eq!(pr.last["server"], "server-1-01#0");
         assert_eq!(text.matches("client:").count(), 1);
+        for (k, key) in [("last", "my_algebra#t8x2k1"), ("answer", "my_algebra#t8x2k1.0")] { mark_in(&p, k, key).unwrap(); }
+        assert_eq!(parse_progress(&fs::read_to_string(&p).unwrap()).last["my_algebra"], "my_algebra#t8x2k1");
         assert!(mark_in(&p, "read", "..\\x#1").is_err());
         assert!(mark_in(&p, "read", "nohash").is_err());
     }

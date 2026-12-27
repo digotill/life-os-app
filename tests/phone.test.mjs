@@ -28,11 +28,15 @@ const HIDDEN_BY = {
   "lib/make/make.svelte.ts": "lib/nav.ts",
   "lib/look/Mine.svelte": "routes/settings/wallpapers/+page.svelte",
   "lib/settings/PcParts.svelte": "lib/nav.ts", // PC has no tab on a phone
+  "lib/settings/PillSays.svelte": "lib/nav.ts", // a part of PC
   "lib/settings/MakeFolders.svelte": "routes/jarvis/+page.svelte",
   "lib/term/term.svelte.ts": "", // the terminal, shown in the window only (isTauri in routes/jarvis)
   "lib/media/chan.svelte.ts": "lib/media/Channels.svelte", // and Channel.svelte, for one that is open
   "lib/media/library.ts": "lib/media/Library.svelte",
   "lib/media/MusicBox.svelte": "lib/media/Music.svelte",
+  "lib/media/ClipEdit.svelte": "routes/photos/clips/+page.svelte",
+  "lib/media/PostBox.svelte": "routes/photos/clips/+page.svelte",
+  "lib/media/post.svelte.ts": "routes/photos/clips/+page.svelte",
   "lib/media/MusicFolders.svelte": "routes/settings/+page.svelte",
   "lib/pc/AppMenu.svelte": "routes/pc/apps/+page.svelte",
   "lib/pc/GameFolders.svelte": "routes/pc/apps/+page.svelte",
@@ -42,10 +46,13 @@ const HIDDEN_BY = {
   "lib/settings/Backup.svelte": "routes/settings/+page.svelte",
   "lib/settings/Capture.svelte": "routes/settings/+page.svelte",
   "lib/settings/ClaudeKey.svelte": "routes/jarvis/+page.svelte",
+  "lib/settings/HomeFolder.svelte": "routes/settings/+page.svelte",
   "lib/settings/Health.svelte": "routes/settings/+page.svelte",
   "lib/settings/YourWords.svelte": "routes/settings/+page.svelte",
   "lib/shell/Waiting.svelte": "lib/shell/Bell.svelte",
   "lib/look/wall.svelte.ts": "routes/settings/wallpapers/+page.svelte",
+  "lib/money/money.ts": "routes/money/+page.svelte",
+  "lib/setup/Setup.svelte": "routes/settings/start/+page.svelte", // and the first start, on the laptop only (mayAsk)
   "routes/+layout.svelte": "", // the pill's page, asked in the window only (isTauri)
 };
 

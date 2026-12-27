@@ -6,7 +6,7 @@
 //!   YYYY-MM.md    one month: `- 2026-12-14 · -38.20 · Farmers market · Groceries` (negative = money out)
 //!   rules.md      the labels of the lines, see `Labels`; `- NORTH FUND → Passed on` names an account outside, see `came_in`; and `## Only you know` `- Which account gets your pay? · Bank`
 //!   accounts.md   `## Bank`, then one line per month: `- 2026-12: 1234.56` at its end, or `- 2026-12-10: 1234.56` on that day.
-//!                 `Words: SJF, ST JONAS` under the name says which payments go to that account
+//!                 `Words: SJF, ST JONAS` under the name says which payments go to that account, `Kind: savings` that it holds savings
 //! An amount in a month or in accounts.md can be in reais: `R$ 1.234,56`. It is shown as it is and is in no sum.
 //! `sheet.rs` reads the kinds and targets from the user's own Cashflow.xlsx.
 //! Writes touch only their own lines. The lines of a month are what the bank said: a label never changes them, it is a rule.
@@ -18,6 +18,7 @@ use std::{collections::{BTreeMap, HashMap}, path::{Path, PathBuf}};
 
 mod sheet;
 mod twice;
+pub mod waiting;
 
 type R<T> = Result<T, String>;
 const SEP: &str = " · ";
@@ -59,7 +60,11 @@ pub struct Balance {
 }
 /// `words`: what a payment to this account says in the bank lines, when its name is not enough.
 #[derive(Serialize, Debug, Clone, PartialEq)]
-pub struct Account { pub name: String, pub months: Vec<Balance>, pub words: Vec<String> }
+pub struct Account {
+    pub name: String, pub months: Vec<Balance>, pub words: Vec<String>,
+    /// `Kind: savings` stands under its name, so its balance is apart from the money for each day, whatever it is called.
+    #[serde(skip_serializing_if = "std::ops::Not::not")] pub saver: bool,
+}
 
 // ---------- numbers and dates ----------
 
@@ -511,11 +516,12 @@ pub fn parse_accounts(text: &str) -> Vec<Account> {
         if let Some(h) = l.strip_prefix("## ") {
             let name = h.trim();
             at = out.iter().position(|a| a.name.to_lowercase() == name.to_lowercase()).unwrap_or(out.len());
-            if at == out.len() { out.push(Account { name: name.to_string(), months: vec![], words: vec![] }); }
+            if at == out.len() { out.push(Account { name: name.to_string(), months: vec![], words: vec![], saver: false }); }
             continue;
         }
         let Some(a) = out.get_mut(at) else { continue };
-        if let Some(w) = l.trim().strip_prefix("Words:") { a.words = w.split(',').map(clean).filter(|w| !w.is_empty()).collect(); }
+        if l.trim().strip_prefix("Kind:").is_some_and(|k| k.trim().eq_ignore_ascii_case("savings")) { a.saver = true; }
+        else if let Some(w) = l.trim().strip_prefix("Words:") { a.words = w.split(',').map(clean).filter(|w| !w.is_empty()).collect(); }
         else if let Some(b) = balance(l) {
             let end = |b: &Balance| if b.day.is_empty() { "9".to_string() } else { b.day.clone() }; // the end of the month comes after its days
             if a.months.iter().any(|m| m.month == b.month && end(m) > end(&b)) { continue; }
@@ -524,7 +530,7 @@ pub fn parse_accounts(text: &str) -> Vec<Account> {
         }
     }
     for a in &mut out { a.months.sort_by(|a, b| a.month.cmp(&b.month)); }
-    if out.is_empty() { out = ACCOUNTS.map(|n| Account { name: n.to_string(), months: vec![], words: vec![] }).into(); }
+    if out.is_empty() { out = ACCOUNTS.map(|n| Account { name: n.to_string(), months: vec![], words: vec![], saver: false }).into(); }
     out
 }
 
@@ -551,6 +557,23 @@ pub fn set_balance(text: &str, name: &str, on: &str, a: f64) -> R<String> {
     let Some(&i) = in_account(&v, &name, |l| balance(l).as_ref().is_some_and(|b| Some(b) == was)).last() else { return Ok(section_add(&text, &name, &line)) };
     v[i] = line;
     let mut s = v.join("\n"); s.push('\n'); Ok(s)
+}
+
+/// A new account of savings with what is in it on a day, after the others.
+fn add_account(text: &str, name: &str, on: &str, a: f64) -> R<String> {
+    let name = clean(name.trim().trim_start_matches('#'));
+    if name.is_empty() || !a.is_finite() { return Err("Add a name and an amount".into()); }
+    let text = if text.trim().is_empty() { format!("# Accounts\n\n## {}\n\n## {}\n", ACCOUNTS[0], ACCOUNTS[1]) } else { text.to_string() };
+    if parse_accounts(&text).iter().any(|x| x.name.to_lowercase() == name.to_lowercase()) { return Err(format!("There is a balance with the name {name} already.")); }
+    set_balance(&section_add(&text, &name, "Kind: savings"), &name, on, a)
+}
+
+/// Takes an account away with all its lines. The others stay as they are.
+fn drop_account(text: &str, name: &str) -> R<String> {
+    let (want, mut inside, mut found) = (clean(name).to_lowercase(), false, false);
+    let v: Vec<&str> = text.lines().filter(|l| { if let Some(h) = heading(l) { inside = h == want; found |= inside; } !inside }).collect();
+    if !found { return Err("That account is not there any more. Reload.".into()); }
+    Ok(v.join("\n").trim_end().to_string() + "\n")
 }
 
 /// Takes away what was typed for a month.
@@ -582,6 +605,22 @@ pub fn money_balance_set(name: String, month: String, amount: f64) -> R<()> {
     let _saving = crate::notes::saving();
     let p = dir().join("accounts.md");
     write_atomic(&p, &set_balance(&read(&p)?, &name, &month, amount)?)
+}
+
+/// One more balance of savings, on the Savings card.
+#[tauri::command(async)]
+pub fn money_account_add(name: String, day: String, amount: f64) -> R<()> {
+    let _saving = crate::notes::saving();
+    let p = dir().join("accounts.md");
+    write_atomic(&p, &add_account(&read(&p)?, &name, &day, amount)?)
+}
+
+/// The whole account goes to the bin, so it has Undo.
+#[tauri::command(async)]
+pub fn money_account_drop(name: String) -> R<String> {
+    let _saving = crate::notes::saving();
+    let p = dir().join("accounts.md");
+    crate::recycle::cut(&p, "deleted in Life OS money", || write_atomic(&p, &drop_account(&read(&p)?, &name)?))
 }
 
 /// Nothing typed any more for this month. The line goes to the bin, so it has Undo.
@@ -1183,5 +1222,25 @@ mod tests {
         assert_eq!(parse_plan(&t3).plan.len(), 1);
         assert_eq!((p.income[0].line, p.bills[0].line, p.plan[0].line), (5, 8, 11));
         assert!(set_savings(&t, 700.0).contains("Savings: £700.00") && parse_plan(&set_savings(&t, 700.0)).income.len() == 1);
+    }
+
+    #[test]
+    fn a_new_balance_of_savings_stands_apart_and_goes_whole() {
+        let old = "# Accounts\n\n## Bank\n- 2026-11: 100.00\n\n## ISA\nWords: ISA\n- 2026-11: 5.00\n";
+        let t = add_account(old, " Holiday  pot ", "2026-12-27", 250.0).unwrap();
+        assert!(t.starts_with(old), "{t}");
+        let a = parse_accounts(&t);
+        assert_eq!((a.len(), a[2].name.as_str(), a[2].saver, a[2].months[0].amount), (3, "Holiday pot", true, 250.0));
+        assert!(!a[0].saver && a[2].words.is_empty());
+        assert!(add_account(&t, "holiday POT", "2026-12-27", 1.0).is_err(), "a second one with the name");
+        assert!(add_account(&t, " # ", "2026-12-27", 1.0).is_err() && add_account(&t, "X", "soon", 1.0).is_err());
+        // Words that look like a setting are a name, and a later balance and its words keep the mark.
+        let odd = add_account(old, "Kind: savings · 2026", "2026-12-27", 1.0).unwrap();
+        assert_eq!(parse_accounts(&odd)[2].name, "Kind: savings - 2026");
+        let more = set_words(&set_balance(&t, "Holiday pot", "2026-12-28", 300.0).unwrap(), "Holiday pot", &["POT".into()]).unwrap();
+        assert!(parse_accounts(&more)[2].saver && parse_accounts(&more)[2].words == ["POT"]);
+        assert_eq!(drop_account(&more, "holiday pot").unwrap(), old);
+        assert!(drop_account(old, "Holiday pot").is_err());
+        assert_eq!(parse_accounts(&add_account("", "Pot", "2026-12-27", 1.0).unwrap()).len(), 3); // the two of an empty file stay
     }
 }

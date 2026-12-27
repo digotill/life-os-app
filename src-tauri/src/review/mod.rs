@@ -77,6 +77,7 @@ fn film(path: &str) -> bool { crate::photoadd::film(Path::new(path)) }
 static CHANGED: AtomicBool = AtomicBool::new(false);
 pub(crate) fn changed() { CHANGED.store(true, SeqCst); }
 pub(crate) fn folder() -> PathBuf { Dirs::here().wait }
+pub(crate) fn downloads() -> PathBuf { Dirs::here().zips }
 
 static GOING: AtomicBool = AtomicBool::new(false);
 static STOP: AtomicBool = AtomicBool::new(false);

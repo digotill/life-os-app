@@ -6,8 +6,8 @@ import { sheetGoes } from "../src/lib/ui/sheet.ts";
 
 test("a page lights its bar item, every other page lights More", () => {
   const lit = (p) => BAR.find((id) => id === areaOf(p)?.id) ?? "more";
-  assert.deepEqual(["/", "/overview/habits", "/calendar/week", "/plan/focus", "/photos/albums"].map(lit), ["overview", "overview", "calendar", "plan", "photos"]);
-  for (const p of ["/settings", "/jarvis"]) assert.equal(lit(p), "more", p);
+  assert.deepEqual(["/", "/updates", "/overview/habits", "/calendar/week", "/plan/focus", "/photos/albums"].map(lit), ["overview", "overview", "overview", "calendar", "plan", "photos"]);
+  for (const p of ["/settings", "/jarvis", "/journal"]) assert.equal(lit(p), "more", p);
   for (const id of BAR) assert.ok(AREAS.some((a) => a.id === id), id);
 });
 

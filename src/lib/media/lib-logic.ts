@@ -78,11 +78,15 @@ export function span(sec: number) {
   return [h && `${h} h`, (m % 60 || !h) && `${m % 60} min`].filter(Boolean).join(" ");
 }
 
-/** Time played, in words: `38 min`, `1 hour` or `10 hours`. */
+/** Time played, in words: `38 min`, `3 h 30 min`, and from 10 hours on only the hours, `10 hours`. Less than that is not rounded, as the
+    games of a week must add up to its sum. */
 export function hours(sec: number) {
   const h = Math.round(sec / 3600);
-  return sec < 3570 ? span(sec) : `${h} hour${h === 1 ? "" : "s"}`;
+  return sec < 36000 - 30 && Math.round(sec / 60) % 60 ? span(sec) : h ? `${h} hour${h === 1 ? "" : "s"}` : span(sec);
 }
+
+/** The chapters that count: one that the app cannot open is never read, so with it no series would ever be finished. */
+export const counted = <T extends { kind: string }>(items: T[]) => (items.some((e) => e.kind !== "cbr") ? items.filter((e) => e.kind !== "cbr") : items);
 
 /** The titles he began and has not finished first, the last one opened on top. The rest keep their order. */
 export function begunFirst<T extends { items: Item[] }>(titles: T[], prog: Record<string, Prog>, began: number): T[] {

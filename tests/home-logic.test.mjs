@@ -3,7 +3,7 @@ process.env.TZ = "Europe/London";
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { nextDue, isDue, doneThisWeek, nextText, byDue, rackTabs, fitIn, keysOf, dust, dustWord, shopOf, isLink, wearKind } from "../src/lib/home/home-logic.ts";
+import { nextDue, isDue, doneThisWeek, nextText, nextSays, byDue, rackTabs, fitIn, keysOf, dust, dustWord, shopOf, isLink, wearKind } from "../src/lib/home/home-logic.ts";
 
 const t = "2026-12-19";
 
@@ -67,4 +67,8 @@ test("a link is told from a name, and names its shop", () => {
 test("a piece without a picture gets the paper cover of its kind", () => {
   assert.deepEqual([["Linen dress", ""], ["Wool coat", "Tops"], ["Air Max", "Shoes"], ["Dark jeans", ""], ["Leather tote", ""], ["Cream knit", "Tops"], ["Silk scarf", "Accessories"], ["Shirt dress", ""]].map((x) => wearKind(...x)),
     ["dress", "coat", "shoe", "bottom", "bag", "knit", "any", "dress"]);
+});
+
+test("the next job keeps the letters of a day and of a name in capitals", () => {
+  assert.deepEqual([nextSays("Wipe benches", "Tomorrow"), nextSays("BBQ grill", "Tue 29 Dec"), nextSays("Água", "Today")], ["Next is wipe benches, tomorrow", "Next is BBQ grill, Tue 29 Dec", "Next is água, today"]);
 });

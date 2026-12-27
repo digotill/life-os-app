@@ -18,6 +18,7 @@ mod previews;
 mod media;
 mod history;
 mod home;
+mod homedir;
 mod life;
 mod claude;
 mod code;
@@ -67,6 +68,7 @@ mod services;
 mod papers;
 mod near;
 mod faces;
+mod things;
 mod cut;
 mod photoadd;
 mod intro;
@@ -76,6 +78,8 @@ mod music;
 mod make;
 mod closing;
 mod term;
+mod clipedit;
+mod ytpost;
 
 use std::process::{Child, Command};
 use std::sync::Mutex;
@@ -122,6 +126,7 @@ fn data_context() -> tauri::Context {
         eprintln!("This is a test start of Life OS. Set OneDrive to a copy of tests/sample, as scripts/e2e/launch.sh does.");
         std::process::exit(2);
     }
+    if !test { homedir::follow(); }
     apps::PRETEND.store(test, std::sync::atomic::Ordering::Relaxed);
     c
 }
@@ -326,6 +331,15 @@ fn run_ui() {
             life::life_person_tag, life::life_person_new, life::life_person_note, life::life_gift_add, life::life_gift_set, life::life_gift_remove,
             faces::faces_state, faces::faces_start, faces::faces_stop, faces::faces_clear, faces::faces_page, faces::faces_photos, faces::faces_face, faces::faces_name, faces::faces_same, faces::faces_not, faces::faces_hide, faces::faces_unname, faces::faces_back,
             review::review_better, review::review_replace,
+            pill::over::pill_over, pill::over::pill_over_set,
+            money::waiting::money_waiting, money::waiting::money_waiting_read, money::waiting::money_waiting_said,
+            faces::faces_named,
+            money::money_account_add, money::money_account_drop,
+            clipedit::clip_edit, clipedit::clip_edit_pct, clipedit::clip_edit_stop,
+            ytpost::post_state, ytpost::post_job, ytpost::post_app, ytpost::post_connect, ytpost::post_connect_stop, ytpost::post_off, ytpost::post_start, ytpost::post_stop,
+            things::things_state, things::things_start, things::things_stop, things::things_find, things::things_top, things::things_of,
+            homedir::home_folder, homedir::home_folder_set, homedir::home_folder_pick,
+            learning::own::learning_course_new, learning::own::learning_course_set, learning::own::learning_course_remove, learning::own::learning_lesson_save, learning::own::learning_lesson_move, learning::own::learning_lesson_remove,
         ])
         .setup(|app| {
             wall::ready(app.handle());
@@ -418,6 +432,13 @@ pub fn run() {
     match arg.as_deref() {
         Some("--ui") => { calendar::start_test(); return run_ui() }
         Some("--pill-demo") => return pill::demo(),
+        Some("--pill-time") => return pill::time(),
+        Some("--pill-over") => return pill::over::run(std::env::args().nth(2)),
+        Some("--pill-over-set" | "--pill-over-drop") => {
+            let done = if arg.as_deref() == Some("--pill-over-set") { pill::over::install() } else { pill::over::remove() };
+            if let Err(e) = done { eprintln!("Failed: {e}"); std::process::exit(1) }
+            return;
+        }
         Some("--pill-blur-test") => return pill::probe::run(),
         Some("--dictate-file") => return dictation::dictate_file(std::env::args().nth(2)),
         Some("--link-test") => { calendar::start_test(); return link::test_run(std::env::args().nth(2)) }
@@ -475,7 +496,7 @@ pub fn run() {
             link::start(app.handle().clone());
             jarvis::start();
             // Only the installed app holds keys, updates apps, counts playtime, reminds, listens for Alt+Space, finishes deletes in the calendar and makes better previews by itself. A test build does not.
-            if !apps::PRETEND.load(std::sync::atomic::Ordering::Relaxed) { dictation::start(); pc::start(); apps::start(); remind::start(); calendar::start(); previews::start(); faces::start(); }
+            if !apps::PRETEND.load(std::sync::atomic::Ordering::Relaxed) { dictation::start(); pc::start(); apps::start(); remind::start(); calendar::start(); previews::start(); faces::start(); things::start(); }
             else { calendar::start_test(); }
             if !quiet {
                 let _ = open_ui(&[]);

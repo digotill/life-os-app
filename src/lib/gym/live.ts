@@ -15,10 +15,12 @@ export function setsText(sets: Load[]) {
   if (sets.every((s) => s.reps === sets[0].reps && s.kg === sets[0].kg)) return [`${sets.length} × ${sets[0].reps}`, on].filter(Boolean).join(", ");
   return `${sets.length} sets${on ? `, up to ${on}` : ""}`;
 }
+/** All sets of a lift in one workout, also when the lift stands there twice: heavy first, light at the end. */
+export const setsOf = <S extends Load>(s: { exercises: { name: string; sets: S[] }[] }, name: string) => s.exercises.filter((e) => same(e.name, name)).flatMap((e) => e.sets);
 /** How strong a lift was in each of its last `n` workouts, oldest first: the best one-rep max, or the most reps without a weight. */
 export function climb(sessions: { exercises: { name: string; sets: Load[] }[] }[], name: string, n = 8) {
   const top = (sets: Load[]) => Math.max(...sets.map((s) => (s.kg ? e1rm(s) : s.reps)));
-  return sessions.flatMap((s) => { const sets = s.exercises.filter((e) => same(e.name, name)).flatMap((e) => e.sets); return sets.length ? [top(sets)] : []; }).slice(-n);
+  return sessions.flatMap((s) => { const sets = setsOf(s, name); return sets.length ? [top(sets)] : []; }).slice(-n);
 }
 
 /** The lift in view: the one picked, else the first with a set left to tick. */
@@ -123,3 +125,7 @@ export function target(t: string) {
   let reps = sets.find((s) => s.reps)?.reps ?? 8; // "60kg x fail" takes the number of the set before it
   return { sets: sets.map((s) => ({ kg: s.kg ?? spare ?? 0, reps: (reps = s.reps ?? reps) })), superset, say };
 }
+
+/** The options of a date, with the year in place of the day of the week when it is so long ago that the day alone could mean this year. */
+export const yearToo = (date: string, today: string, o: Intl.DateTimeFormatOptions): Intl.DateTimeFormatOptions =>
+  (!o.year && Date.parse(today) - Date.parse(date) > 330 * 864e5 ? { ...o, weekday: undefined, year: "numeric" } : o);

@@ -50,7 +50,8 @@ pub fn known() -> Known {
         windows: var("SystemRoot"), programs, program_data: var("ProgramData"), public: var("PUBLIC"), temp: long(&std::env::temp_dir().to_string_lossy()),
         users: Path::new(&profile).parent().map(|p| s(p.into())).unwrap_or_default(),
         app_data: Path::new(&local).parent().map(|p| s(p.into())).unwrap_or_default(),
-        dropbox: dropbox(&info, &profile),
+        // A OneDrive that is not the place of his files is one more folder that other computers see.
+        dropbox: dropbox(&info, &profile).into_iter().chain(crate::homedir::other_onedrive().map(s)).collect(),
         profile, onedrive: s(crate::library::onedrive()), life: s(crate::notes::root()), life_home: format!(r"{local}\LifeOS"), life_app: s(app),
         downloads: folder(&FOLDERID_Downloads), documents: folder(&FOLDERID_Documents), desktop: folder(&FOLDERID_Desktop), pictures: folder(&FOLDERID_Pictures), videos: folder(&FOLDERID_Videos), music: folder(&FOLDERID_Music),
         photos: s(crate::photos::photos_dir()), clips: crate::library::gaming("clips").map(s).unwrap_or_default(), shots: crate::library::gaming("shots").map(s).unwrap_or_default(), media: s(crate::library::media_dir()),

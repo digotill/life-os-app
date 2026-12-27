@@ -1,5 +1,10 @@
 <!-- What he knows about a person: tag, birthday, gift ideas and a note. The birthday is a line of people.md, so the calendar, the bell and
      Overview have it at once. -->
+<script module lang="ts">
+  /** A gift idea that is typed and not added yet, by name: it is there again when he comes back to this person. */
+  const half = new Map<string, string>();
+</script>
+
 <script lang="ts">
   import { fmtDate } from "$lib/fmt";
   import { editPerson, type Gift, type Person } from "$lib/life/life";
@@ -40,7 +45,7 @@
   const next = $derived(p.born ? nextBirthday(p.born, ymd(new Date())) : null);
   const nextSays = $derived(!next ? "" : `${next.days > 60 ? `Next on ${fmtDate(parse(next.date), { weekday: "short", day: "numeric", month: "short" })}` : soonSays(next.days)}${next.turning ? `, turning ${next.turning}` : ""}.`);
   function pickDay(v: string) {
-    if (bareDay(typed)) noYear = true; // "28 Dec": the year is left out, not this one
+    if (v && typed) noYear = bareDay(typed); // "28 Dec": the year is left out, not this one. "28 Dec 1965" says it
     typed = "";
     if (v && !noYear && v > isoDay(new Date())) return void onproblem("That day is still to come. Give the year of birth.");
     const to = v && noYear ? v.slice(5) : v;
@@ -53,7 +58,9 @@
   }
 
   // ---- Gifts ----
-  let idea = $state(""), editing = $state(""), words = $state("");
+  // svelte-ignore state_referenced_locally
+  let idea = $state(half.get(p.name) ?? ""), editing = $state(""), words = $state("");
+  $effect(() => { if (idea.trim()) half.set(p.name, idea); else half.delete(p.name); });
   const gifts = $derived([...p.gifts.filter((g) => !g.done), ...p.gifts.filter((g) => g.done)]);
   async function add(e: SubmitEvent) {
     e.preventDefault();
@@ -94,14 +101,14 @@
 
 <section class="card about" data-tell="Birthday, gift ideas and a note about this person.">
   <div class="two">
-    <label>Tag<input class="field" value={tagNow} data-combo="person-tags" oninput={(e) => { tagging = true; tag = e.currentTarget.value; }} onblur={saveTag} onkeydown={(e) => { if (e.key === "Enter" && !e.isComposing) e.currentTarget.blur(); else if (e.key === "Escape") { tagging = false; e.currentTarget.value = p.relation; } }} placeholder="Family" maxlength="60" autocomplete="off" /></label>
+    <label>Tag<input class="field" value={tagNow} data-combo="person-tags" oninput={(e) => { tagging = true; tag = e.currentTarget.value; }} onblur={saveTag} onkeydown={(e) => { if (e.key === "Enter" && !e.isComposing) e.currentTarget.blur(); else if (e.key === "Escape" && tagging) { e.preventDefault(); tagging = false; e.currentTarget.value = p.relation; } }} placeholder="Add a tag" maxlength="60" autocomplete="off" /></label>
     {#key `${p.born} ${noYear}`}
-      <label>Birthday<input class="field" data-date use:dateField={[born, pickDay, "", noYear ? dayMonth : prettyDay]} oninput={(e) => (typed = e.currentTarget.value)} placeholder="28 Dec 1965" aria-label="Birthday" autocomplete="off" /></label>
+      <label>Birthday<input class="field" data-date use:dateField={[born, pickDay, "", noYear || p.born.length === 5 ? dayMonth : prettyDay]} oninput={(e) => (typed = e.currentTarget.value)} placeholder="Add a day" aria-label="Birthday" autocomplete="off" /></label>
     {/key}
   </div>
   <Combo id="person-tags" options={tags} />
   <div class="under">
-    <span>{nextSays}</span>
+    {#if nextSays}<span>{nextSays}</span>{/if}
     <label class="ny"><input type="checkbox" bind:checked={noYear} onchange={yearOrNot} />Year not known</label>
   </div>
 
@@ -112,17 +119,17 @@
         <li class:done={g.done}>
           <input type="checkbox" checked={g.done} onchange={() => tick(g)} aria-label="{g.text} is given" />
           {#if editing === g.text}
-            <input class="field" bind:value={words} use:focus onblur={saveGift} onkeydown={(e) => { if (e.isComposing) return; if (e.key === "Enter") saveGift(); else if (e.key === "Escape") { e.stopPropagation(); editing = ""; } }} aria-label="Gift idea" />
+            <input class="field" bind:value={words} use:focus onblur={saveGift} onkeydown={(e) => { if (e.isComposing) return; if (e.key === "Enter") saveGift(); else if (e.key === "Escape") { e.preventDefault(); editing = ""; } }} aria-label="Gift idea" />
           {:else}<button class="what" onclick={() => open(g)}>{g.text}</button>{/if}
           <button class="x" onclick={() => drop(g)} aria-label="Remove {g.text}"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" /></svg></button>
         </li>
       {/each}
     </ul>
   {/if}
-  <form onsubmit={add}><input class="field" bind:value={idea} placeholder="Something they would like" aria-label="New gift idea" autocomplete="off" data-prose /><button class="btn sm">Add</button></form>
+  <form onsubmit={add}><input class="field" bind:value={idea} placeholder="Add an idea" aria-label="New gift idea" autocomplete="off" data-prose /><button class="btn sm">Add</button></form>
 
   <h2>Note</h2>
-  <textarea class="field" bind:value={note} oninput={() => text.edit()} onblur={() => text.flush()} rows="4" placeholder="Allergic to walnuts. Has a dog called Pepper." aria-label="Note about {p.name}"></textarea>
+  <textarea class="field" bind:value={note} oninput={() => text.edit()} onblur={() => text.flush()} rows="4" placeholder="What you want to remember" aria-label="Note about {p.name}"></textarea>
   <SaveLine of={text} />
 </section>
 
@@ -131,7 +138,7 @@
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .two label { display: grid; gap: 4px; min-width: 0; font-size: 13px; font-weight: 600; color: var(--ink-soft); }
   .field { width: 100%; min-width: 0; font-size: 14.5px; }
-  .under { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 2px 12px; min-height: 28px; font-size: 13px; color: var(--ink-soft); }
+  .under { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; min-height: 28px; font-size: 13px; color: var(--ink-soft); }
   .ny { display: flex; align-items: center; gap: 8px; min-height: 28px; }
   h2 { margin: 12px 0 0; font-size: 17px; font-weight: 700; text-transform: none; letter-spacing: normal; color: var(--ink); }
   ul { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }

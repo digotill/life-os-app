@@ -33,6 +33,7 @@
   import { BAR, barAway, keyboardCame } from "$lib/shell/bar-logic";
   import { onBack } from "$lib/ui/back";
   import { covered, flipScheme, readyLook, reveal, schemeIsDark, theme } from "$lib/theme.svelte";
+  import { facesOf } from "$lib/look/font-logic";
   import { dress, idNow, kindNow, prepare, wall } from "$lib/look/wall.svelte";
   import { isFlat } from "$lib/look/wall-logic";
   import { lenses } from "$lib/look/lens";
@@ -90,6 +91,8 @@
   import { morning } from "$lib/overview/morning-state.svelte";
   import { mayOpen } from "$lib/overview/morning-logic";
   import Opening from "$lib/shell/Opening.svelte";
+  import { beginSetup, setup } from "$lib/setup/state.svelte";
+  import { knows } from "$lib/setup/setup-logic";
   import { mayGreet } from "$lib/shell/opening-logic";
   import { endOpening, opened, opening, startOpening } from "$lib/shell/opens.svelte";
 
@@ -161,7 +164,7 @@
     if (nav.willUnload || !nav.to || ((underSheet || nav.from?.url.pathname === nav.to.url.pathname) && !swapping)) return;
     const fromPath = nav.from?.url.pathname ?? "/", toPath = nav.to.url.pathname;
     const a = areaOf(fromPath), b = areaOf(toPath);
-    if (a?.one && a === b && !swapping) return; // one page: it moves its own views
+    if (a?.one && a === b && !swapping) { if (main) scrolledTo.set(fromPath, main.scrollTop); return; } // one page: it moves its own views
     let fx: Fx = "fade", back = false, tab: Element | null | undefined;
     // The one that shows: the top bar and the phone's bar name their areas, the sidebar only its pages.
     const shown = (q: string) => [...(bar?.querySelectorAll<HTMLElement>(q) ?? [])].find((e) => e.offsetWidth);
@@ -191,7 +194,13 @@
   afterNavigate((n) => {
     if (split.quiet) return;
     const to = n.to?.url.pathname ?? "", again = n.type === "popstate" || (n.from?.url?.pathname !== to && !n.to?.url.search && !n.to?.url.hash);
-    main?.scrollTo(0, again ? (scrolledTo.get(to) ?? 0) : 0);
+    const down = again ? (scrolledTo.get(to) ?? 0) : 0;
+    main?.scrollTo(0, down);
+    if (down && areaOf(to)?.one) { // its view is built only now, over some pictures
+      let n = 40;
+      const again = () => { if (!main || nowAt !== to || Math.abs(main.scrollTop - down) < 2 || !n--) return; main.scrollTo(0, down); requestAnimationFrame(again); };
+      const nowAt = location.pathname; requestAnimationFrame(again);
+    }
     away = false;
     clearFind();
     if (n.type !== "enter" && !tutorial.on) countVisit(to); // the page opened at launch is not a visit, nor is a page of the tutorial
@@ -272,7 +281,7 @@
   let up: (v?: unknown) => void;
   const shown = new Promise((r) => (up = r)); // the opening counts from here
   $effect(() => {
-    const fonts = Promise.all(["400 16px Gaegu", "700 16px Gaegu", "400 16px 'Instrument Serif'", "italic 400 16px 'Instrument Serif'"].map((f) => document.fonts.load(f, "a0"))); // "0": the figures are in a file of their own
+    const fonts = Promise.all([...facesOf(prefs.font), "400 16px 'Instrument Serif'", "italic 400 16px 'Instrument Serif'"].map((f) => document.fonts.load(f, "a0"))); // "0": the figures are in a file of their own
     const other = opening.at ? askedPage() : undefined; // a page a notice asked for comes without the greeting
     Promise.race([Promise.all([fonts, other, prepare(schemeIsDark())]), new Promise((r) => setTimeout(r, isFlat(idNow()) ? 250 : 900))]).catch(() => {}).then(() => requestAnimationFrame(() => (desk ? invoke("window_show") : Promise.resolve()).catch(() => {}).then(up)));
   });
@@ -375,8 +384,10 @@
   $effect(() => { prefs.hidden; if (!idle || making) return; const t = setTimeout(makeNext, 900); return () => clearTimeout(t); }); // a page shown again: after its name has come
 
   // First launch (nothing saved, Start here never shown): open the setup steps. The Start page sets the flag.
-  const first = firstLaunch(localStorage.getItem("start.seen") !== null, localStorage.getItem("palette") !== null || localStorage.getItem("prefs") !== null);
-  $effect(() => { if (first) goto("/settings/start", { replaceState: true }); });
+  const first = firstLaunch(localStorage.getItem("start.seen") !== null, localStorage.getItem("palette") !== null || knows(Object.fromEntries(prefs.saved.map((k) => [k, 1]))));
+  // On the laptop the questions come first (lib/setup), and the greeting after them.
+  const asks = beginSetup(first, desk && !phone.current);
+  $effect(() => { if (first && !asks) goto("/settings/start", { replaceState: true }); });
 
   // A click on the pill asks for a page or the bell: when the window opens for it, and when it is open already.
   // It comes before the morning page. When the window opens for it, the morning page waits for the next time.
@@ -400,12 +411,12 @@
   });
 
   // The morning page: decided once, when the window opens, so it is there with the first frame.
-  if (mayOpen({ now: new Date(), seen: localStorage.getItem("morning.seen"), path: location.pathname, search: location.search, on: prefs.morning, first })) {
+  if (mayOpen({ now: new Date(), seen: localStorage.getItem("morning.seen"), path: location.pathname, search: location.search, on: prefs.morning, first: first || asks })) {
     localStorage.setItem("morning.seen", ymd(new Date()));
     morning.open = true;
   }
   // One opening: the greeting glides to Overview, or to the morning page on the days that one opens by itself.
-  if (mayGreet({ desk, phone: phone.current, path: location.pathname, search: location.search, first })) startOpening();
+  if (mayGreet({ desk, phone: phone.current, path: location.pathname, search: location.search, first: first || asks })) startOpening();
 
   // A new day: every page looks at its files again, as when the window is back in front. One that waits does it when it is opened.
   $effect(() => newDay(() => window.dispatchEvent(new Event("focus"))));
@@ -626,6 +637,7 @@
 
 {#if morning.open}<Morning />{/if}
 <Opening {shown} />
+{#if setup.on}{#await import("$lib/setup/Setup.svelte") then { default: Setup }}<Setup {shown} buttons={desk ? windowButtons : undefined} />{/await}{/if}
 <Idle />
 <WordMenu />
 <UndoBar /><!-- outside the shell: the morning page has it too -->
@@ -651,10 +663,10 @@
   </div>
 {/snippet}
 
-<div class="shell" inert={morning.open} class:timing={focus.running} class:song class:desk class:side class:whole={whole.on} class:guided={tutorial.on} style:--guide="{tutorial.h}px" style:--top={phone.current ? (desk ? "48px" : "calc(env(safe-area-inset-top, 0px) + 12px + var(--away, 0px))") : whole.on ? "28px" : side ? (tabbed || desk ? "66px" : "16px") : tabbed ? "126px" : "88px"} style:--foot={phone.current || whole.on ? undefined : side ? (tabbed || desk ? "50px" : undefined) : tabbed ? "114px" : "66px"}>
+<div class="shell" inert={morning.open || setup.on} class:timing={focus.running} class:song class:desk class:side class:whole={whole.on} class:guided={tutorial.on} style:--guide="{tutorial.h}px" style:--top={phone.current ? (desk ? "48px" : "calc(env(safe-area-inset-top, 0px) + 12px + var(--away, 0px))") : whole.on ? "28px" : side ? (tabbed || desk ? "66px" : "16px") : tabbed ? "126px" : "88px"} style:--foot={phone.current || whole.on ? undefined : side ? (tabbed || desk ? "50px" : undefined) : tabbed ? "114px" : "66px"}>
   <Backdrop />
   <button class="skip float" onclick={() => main?.focus({ preventScroll: true })}>Skip the menu</button>
-  {#if desk && (phone.current || side)}<div class="winbar" inert={whole.on} class:short={path === "/settings/wallpapers"} data-tauri-drag-region="deep">{@render windowButtons()}</div>{/if}
+  {#if desk && (phone.current || side)}<div class="winbar" inert={whole.on} class:short={path === "/settings/wallpapers"} class:mid={path.startsWith("/media")} data-tauri-drag-region="deep">{@render windowButtons()}</div>{/if}
   <div class="chrome" inert={whole.on} class:away={(away || typing || (tutorial.on && !tutorial.bars)) && !menu} class:typing bind:this={bar}>
     <!-- The bar moves the window from any spot that is not a control ("deep"); a double click maximises or restores.
          Menus that open inside it opt out, so a press in a menu never starts a move.
@@ -943,57 +955,53 @@
   }
   .controls svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.1; }
 
-  /* The bar holds 15 names beside the window's buttons. What gives way, in this order: the words on Search and New, "Life OS", the
+  /* The bar holds 12 names beside the window's buttons. What gives way, in this order: the words on Search and New, "Life OS", the
      room between the names, the icons, the size of the letters, and last the logo and the light switch (Overview and Settings do the
-     same). --f and --p fill the room there is: the window less what stands beside the names, over what 15 names take at that size. */
+     same). --f and --p fill the room there is: the window less what stands beside the names, over what 12 names take at that size: 48.9 em of letters,
+     47.4 when they stand closer, 24 or 20 px for each icon, 2 px between two names, and --p on the 24 sides. */
   .shell { --song: 34px; }
   .shell.song { --song: 74px; } /* 34: the button for full screen. 40 more: the small cover of what plays */
   .areas { --t: var(--song); } /* so much more the clock of a running session takes than what it stands for */
   .timing .areas { --t: calc(24px + var(--song)); }
-  @media (max-width: 2181px) { .timing .areas { --t: calc(52px + var(--song)); } }
-  @media (max-width: 1348px) { .timing .areas { --t: calc(64px + var(--song)); } }
-  .areas { --f: 16.5px; --p: clamp(9px, (100vw - var(--t) - 2114px) / 30, 14px); }
+  @media (max-width: 1848px) { .timing .areas { --t: calc(52px + var(--song)); } }
+  @media (max-width: 1240px) { .timing .areas { --t: calc(64px + var(--song)); } }
+  .areas { --f: 16.5px; --p: clamp(9px, (100vw - var(--t) - 1824px) / 24, 14px); }
   .areas .tab { padding: 6px var(--p); font-size: var(--f); }
-  @media (max-width: 2394px) {
+  @media (max-width: 2120px) {
     .search-btn, .new { width: 36px; padding: 0; justify-content: center; }
     .search-btn :is(span, kbd), .new span { display: none; }
-    .areas { --p: calc((100vw - var(--t) - 1932px) / 30); }
+    .areas { --p: calc((100vw - var(--t) - 1642px) / 24); }
   }
-  @media (max-width: 1818px) { .areas .pill { height: 30px; } } /* little room beside a short name: a lower pill stays a pill */
-  @media (max-width: 2181px) {
+  @media (max-width: 1536px) { .areas .pill { height: 30px; } } /* little room beside a short name: a lower pill stays a pill */
+  @media (max-width: 1848px) {
     .name { display: none; }
     .brand { padding: 6px 4px; }
-    .areas { --p: max(0.3em, (100vw - var(--t) - 1838px) / 30); }
+    .areas { --p: max(0.3em, (100vw - var(--t) - 1548px) / 24); }
     .timing:not(.side) .brand { display: none; }
   }
-  @media (min-width: 1990px) and (max-width: 2181px) { :is(.timing, .song) .areas { --f: min(16.5px, (100vw - var(--t) - 755px) / 71); --p: max(0.3em, (100vw - var(--t) - 1776px) / 30); --ic: 16px; --ic-m: -4px 4px 0 0; } }
-  @media (max-width: 1989px) { .areas { --f: min(16.5px, (100vw - var(--t) - 755px) / 71); --p: max(0.3em, (100vw - var(--t) - 1776px) / 30); --ic: 16px; --ic-m: -4px 4px 0 0; } }
-  @media (max-width: 1768px) { .areas :global(.ti) { display: none; } .areas { --f: min(16.5px, (100vw - var(--t) - 455px) / 71); --p: max(0.3em, (100vw - var(--t) - 1476px) / 30); } }
+  @media (min-width: 1677px) and (max-width: 1848px) { :is(.timing, .song) .areas { --f: min(16.5px, (100vw - var(--t) - 689px) / 56.1); --p: max(0.3em, (100vw - var(--t) - 1498px) / 24); --ic: 16px; --ic-m: -4px 4px 0 0; } }
+  @media (max-width: 1676px) { .areas { --f: min(16.5px, (100vw - var(--t) - 689px) / 56.1); --p: max(0.3em, (100vw - var(--t) - 1498px) / 24); --ic: 16px; --ic-m: -4px 4px 0 0; } }
+  @media (max-width: 1536px) { .areas :global(.ti) { display: none; } .areas { --f: min(16.5px, (100vw - var(--t) - 449px) / 56.1); --p: max(0.3em, (100vw - var(--t) - 1258px) / 24); } }
   /* The hand font is wide: a little less between the letters is a clear gap between the names. */
-  @media (max-width: 1700px) {
+  @media (max-width: 1443px) {
     .areas .tab { letter-spacing: -0.02em; }
-    .areas { --f: min(16.5px, (100vw - var(--t) - 455px) / 73.8); --p: max(0.46em, (100vw - var(--t) - 1446px) / 30); }
+    .areas { --f: min(16.5px, (100vw - var(--t) - 449px) / 58.5); --p: max(0.46em, (100vw - var(--t) - 1234px) / 24); }
   }
-  @media (max-width: 1530px) {
+  @media (max-width: 1308px) {
     .top { gap: 6px; }
     .tools, .areas { gap: 2px; }
     .icon { width: 32px; }
     .controls { margin-left: 2px; padding-left: 4px; }
-    .areas { gap: 0; --f: calc((100vw - var(--t) - 403px) / 73.8); --p: 0.46em; }
+    .areas { gap: 0; --f: calc((100vw - var(--t) - 403px) / 58.5); --p: 0.46em; }
   }
-  @media (max-width: 1348px) {
+  @media (max-width: 1240px) {
     .shell:not(.side) :is(.brand, button.icon), .shell:not(.side, .timing) .home { display: none; }
-    .areas { --f: clamp(13px, (100vw - var(--t) - 319px) / 73.6, 14px); --p: min(0.46em, (100vw - var(--t) - 1099px) / 30); }
+    .areas { --f: clamp(13px, (100vw - var(--t) - 319px) / 58.5, 15px); --p: min(0.46em, (100vw - var(--t) - 936px) / 24); }
   }
-  @media (max-width: 1200px) {
-    .areas .tab { letter-spacing: -0.035em; }
-    .areas { --f: 12.5px; --p: min(0.46em, (100vw - var(--t) - 1054px) / 30); }
-  }
-  @media (max-width: 1260px) { .timing .areas { --f: 11.5px; --p: min(0.46em, (100vw - var(--t) - 1030px) / 30); } }
-  @media (max-width: 1200px) { .timing .areas { --p: min(0.46em, (100vw - var(--t) - 994px) / 30); } }
+  @media (max-width: 1130px) { .timing .areas { --f: 11.5px; --p: min(0.46em, (100vw - var(--t) - 870px) / 24); } }
 
   /* Narrower still, down to the phone layout: the names slide sideways, and their popovers, which would be cut, stay away. */
-  @media (min-width: 721px) and (max-width: 1190px) {
+  @media (min-width: 721px) and (max-width: 1040px) {
     .areas, .timing .areas { --f: 14px; --p: 7px; }
     .areas { justify-content: safe center; overflow-x: auto; scrollbar-width: none; padding-inline: 14px; mask-image: linear-gradient(90deg, transparent, #000 14px calc(100% - 14px), transparent); }
     .areas::-webkit-scrollbar { display: none; }
@@ -1030,6 +1038,8 @@
   .guided.side { --rail: var(--side); }
   .side .stage, .side .winbar { left: var(--side); }
   .side .winbar.short { left: calc(var(--side) + min(62%, 760px)); } /* the name and the first choice of that page stand on this line */
+  .side .winbar.mid { left: calc(var(--side) + 340px); } /* there: the field that finds, and Add (media/Line.svelte) */
+  @media (min-width: 1404px) { .side .winbar.mid { left: calc(var(--side) + 480px); } }
   .tryback { position: fixed; z-index: 20; right: 20px; bottom: 20px; }
   .side .chrome { bottom: 10px; right: auto; width: calc(var(--side) - 12px); display: flex; flex-direction: column; gap: 0; pointer-events: auto; }
   /* One panel from top to bottom, a little see-through. Only the page's own ground stands behind it, so it needs no blur. */

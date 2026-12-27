@@ -36,7 +36,7 @@ pub fn all(m: &Mine, now: DateTime<Local>) -> (Vec<Good>, Vec<String>) {
             ("Have I Been Pwned", t.spawn(|| leaks(&json(&get("breaches.json", "https://haveibeenpwned.com/api/v3/breaches", 12)?)?, &m.services, now.with_timezone(&Utc)))),
             ("AMD", t.spawn(|| match &m.radeon { Some((v, card)) => driver(v, card, now.date_naive()), None => Ok(vec![]) })),
             ("Frankfurter", t.spawn(|| money(now.date_naive()))),
-            ("NOAA", t.spawn(|| if m.country == "GB" { Ok(aurora(&json(&get("kp.json", "https://services.swpc.noaa.gov/products/noaa-planetary-k-index-forecast.json", 2)?)?, m.lat, now)) } else { Ok(vec![]) })),
+            ("NOAA", t.spawn(|| if ["GB", "IE"].contains(&m.country.as_str()) { Ok(aurora(&json(&get("kp.json", "https://services.swpc.noaa.gov/products/noaa-planetary-k-index-forecast.json", 2)?)?, m.lat, now)) } else { Ok(vec![]) })),
             ("Launch Library", t.spawn(|| Ok(launches(&json(&get("launches.json", "https://ll.thespacedevs.com/2.3.0/launches/upcoming/?limit=30", 6)?)?, now)))),
             ("GitHub", t.spawn(|| tools(m, now))),
         ];

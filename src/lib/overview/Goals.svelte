@@ -32,12 +32,13 @@
     e.preventDefault();
     const name = tidy(fresh.name), target = Math.round(fresh.target);
     if (!name) return;
+    fresh = { name: "", target: 1 }; // empty at once, so a second Enter cannot add it twice
     try {
       await saving(addGoal(name, target));
       goals = [...goals, { name, done: 0, target }];
-      fresh = { name: "", target: 1 }; problem = "";
+      problem = "";
       onsave();
-    } catch (err) { problem = String(err); }
+    } catch (err) { problem = String(err); if (!fresh.name) fresh = { name, target }; }
   }
 
   function step(g: Goal, by: number) {

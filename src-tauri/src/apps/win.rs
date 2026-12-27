@@ -73,6 +73,18 @@ impl Key {
     }
 }
 
+/// The graphics card with the most memory: how many GB, and its name. None when Windows does not say.
+pub fn graphics_card() -> Option<(f64, String)> {
+    const ALL: &str = r"SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}";
+    (0..16).filter_map(|i| {
+        let k = Key::open(Hive::Machine64, &format!(r"{ALL}\{i:04}"))?;
+        let (mut n, mut len) = (0u64, 8u32);
+        // Some drivers write the number as plain bytes.
+        let got = unsafe { RegGetValueW(k.0, std::ptr::null(), wide("HardwareInformation.qwMemorySize").as_ptr(), RRF_RT_QWORD, std::ptr::null_mut(), (&raw mut n).cast(), &mut len) };
+        (got == ERROR_SUCCESS && n > 0).then(|| ((n as f64 / (1u64 << 30) as f64).round().max(1.0), k.text("DriverDesc")))
+    }).max_by(|a, b| a.0.total_cmp(&b.0))
+}
+
 /// The drives that are built in, such as `C:\`. A network drive can take a minute to say that it is not there.
 pub fn drives() -> Vec<String> {
     use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives};

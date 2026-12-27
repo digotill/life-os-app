@@ -32,6 +32,8 @@ pub struct Entry {
     pub bad: String,
     /// A picture saved next to a video with the same name (`<name>.jpg`, `.webp` or `.png`), like a YouTube thumbnail; empty if none.
     pub art: String,
+    /// For a video as in `Clip`: the name of its small picture, the picture when it is there, and whether the file is only in the cloud.
+    pub key: String, pub thumb: String, pub cloud: bool,
 }
 
 #[derive(Serialize, Debug, PartialEq)]
@@ -107,14 +109,16 @@ fn entry(root: &Path, series: &Path, k: &Kid, kind: &str) -> Option<Entry> {
     let (p, md) = (k.path.as_path(), &k.md);
     let sub = p.parent().filter(|d| *d != series).map(|d| rel(series, d)).unwrap_or_default();
     let name = if kind == "dir" { p.file_name()?.to_string_lossy().into_owned() } else { stem(p) };
-    Some(Entry { name, sub, rel: rel(root, p), path: text(p), size: if kind == "dir" { 0 } else { md.len() }, mtime: mtime(md), kind: kind.into(), bad: String::new(), art: String::new() })
+    Some(Entry { name, sub, rel: rel(root, p), path: text(p), size: if kind == "dir" { 0 } else { md.len() }, mtime: mtime(md), kind: kind.into(), bad: String::new(), art: String::new(), key: String::new(), thumb: String::new(), cloud: false })
 }
 
 /// The entries of video files, with `bad` filled in. An original is hidden when a playable `<name>.mp4` or `<name> (playable).mp4` sits next to it.
 fn videos(root: &Path, base: &Path, list: &[Kid]) -> Vec<Entry> {
     let mut v: Vec<Entry> = list.iter().filter_map(|k| {
         let mut e = entry(root, base, k, &ext(&k.path))?;
-        e.bad = convert::bad(&k.path, e.size, e.mtime, cloud_only(&k.md));
+        e.cloud = cloud_only(&k.md);
+        e.key = thumb_key(&e.path, e.size, e.mtime);
+        e.bad = convert::bad(&k.path, e.size, e.mtime, e.cloud);
         e.art = art(&k.path);
         Some(e)
     }).collect();
@@ -185,6 +189,14 @@ pub fn scan_library(media: &Path, part: &str) -> Library {
     l.youtube.sort_by(|a, b| b.mtime.cmp(&a.mtime).then_with(|| natural(&a.name, &b.name))); // newest first
     (l.series, l.anime) = (groups(media, &media.join("Series"), false), groups(media, &media.join("Anime"), false));
     l
+}
+
+/// The keys of all videos in the library, so their small pictures are kept (photos.rs). It opens no file, it only lists the folders.
+pub(crate) fn video_keys(media: &Path) -> Vec<String> {
+    let mut all = vec![];
+    // A show's folder is one more level than in `groups`.
+    for (dir, depth) in [("Movies", 2), ("YouTube", 1), ("Series", 4), ("Anime", 4)] { files(&media.join(dir), depth, is_video, &mut all); }
+    all.iter().map(|k| thumb_key(&text(&k.path), k.md.len(), mtime(&k.md))).collect()
 }
 
 /// Moves a show's folder between `Series` and `Anime`. Refused when the other folder has that name already.
@@ -343,6 +355,15 @@ pub(crate) fn with_thumbs(mut v: Vec<Clip>, dir: &Path, there: &std::collections
     v
 }
 
+/// The same for the videos of the library.
+fn video_thumbs(l: &mut Library, dir: &Path, there: &HashMap<String, bool>) {
+    let base = text(dir);
+    for e in l.movies.iter_mut().chain(&mut l.youtube).chain(l.series.iter_mut().chain(&mut l.anime).flat_map(|g| &mut g.items)) {
+        let f = format!("{}.jpg", e.key);
+        if there.contains_key(&f) { e.thumb = format!("{base}/{f}"); }
+    }
+}
+
 pub(crate) fn key_ok(k: &str) -> bool { k.len() == 16 && k.bytes().all(|b| b.is_ascii_hexdigit()) }
 
 // ---- Progress ----
@@ -381,7 +402,7 @@ pub fn place_moved(text: &str, from: &str, to: &str) -> String {
 
 // ---- Commands ----
 
-pub(crate) fn onedrive() -> PathBuf { root().ancestors().nth(2).map(Path::to_path_buf).unwrap_or_default() } // root() is <OneDrive>\01_Personal\Life OS
+pub(crate) fn onedrive() -> PathBuf { root().ancestors().nth(2).map(Path::to_path_buf).unwrap_or_default() } // or the folder he chose in its place (homedir.rs)
 pub(crate) fn media_dir() -> PathBuf { onedrive().join(r"02_Files\Media") }
 pub(crate) fn gaming(kind: &str) -> R<PathBuf> {
     match kind { "clips" => Ok(onedrive().join(r"03_Gaming\Clips")), "shots" => Ok(onedrive().join(r"03_Gaming\Screenshots")), _ => Err(format!("Unknown folder: {kind}")) }
@@ -406,7 +427,14 @@ pub fn library_scan(app: tauri::AppHandle, part: Option<String>) -> Library {
     allow(&app, &d);
     let part = part.unwrap_or_default();
     if part != "read" && crate::in_window() { convert::clean_parts(&d); convert::go_on(&d); } // the window is where a conversion runs
-    scan_library(&d, &part)
+    let mut l = scan_library(&d, &part);
+    if part != "read" {
+        let t = thumbs_dir();
+        let _ = fs::create_dir_all(&t);
+        allow(&app, &t);
+        video_thumbs(&mut l, &t, &crate::previews::there(&t));
+    }
+    l
 }
 
 /// The pages of a chapter that is a folder of images, read when it opens.
@@ -436,7 +464,7 @@ pub fn clips_scan(app: tauri::AppHandle, kind: String) -> R<Vec<Clip>> {
     Ok(with_thumbs(v, &t, &crate::previews::there(&t)))
 }
 
-/// Saves a finished preview (JPEG bytes in the body). The key header must be a key from `clips_scan`.
+/// Saves a finished preview (JPEG bytes in the body). The key header must be a key from `clips_scan` or `library_scan`.
 #[tauri::command(async)]
 pub fn thumb_save(req: tauri::ipc::Request<'_>) -> R<String> {
     let key = req.headers().get("key").and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
@@ -558,7 +586,7 @@ fn trash_each(onedrive: &Path, folder: &Path, files: &[PathBuf], day: &str, time
     for f in files {
         let to = (|| {
             if f.components().any(|c| matches!(c, std::path::Component::ParentDir)) || !f.starts_with(folder) || !f.is_file() { return Err("That file is not in its folder any more".to_string()); }
-            let rel_path = f.strip_prefix(onedrive).map_err(|_| "That file is not in OneDrive".to_string())?;
+            let rel_path = f.strip_prefix(onedrive).map_err(|_| "That file is not in the folder of your files".to_string())?;
             let dir = trash.join(day).join(rel_path.parent().unwrap_or(Path::new("")));
             fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
             Ok(free_but(&dir, &f.file_name().unwrap_or_default().to_string_lossy(), &taken))
@@ -720,7 +748,7 @@ mod tests {
 
     #[test]
     fn original_is_hidden_by_a_playable_copy() {
-        let e = |p: &str, bad: &str| Entry { name: stem(Path::new(p)), sub: String::new(), rel: p.into(), path: format!("/m/{p}"), size: 1, mtime: 1, kind: ext(Path::new(p)), bad: bad.into(), art: String::new() };
+        let e = |p: &str, bad: &str| Entry { name: stem(Path::new(p)), sub: String::new(), rel: p.into(), path: format!("/m/{p}"), size: 1, mtime: 1, kind: ext(Path::new(p)), bad: bad.into(), art: String::new(), key: String::new(), thumb: String::new(), cloud: false };
         let mut v = vec![e("a.mkv", "MKV container"), e("a.mp4", ""), e("b.mkv", "MKV container"), e("b.mp4", "HEVC video"), e("c.mp4", "HEVC video"), e("c (playable).mp4", ""), e("S1/a.mkv", "MKV container")];
         hide_originals(&mut v);
         assert_eq!(v.iter().map(|x| x.rel.as_str()).collect::<Vec<_>>(), ["a.mp4", "b.mkv", "b.mp4", "c (playable).mp4", "S1/a.mkv"]);
@@ -757,6 +785,27 @@ mod tests {
         assert_eq!((names(&read.manga), &read.comics, &watch.movies, &watch.series), (names(&l.manga), &l.comics, &l.movies, &l.series));
         assert_eq!((l.comics[0].items[0].sub.as_str(), l.comics[0].items[0].rel.as_str()), ("Vol 1", "Comics/Two/Vol 1/Issue 1.cbz"));
         assert!(scan_library(&d.join("nowhere"), "").movies.is_empty());
+        let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn episodes_find_their_small_pictures() {
+        let d = tmp("small");
+        for f in ["Movies/Set/Part/Heat.mp4", "Series/Show/A/B/C/E1.mp4", "Anime/Two/E1.mp4", "YouTube/Ch/Talk.mp4", "Manga/One/Ch 1.cbz"] { touch(&d, f); }
+        let t = d.join("thumbs");
+        let mut l = scan_library(&d, "");
+        let ep = l.series[0].items[0].clone();
+        let md = fs::metadata(&ep.path).unwrap();
+        assert_eq!((ep.key.as_str(), ep.thumb.as_str(), ep.cloud), (thumb_key(&ep.path, md.len(), mtime(&md)).as_str(), "", false));
+        assert!(key_ok(&ep.key) && l.manga[0].items[0].key.is_empty(), "only a video gets one");
+        touch(&t, &format!("{}.jpg", ep.key)); // where thumb_save puts it
+        video_thumbs(&mut l, &t, &crate::previews::there(&t));
+        assert_eq!(l.series[0].items[0].thumb, format!("{}/{}.jpg", text(&t), ep.key));
+        assert!(l.movies[0].thumb.is_empty() && l.manga[0].items[0].thumb.is_empty());
+        let mut kept = video_keys(&d);
+        let mut shown: Vec<_> = l.movies.iter().chain(&l.youtube).chain(l.series.iter().chain(&l.anime).flat_map(|g| &g.items)).map(|e| e.key.clone()).collect();
+        kept.sort(); shown.sort();
+        assert_eq!((kept.len(), kept), (4, shown), "the cleaner knows each video on the page");
         let _ = fs::remove_dir_all(&d);
     }
 

@@ -16,8 +16,8 @@ html .shell .duo > .layers > .popwrap > * { top: calc(var(--top) - 32px) !import
 @property --half-x { syntax: "<length>"; inherits: false; initial-value: 0px; }
 @property --half-y { syntax: "<length>"; inherits: false; initial-value: 0px; }
 @property --half-z { syntax: "<number>"; inherits: false; initial-value: 1; }
-.duo:has(> .layers > :is(.view, .reader, .cook, .pf, .film)) { z-index: 50; } /* as with one page: Search and Undo still open over it */
-.duo > .layers:has(> :is(.view, .reader, .cook, .pf, .film)) {
+.duo:has(> .layers > :is(.view, .reader, .cook, .pf, .film, .clipedit)) { z-index: 50; } /* as with one page: Search and Undo still open over it */
+.duo > .layers:has(> :is(.view, .reader, .cook, .pf, .film, .clipedit)) {
   --half-x: inherit; --half-y: inherit; --half-z: inherit;
   z-index: 60; /* `scale` makes it one piece: over what lifts itself in the page, such as the marks of the photos */
   inset: auto; left: calc(-1 * var(--half-x) / var(--half-z)); top: calc(-1 * var(--half-y) / var(--half-z)); width: 100vw; height: 100vh;

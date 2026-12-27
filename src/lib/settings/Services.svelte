@@ -8,7 +8,8 @@
   import { countryOf, offered, type Service } from "$lib/media/where-logic";
   import PictureSearch from "./PictureSearch.svelte";
   import Row from "./Row.svelte";
-  import Segmented from "./Segmented.svelte";
+  import Select from "$lib/ui/Select.svelte";
+  import { COUNTRIES, landOf } from "$lib/updates/countries";
 
   let { onerror = () => {} }: { onerror?: (e: unknown) => void } = $props();
   const here = $derived(country()), zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -30,8 +31,8 @@
   }
 </script>
 
-<Row label="Country" help="What a service shows depends on it. Auto goes by the clock: {countryOf("auto", zone) === "br" ? "Brazil" : "the UK"} now.">
-  <Segmented label="Country" options={[{ v: "auto", label: "Auto" }, { v: "gb", label: "UK" }, { v: "br", label: "Brazil" }]} value={prefs.country} onchange={(v) => setPref("country", v).catch(onerror)} />
+<Row label="Country" help="What a service shows depends on it. Auto goes by the clock: {landOf(countryOf("auto", zone))} now.">
+  <Select label="Country" options={[{ value: "auto", label: "Auto" }, ...COUNTRIES.map((c) => ({ value: c.id, label: c.label }))]} value={prefs.country} onchange={(v) => setPref("country", v).catch(onerror)} />
 </Row>
 <div class="mine">
   <p class="help">Tick what you have. The button on a title opens these first.</p>

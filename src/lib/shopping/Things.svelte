@@ -7,7 +7,7 @@
   import { buzz } from "$lib/ui/touch";
   import Pic from "./Pic.svelte";
   import { shop } from "./shop.svelte";
-  import { moved, since, type Album, type Thing } from "./shop-logic";
+  import { moved, priced, since, type Album, type Thing } from "./shop-logic";
 
   let { list, role = "", open, wide = false, order = true, onopen, onmove, ongot, under }: {
     list: Thing[]; role?: Album["role"]; open: string; /** the open one stands beside the list */ wide?: boolean; order?: boolean;
@@ -88,7 +88,7 @@
             {:else if since(t)}<span>{since(t)}</span>{/if}
           </span>
         </div>
-        {#if t.price}<span class="price">{t.price}</span>{/if}
+        {#if t.price}<span class="price">{priced(t.price)}</span>{/if}
         {#if ongot}<button class="btn sm got" aria-label="Got it: {t.name}" onclick={() => ongot(t)}>Got it</button>{/if}
       </div>
       {@render under?.(t)}

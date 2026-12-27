@@ -2,6 +2,8 @@
 import type { AiStory, CityWeather, Edition, Hour, Out, Story } from "./types";
 // @ts-expect-error node needs the .ts extension here and the app build does not allow it
 import { partsOf, topic, TOPICS } from "./topics.ts";
+// @ts-expect-error the same
+import { COUNTRIES, FIRST_COUNTRIES, labelOf, landOf, partOf } from "./countries.ts";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const ymd = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -23,15 +25,15 @@ export const waitsFor = (shown: Edition | null | undefined, got: Edition, readin
 
 /** Whether today's page must be asked for: there is none yet, or it was cut off halfway, as when the window closed. The engine makes
     only what is missing, and nothing while it is still at it. `on` are the topics that are on: one that was turned on since is missing too. */
-export function notDone(page: Edition | null | undefined, next: Edition | null, day: string, on: string[]): boolean {
+export function notDone(page: Edition | null | undefined, next: Edition | null, day: string, on: string[], countries?: string[]): boolean {
   const e = next ?? page;
-  return !e || e.date < day || !!e.waiting?.length || !!lacks(e, on).length;
+  return !e || e.date < day || !!e.waiting?.length || !!lacks(e, on, countries).length;
 }
 
 /** What a page had before there were topics: such a file does not say which parts it made. */
 const BEFORE = ["one", "world", "brazil", "uk", "ai", "good", "out", "picture"];
 /** The parts of these topics that this page was never asked for. */
-export const lacks = (e: Edition, on: string[]): string[] => partsOf(on).filter((p: string) => !(e.made ?? BEFORE).includes(p) && !has(e.waiting, p as PartId));
+export const lacks = (e: Edition, on: string[], countries?: string[]): string[] => partsOf(on, countries).filter((p: string) => !(e.made ?? BEFORE).includes(p) && !has(e.waiting, p as PartId));
 
 /** How an older page is named: "yesterday", or its day. */
 export function oldName(date: string, now: Date): string {
@@ -59,34 +61,40 @@ export function readLine(e: Edition): string {
 
 // ---- The parts ----
 
-export type PartId = "warning" | "one" | "weather" | "world" | "brazil" | "uk" | "ai" | "out" | "good" | "picture" | "night";
+export type PartId = "warning" | "one" | "weather" | "world" | "ai" | "out" | "good" | "picture" | "night" | HomeId;
+/** The part of a country: "brazil", "uk", else its two letters. */
+export type HomeId = string & {};
 /** The most a part shows. The engine keeps to it too. */
-export const MOST = { world: 2, brazil: 2, uk: 2, ai: 5, good: 4, out: 3, topic: 2 } as const;
-/** The part "News" is these three lists, one under the other: home first. */
-export const NEWS = [["brazil", "Brazil"], ["uk", "UK"], ["world", "World"]] as const;
-const NAMES: Record<PartId, string> = {
-  warning: "official warnings", one: "the one thing", weather: "the weather", world: "world news", brazil: "news from Brazil", uk: "news from the UK",
+export const MOST = { world: 2, home: 2, ai: 5, good: 4, out: 3, topic: 2 } as const;
+/** The part "News" is these lists with their names, one under the other: home first. */
+export const newsOf = (countries: string[] = FIRST_COUNTRIES): [string, string][] => [...countries.map((c): [string, string] => [partOf(c), labelOf(c)]), ["world", "World"]];
+/** The stories of one of these lists. */
+export const storiesOf = (e: Edition, id: string): Story[] => (id === "world" ? e.world : id === "brazil" ? e.brazil : id === "uk" ? e.uk : e.home?.find((h) => h.id === id)?.stories) ?? [];
+const HOMES: string[] = COUNTRIES.map((c: { id: string }) => partOf(c.id));
+const NAMES: Record<string, string> = {
+  warning: "official warnings", one: "the one thing", weather: "the weather", world: "world news", ...Object.fromEntries(COUNTRIES.map((c: { id: string }) => [partOf(c.id), `news from ${landOf(c.id)}`])),
   ai: "AI news", out: "big games", good: "good to know", picture: "the picture of the day", night: "last night's answer",
 };
 const has = (list: string[] | undefined, id: PartId) => !!list?.some((n) => n.toLowerCase() === id);
 
 /** The page as it shows: no story of a topic the user wants less of, nothing twice, and never more than the limits.
-    When the big story is one of those, or the world had none, the next one of the news takes its place. */
-export function trim(e: Edition, less: string[] = []): Edition {
+    Only the chosen countries are there, in their order. When the big story is one of those, or the world had none, the next one of the news takes its place. */
+export function trim(e: Edition, less: string[] = [], countries: string[] = FIRST_COUNTRIES): Edition {
   const seen = new Set<string>(), off = less.map((t) => t.toLowerCase());
   const first = (x: { id: string }) => !seen.has(x.id) && !!seen.add(x.id);
   const ok = (s: Story | undefined) => !!s && !(s.topic && off.includes(s.topic.toLowerCase())) && first(s);
   const some = <S extends Story>(l: S[] | undefined, n: number) => (l ?? []).filter(ok).slice(0, n);
   let one = ok(e.one) ? e.one : undefined; // first, so the big story does not stand in a list again
-  const world = some(e.world, MOST.world + 1), brazil = some(e.brazil, MOST.brazil), uk = some(e.uk, MOST.uk);
-  if (!one && !has(e.waiting, "one")) one = world.shift() ?? brazil.shift() ?? uk.shift();
-  return { ...e, one, world: world.slice(0, MOST.world), brazil, uk, ai: some(e.ai, MOST.ai), good: (e.good ?? []).filter(first).slice(0, MOST.good), out: (e.out ?? []).filter(first).slice(0, MOST.out),
+  const world = some(e.world, MOST.world + 1), home = countries.map((c) => ({ id: partOf(c) as string, stories: some(storiesOf(e, partOf(c)), MOST.home) }));
+  if (!one && !has(e.waiting, "one")) one = world.shift() ?? home.find((h) => h.stories.length)?.stories.shift();
+  const of = (id: string) => home.find((h) => h.id === id)?.stories ?? [];
+  return { ...e, one, world: world.slice(0, MOST.world), brazil: of("brazil"), uk: of("uk"), home: home.filter((h) => h.id !== "brazil" && h.id !== "uk"), ai: some(e.ai, MOST.ai), good: (e.good ?? []).filter(first).slice(0, MOST.good), out: (e.out ?? []).filter(first).slice(0, MOST.out),
     topics: (e.topics ?? []).filter(first).map((t) => ({ id: t.id, stories: (t.stories ?? []).filter(first).slice(0, MOST.topic) })) };
 }
 
 /** A part stands on the page when it has something, or while it is still being made. An empty one is not there. */
 export function stateOf(e: Edition, id: PartId): "" | "wait" | "full" {
-  const v = id === "weather" ? undefined : e[id];
+  const v = id === "weather" ? undefined : HOMES.includes(id) ? storiesOf(e, id) : e[id as keyof Edition];
   if (Array.isArray(v) ? v.length : v) return "full";
   return has(e.waiting, id) ? "wait" : "";
 }
@@ -102,15 +110,15 @@ export const quiet = (id: string) => `Nothing big in ${id === "f1" ? "Formula 1"
 const and = (n: string[]) => (n.length > 1 ? `${n.slice(0, -1).join(", ")} and ${n.at(-1)}` : n[0]);
 /** "Not here today: AI news and the picture of the day. No answer from Sample Herald." "" when all came.
     `failed` has the names of parts, and after them the sources that did not answer. */
-export function missing(e: Edition): string {
+export function missing(e: Edition, countries: string[] = FIRST_COUNTRIES): string {
   const ids = Object.keys(NAMES) as PartId[], own = TOPICS.filter((t: { own?: true }) => t.own).map((t: { id: string }) => t.id);
-  const parts = [...ids.filter((id) => has(e.failed, id) && stateOf(e, id) !== "full").map((id) => NAMES[id]), ...own.filter((id: string) => has(e.failed, id as PartId) && !topicState(e, id)).map((id: string) => topic(id)!.name)];
+  const parts = [...ids.filter((id) => has(e.failed, id) && (!HOMES.includes(id) || countries.map(partOf).includes(id)) && stateOf(e, id) !== "full").map((id) => NAMES[id]), ...own.filter((id: string) => has(e.failed, id as PartId) && !topicState(e, id)).map((id: string) => topic(id)!.name)];
   const sources = (e.failed ?? []).filter((n) => ![...ids, ...own].includes(n.toLowerCase()));
   return [parts.length ? `Not here today: ${and(parts)}.` : "", sources.length ? `No answer from ${and(sources)}.` : ""].filter(Boolean).join(" ");
 }
 
 /** The page before anything of it is made: every card at once. */
-export const blank = (date: string, on = ["news", "ai"]): Edition => ({ date, madeAt: "", minutes: 0, world: [], brazil: [], uk: [], ai: [], good: [], out: [], topics: [], waiting: partsOf(on).filter((p: string) => !["out", "good", "picture"].includes(p)), failed: [] });
+export const blank = (date: string, on = ["news", "ai"], countries?: string[]): Edition => ({ date, madeAt: "", minutes: 0, world: [], brazil: [], uk: [], ai: [], good: [], out: [], topics: [], waiting: partsOf(on, countries).filter((p: string) => !["out", "good", "picture"].includes(p)), failed: [] });
 
 /** A line of the app itself ("Nothing big happened") has no source and no topic: there is nothing more to open. */
 export const opens = (s: Story) => !!(s.url || s.topic);
@@ -133,14 +141,13 @@ export const outLabel = (o: Out) => {
   return (o.kind === "cheaper" && o.off ? `${o.off}% off` : OUT[o.kind] ?? "New") + (o.until ? `, until ${isNaN(+d) ? o.until : say(d, { weekday: "short", day: "numeric", month: "short" }).replace(",", "")}` : "");
 };
 
-/** The memory of the user's graphics card, in GB. */
-export const CARD = 16;
 /** Whether a model runs on the PC, in words, and how much of the card it takes. It never says "runs": nobody tried it there. */
 export function fit(a: AiStory): { text: string; share?: number; ok: boolean } | undefined {
   if (a.cloud) return { text: "In the cloud, not on your PC", ok: false };
   if (a.sizeGb) {
-    const n = Math.round(a.sizeGb * 10) / 10, ok = a.fits ?? n < CARD;
-    return { text: ok ? `${n} of ${CARD} GB, should fit` : n > CARD ? `${n} GB, too big for ${CARD} GB` : `${n} of ${CARD} GB, not for your card`, share: Math.min(1, n / CARD), ok };
+    const card = a.cardGb ?? 16; // an older edition was made for 16 GB
+    const n = Math.round(a.sizeGb * 10) / 10, ok = a.fits ?? n < card;
+    return { text: ok ? `${n} of ${card} GB, should fit` : n > card ? `${n} GB, too big for ${card} GB` : `${n} of ${card} GB, not for your card`, share: Math.min(1, n / card), ok };
   }
   return a.fits === undefined ? undefined : { text: a.fits ? "Should fit on your PC" : "Not for your PC", ok: a.fits };
 }

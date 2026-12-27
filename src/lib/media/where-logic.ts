@@ -1,8 +1,11 @@
 // Pure helpers for "Watch on …": which of the user's services opens a title, what the line beside it says, and what is asked after.
 // services.json is the fixed list, the same one services.rs reads. A link to any other address is never opened.
 import list from "./services.json" with { type: "json" };
+// @ts-expect-error node needs the .ts extension here and the app build does not allow it
+import { countryOfZone, isCountry, landOf } from "../updates/countries.ts";
 
-export type Country = "gb" | "br";
+/** One of COUNTRIES in updates/countries.ts. */
+export type Country = string;
 export type Kind = "movie" | "series" | "anime" | "manga";
 export type Service = { id: string; name: string; for: "watch" | "read"; in: string[]; free: boolean; note?: string; hosts: string[]; home: string; search?: string; /** the countries its search is for, when not all */ search_in?: string[]; as: string[] };
 export const SERVICES = list as Service[];
@@ -31,10 +34,9 @@ export const pageOf = (kind: string): "watch" | "read" => (kind === "manga" ? "r
 /** Who tells it. */
 export const source = (kind: string) => (kind === "anime" || kind === "manga" ? "AniList" : "TMDB");
 
-const BRAZIL = /^(Brazil\/.+|America\/(Sao_Paulo|Araguaina|Bahia|Belem|Boa_Vista|Campo_Grande|Cuiaba|Eirunepe|Fortaleza|Maceio|Manaus|Noronha|Porto_Acre|Porto_Velho|Recife|Rio_Branco|Santarem))$/;
-/** The picked country, else the one of the clock: Brazil for its time zones, the UK for every other. */
-export const countryOf = (picked: string, zone: string): Country => (picked === "gb" || picked === "br" ? picked : BRAZIL.test(zone) ? "br" : "gb");
-export const inCountry = (c: Country) => (c === "br" ? "in Brazil" : "in the UK");
+/** The picked country, else the one of the clock. */
+export const countryOf = (picked: string, zone: string): Country => (isCountry(picked) ? picked : countryOfZone(zone));
+export const inCountry = (c: Country) => `in ${landOf(c)}`;
 
 /** The services one can tick in this country, the free ones first. */
 export const offered = (page: "watch" | "read", country: Country) => {
@@ -70,7 +72,7 @@ const once = <T>(v: T[]) => [...new Set(v)];
 
 export function waysTo(f: Found, o: { country: Country; ticked: string[]; /** the service used last for it */ last?: string; next?: At | null }): Ways {
   const here = (x: { country?: string }) => !x.country || x.country === o.country;
-  const links = f.links.filter((l) => here(l) && (l.lang !== "pt" || o.country === "br"));
+  const links = f.links.filter((l) => here(l) && (l.lang !== "pt" || o.country === "br" || o.country === "pt"));
   const way = (s: Service): Way | undefined => {
     // AniList does not say the country, so there the service itself must be in it
     const all = links.filter((l) => l.service === s.id && (l.country || s.in.includes(o.country)));

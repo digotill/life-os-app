@@ -47,7 +47,7 @@
       </button>
     </h2>
     {#if g.is !== "main"}
-      <button class="pen" aria-label="Change {g.title}" aria-expanded={changing} onclick={() => (desk.editing = changing ? "" : `project ${g.id}`)}>
+      <button class="pen" aria-label="Change {g.title}" aria-expanded={changing} onclick={() => desk.turn(changing ? "" : `project ${g.id}`)}>
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13l.6-2.8L10.8 3l2.2 2.2l-7.2 7.2z" /></svg>
       </button>
     {/if}

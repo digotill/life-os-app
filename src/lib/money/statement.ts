@@ -6,10 +6,10 @@ import type { Word } from "./pdf";
 
 export type Paid = { date: string; amount: number; desc: string };
 /** `off`: how far the lines are from the balances printed on the statement, 0 when they add up, null when it prints none. */
-export type Statement = { lines: Paid[]; from: string; to: string; off: number | null; saver: boolean };
+export type Statement = { lines: Paid[]; from: string; to: string; off: number | null; saver: boolean; /** what the bank calls the account, "" when it does not say */ account: string };
 
 const MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split(" ");
-const iso = (y: number, m: number, d: number) => {
+export const iso = (y: number, m: number, d: number) => {
   const t = new Date(Date.UTC(y, m - 1, d));
   return t.getUTCMonth() === m - 1 && t.getUTCDate() === d ? t.toISOString().slice(0, 10) : "";
 };
@@ -32,13 +32,13 @@ function dayIn(text: string, start = false): Day | null {
   }
   return best;
 }
-const dayAt = (text: string) => dayIn(text, true);
+export const dayAt = (text: string) => dayIn(text, true);
 /** Every day in a text. */
 const daysIn = (text: string): Day[] => { const d = dayIn(text); return d ? [d, ...daysIn(text.slice(d.at + d.length))] : []; };
 
 const SUM = /^([-+\u2212]?)£?([-+\u2212]?)(\d{1,3}(?:,\d{3})+|\d+)\.(\d{2})([-+]|cr|dr|od|d|c)?\.?$/i;
 type Sum = { n: number; /** what the paper says of its direction: a minus, DR, CR, or nothing */ sign: -1 | 0 | 1 };
-function sum(text: string): Sum | null {
+export function sum(text: string): Sum | null {
   const bare = /^\((.+)\)$/.exec(text), g = SUM.exec(bare?.[1] ?? text);
   if (!g) return null;
   const n = Number(`${g[3].replaceAll(",", "")}.${g[4]}`), mark = `${g[1]}${g[2]}${g[5] ?? ""}`.toLowerCase();
@@ -46,7 +46,7 @@ function sum(text: string): Sum | null {
 }
 
 type Role = "date" | "text" | "out" | "in" | "amount" | "balance";
-const HEADS: [Role, RegExp][] = [
+export const HEADS: [Role, RegExp][] = [
   ["date", /^((transaction |posting |value |trans )?date|date( of transaction)?|posted)$/], ["balance", /^((running |account )?balance)$/],
   ["out", /^((paid|money|payments?) out|withdrawn|withdrawals?|debits?|out)$/], ["in", /^((paid|money|payments?) in|deposits?|credits?|receipts?|paid in|in)$/],
   ["amount", /^(amount|value)$/], ["text", /^(description|details?|transactions?( details| description)?|payment type and details|type and details|narrative|particulars|merchant|payee|type)$/],
@@ -208,7 +208,7 @@ export function statement(words: Word[]): Statement {
   const forward = lines.map((l, i) => ({ amount: l.amount, balance: paid[i].balance }));
   const ways = [check(forward, opening), check(forward.toReversed(), null)].filter((n) => n !== null), off = ways.length ? Math.min(...ways) : null;
   const days = lines.map((l) => l.date).sort();
-  return { lines, from: days[0], to: days.at(-1)!, off, saver: before.some((t) => /\b(saver|savings|isa)\b/i.test(t) && t.length < 60) };
+  return { lines, from: days[0], to: days.at(-1)!, off, saver: before.some((t) => /\b(saver|savings|isa)\b/i.test(t) && t.length < 60), account: all.map((t) => /^your (.{3,40}?) details$/i.exec(t)?.[1]).find(Boolean) ?? "" };
 }
 
 /** Is this what a savings account pays for the money in it? */

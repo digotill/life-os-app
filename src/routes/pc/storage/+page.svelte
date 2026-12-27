@@ -275,6 +275,7 @@
   .sum { flex: none; padding-right: 6px; font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
   .part { font-weight: 400; color: var(--ink-soft); }
   .said { min-height: 34px; margin: 0; padding: 9px 6px 0; font-size: 13.5px; line-height: 1.4; }
+  .said a { font-weight: 650; color: var(--accent); text-decoration: none; }
   .soft { color: var(--ink-soft); }
   .empty { display: grid; place-items: center; height: clamp(340px, 50vh, 560px); color: var(--ink-soft); }
 

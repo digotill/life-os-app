@@ -11,10 +11,10 @@ import { split } from "./split.svelte";
 
 const save = (hidden: string[]) => setPref("hidden", hidden).catch((e) => { undo.problem = `Not saved. ${e}`; });
 
-/** `what`: the id of a name, or the address of a tab. Overview, the views of the Calendar and Settings always stay. */
+/** `what`: the id of a name, or the address of a tab. Overview (its tab Updates can go), the views of the Calendar and Settings always stay. */
 export function hideAct(what: string, label: string): Act | undefined {
   const a = AREAS.find((a) => a.id === what || a.subs.some((s) => s.href === what));
-  if (!a || a.id === "overview" || (what !== a.id && (a.one || a.subs.find((s) => s.href === what)?.some))) return;
+  if (!a || what === "overview" || what === "/" || (what !== a.id && (a.one || a.subs.find((s) => s.href === what)?.some))) return;
   return { label: `Hide ${label}`, run: async () => {
     const was = prefs.hidden;
     offerBack("Hidden", label, () => setPref("hidden", was));

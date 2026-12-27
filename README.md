@@ -11,17 +11,21 @@
 | ![A week in the calendar](docs/pictures/calendar.jpg) | ![Money, from a bank statement](docs/pictures/money.jpg) |
 | ![Plan: to-dos, projects and goals](docs/pictures/plan.jpg) | ![The wallpaper editor](docs/pictures/wallpapers.jpg) |
 
+![The first start: five questions over a paper land that grows with each answer](docs/pictures/first-start.jpg)
+
 *All names, sums and events in these pictures are made up.*
 
 ## What it does
 
+- **Start in a minute.** Five short questions set it up: your name, where your files live, a look, the pages you want and your country.
 - **Plan the day.** To-dos that understand "essay friday 15:00 for 45m", projects, goals, habits, a focus clock and a calendar with drag and drop, repeats and time zones.
-- **See where the money went.** It reads the PDF statement of a bank on your own computer, sorts each payment by rules you can edit, and checks that the balances add up.
+- **See where the money went.** It reads the statements of a bank, PDF or CSV, on your own computer, sorts each payment by rules you can edit, and checks that the balances add up.
 - **Live well.** Meals and groceries, cleaning, workouts, self-care, and a journal.
+- **Learn.** Write courses and lessons with questions, and see how far you are.
 - **Enjoy your things.** Your films, series, manga, music and games as shelves, and your photos by month with a review for doubles.
 - **Talk instead of type.** Hold Alt+Space in any app. The speech model runs on your computer.
 - **Keep papers safe.** Documents are encrypted with AES-256-GCM behind a PIN.
-- **Make it yours.** Wallpapers, frosted or liquid glass, ten colours, light and dark, and cards you move where you want them.
+- **Make it yours.** Wallpapers, frosted or liquid glass, ten colours, a choice of fonts, light and dark, cards you move where you want them, and news and film services for 11 countries.
 
 An assistant, news picks and shopping advice can use Claude with your own key. They are optional, and all else works without it.
 
@@ -54,7 +58,7 @@ npm run dev -- --port 1493
 
 Then open http://127.0.0.1:1493.
 
-**The real app** needs Windows 11, [Rust](https://rustup.rs) and the [Tauri prerequisites](https://tauri.app/start/prerequisites/). It keeps its data in `OneDrive\01_Personal\Life OS`. To try it on made-up data, point `OneDrive` at a copy of the sample folder first (PowerShell):
+**The real app** needs Windows 11, [Rust](https://rustup.rs) and the [Tauri prerequisites](https://tauri.app/start/prerequisites/). It asks where your files should live at the first start, and Settings can change it. To try it on made-up data, point `OneDrive` at a copy of the sample folder first (PowerShell):
 
 ```powershell
 Copy-Item tests\sample $env:TEMP\life-os-sample -Recurse
@@ -75,7 +79,7 @@ cargo test --lib --manifest-path src-tauri/Cargo.toml   # Windows only
 
 ## State of it
 
-Made by one person for daily use, on Windows, in English. It is not an installer yet, and some things are still fixed, such as the place of the data folder.
+Made by one person for daily use, on Windows, in English. There is no installer to download yet, so you build it yourself. Money counts in pounds, the week starts on Monday, and bank statements of other countries may need a CSV.
 
 ## Licence
 

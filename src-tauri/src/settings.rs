@@ -17,7 +17,7 @@ pub fn path() -> PathBuf {
 /// everything back to the start: then the last good copy holds.
 pub fn read() -> Value { read_in(&path()).map(Value::Object).unwrap_or_else(|_| json!({})) }
 
-fn read_in(p: &Path) -> Result<Map<String, Value>, String> {
+pub(crate) fn read_in(p: &Path) -> Result<Map<String, Value>, String> {
     read_map(p).or_else(|e| if good(p).exists() { read_map(&good(p)) } else { Err(e) })
 }
 
@@ -101,6 +101,7 @@ fn set_in(p: &std::path::Path, key: &str, value: Value, was: Option<Value>) -> R
 }
 
 const WALLS: &[&str] = &["plain", "grain", "tint", "own", "black-cliff", "broken-slab", "ember-cracks", "dry-earth", "old-wall", "burnt-wood", "moon-ground", "scratched-panel", "reactor-core", "red-and-gold", "carbon-weave", "rain-window"];
+const FONTS: &[&str] = &["gaegu", "comic", "shantell", "grandstander", "balsamiq", "inter"];
 const SCENES: &[&str] = &["waves", "hole", "lava", "aurora", "jelly", "storm", "hills"];
 
 /// The type check for each key the page may write: lists of strings, and one short name.
@@ -112,9 +113,11 @@ fn merge(mut map: Map<String, Value>, key: &str, value: Value) -> Result<Map<Str
         // the colour the user picked for a calendar: id to `#rrggbb`; before the one in its file. `kind:travel` and the like are the kinds of its view Details
         "calendar_colors" => value.as_object().is_some_and(|o| o.values().all(is_hex)),
         "user_name" => value.as_str().is_some_and(|s| s.chars().count() <= 60),
+        // the folder that stands in the place of OneDrive (homedir.rs), whole path, on this PC
+        "home_dir" => value.as_str().is_some_and(|s| s.len() < 400 && std::path::Path::new(s).is_absolute()),
         // the folder backups go to, from the Windows folder picker
         "backup_dir" => value.as_str().is_some_and(|s| s.len() < 400 && std::path::Path::new(s).is_absolute()),
-        "glass" | "sounds" | "autocorrect" | "dictation_claude" | "dictation_live" | "jarvis_claude" | "jarvis_calendar" | "jarvis_picture" | "jarvis_memory" | "jarvis_now" | "jarvis_plan" | "shopping_claude" | "foryou_claude" | "morning_page" | "updates_auto" | "playtime" => value.is_boolean(),
+        "glass" | "sounds" | "autocorrect" | "dictation_claude" | "dictation_live" | "dictation_commands" | "jarvis_claude" | "jarvis_calendar" | "jarvis_picture" | "jarvis_memory" | "jarvis_now" | "jarvis_plan" | "shopping_claude" | "foryou_claude" | "morning_page" | "updates_auto" | "playtime" => value.is_boolean(),
         "capture" => crate::pc::valid_settings(&value),
         // other folders for screenshots and clips; new files go to the first one
         "media_folders" => crate::captures::valid(&value),
@@ -127,6 +130,8 @@ fn merge(mut map: Map<String, Value>, key: &str, value: Value) -> Result<Map<Str
         "updates_cities" => crate::updates::places::valid(&value),
         // the parts of Updates that are on, in their order
         "updates_topics" => crate::updates::topics::valid(&value),
+        // the one to three countries whose home news Updates shows, in their order
+        "news_countries" => crate::updates::countries::valid(&value),
         "weather_town" => value.as_str().is_some_and(|s| s.chars().count() <= 80),
         // the event the countdown ticket counts to; null stops it
         "countdown" => value.is_null() || value.as_object().is_some_and(|o| o.len() == 4 && ["id", "title", "date", "place"].iter().all(|k| o.get(*k).and_then(Value::as_str).is_some_and(|s| s.len() <= 1100))),
@@ -134,6 +139,8 @@ fn merge(mut map: Map<String, Value>, key: &str, value: Value) -> Result<Map<Str
         "make_folders" => crate::make::open::valid(&value),
         // the wallpaper, by its name in lib/look/wall-logic.ts; plain, grain and tint are the flat ones
         "background" => value.as_str().is_some_and(|b| WALLS.contains(&b)),
+        // the font of the whole app, by its id in lib/look/font-logic.ts
+        "font" => value.as_str().is_some_and(|f| FONTS.contains(&f)),
         "glass_kind" => value.as_str().is_some_and(|g| ["frosted", "liquid"].contains(&g)),
         "glass_clear" | "wall_edges" => value.as_i64().is_some_and(|n| (0..=100).contains(&n)),
         // what the sliders made of each wallpaper
@@ -154,7 +161,7 @@ fn merge(mut map: Map<String, Value>, key: &str, value: Value) -> Result<Map<Str
         "idle_off" => value.as_array().is_some_and(|l| l.len() <= 60 && l.iter().all(|k| k.as_str().is_some_and(|k| k.len() <= 24))),
         "menu" => value.as_str().is_some_and(|m| ["top", "side"].contains(&m)),
         // the country the streaming services are asked for
-        "services_country" => value.as_str().is_some_and(|c| ["auto", "gb", "br"].contains(&c)),
+        "services_country" => value.as_str().is_some_and(|c| c == "auto" || crate::updates::countries::of(c).is_some()),
         "jarvis_model" => value.as_str().is_some_and(|m| ["fable", "opus", "sonnet", "haiku"].contains(&m)),
         "text_size" => value.as_f64().is_some_and(|z| [0.9, 1.0, 1.1, 1.25].contains(&z)),
         // the pill's colours, saved by the window from the palette: four `#rrggbb` strings
@@ -391,7 +398,8 @@ mod tests {
     fn the_services_he_has_are_a_list_of_names_and_a_country() {
         let ok = |k: &str, v: Value| merge(Map::new(), k, v).is_ok();
         assert!(ok("services", json!(["netflix", "mubi"])) && ok("services", json!([])) && !ok("services", json!([1])) && !ok("services", json!("netflix")));
-        assert!(ok("services_country", json!("br")) && ok("services_country", json!("auto")) && !ok("services_country", json!("fr")) && !ok("services_country", json!(null)));
+        assert!(ok("news_countries", json!(["us"])) && !ok("news_countries", json!([])));
+        assert!(ok("services_country", json!("br")) && ok("services_country", json!("auto")) && ok("services_country", json!("fr")) && !ok("services_country", json!("xx")) && !ok("services_country", json!(null)));
     }
 
     #[test]
@@ -419,6 +427,7 @@ mod tests {
         assert!(merge(base.clone(), "dictation_live", json!(true)).is_ok() && merge(base.clone(), "dictation_live", json!(1)).is_err());
         assert!(["tint", "plain", "own", "black-cliff"].iter().all(|b| merge(base.clone(), "background", json!(b)).is_ok()) && merge(base.clone(), "background", json!("lava")).is_err());
         let ok = |k: &str, v: Value| merge(Map::new(), k, v).is_ok();
+        assert!(ok("font", json!("comic")) && !ok("font", json!("arial")));
         assert!(ok("glass_kind", json!("liquid")) && !ok("glass_kind", json!("clear")) && ok("glass_clear", json!(50)) && !ok("glass_clear", json!(101)) && ok("wall_edges", json!(0)) && !ok("wall_edges", json!(-1)));
         assert!(ok("wall_tune", json!({ "black-cliff": { "bright": -20, "contrast": 20 }, "reactor-core": { "shine": 150 } })) && ok("wall_tune", json!({})));
         assert!(!ok("wall_tune", json!({ "black-cliff": { "bright": 21 } })) && !ok("wall_tune", json!({ "cat": {} })) && !ok("wall_tune", json!({ "own": { "zoom": 1 } })));

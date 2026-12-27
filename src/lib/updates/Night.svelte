@@ -7,9 +7,11 @@
   const cut = $derived(long && !all ? n.answer.slice(0, SHORT).replace(/\s+\S*$/, "") + " …" : n.answer);
 </script>
 
+<div class="pane bare night">
 <p class="q">{n.question}</p>
 <p class="a">{cut}</p>
 {#if long}<button class="btn sm" aria-expanded={all} onclick={() => (all = !all)}>{all ? "Show less" : "Show all"}</button>{/if}
+</div>
 
 <style>
   p { margin: 0; overflow-wrap: anywhere; }

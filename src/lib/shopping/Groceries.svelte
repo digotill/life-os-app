@@ -41,6 +41,8 @@
   let item: string = $state(kept.item ?? "");
   let chosen = $state(""); // the aisle the owner picked; without one the list knows it
   const groups = $derived(byAisle(list));
+  /** The words, and a number for the second of two equal lines: one key twice would leave the whole list empty. */
+  const rowKey = (l: Grocery[], i: number) => { const n = l.slice(0, i).filter((x) => x.text === l[i].text).length; return n ? `${l[i].text}\n${n}` : l[i].text; };
   const got = $derived(list.filter((g) => g.done).length);
   const aisles = $derived([...AISLES, ...groups.map((g) => g.aisle).filter((a) => !AISLES.includes(a))]);
   /** The aisle a thing stands in, as the list, its memory or the usual shop has it. */
@@ -107,7 +109,7 @@
 {#if picking}
   <div class="card usual" data-tell="What you always buy, for one press.">
     <p class="soft">{usual.length ? "One press on “The usual” puts these on the list. What is still at home stays off it." : "What do you always buy? Pick it here once."}</p>
-    {#if usual.length}<div class="chips">{#each usual as u (u.text)}<span class="chip own">{u.text}<button aria-label="Take out of the usual shop: {u.text}" onclick={() => run(() => removeUsual($state.snapshot(u)))}>{@render cross()}</button></span>{/each}</div>{/if}
+    {#if usual.length}<div class="chips">{#each usual as u, i (rowKey(usual, i))}<span class="chip own">{u.text}<button aria-label="Take out of the usual shop: {u.text}" onclick={() => run(() => removeUsual($state.snapshot(u)))}>{@render cross()}</button></span>{/each}</div>{/if}
     {#if pickable.length}<h3>Add from here</h3><div class="chips">{#each pickable as g (g.text)}<button class="chip new" onclick={() => run(() => addUsual([$state.snapshot(g)]))}>{@render plus()}{g.text}</button>{/each}</div>{/if}
     <form class="add" onsubmit={addAlways}>
       <input class="field" bind:value={always} placeholder="Something else" aria-label="Add to the usual shop" />
@@ -124,7 +126,7 @@
     {#each groups as g (g.aisle)}
       <section>
         <h3>{g.aisle}</h3>
-        {#each g.items as it (it.text)}
+        {#each g.items as it, i (rowKey(g.items, i))}
           <div class="line">
             <Tick done={it.done} label={it.text} ontoggle={() => tick(it)} />
             {#if g.aisle === "Other" && !it.done}<Select class="sm" value="Other" label="Aisle of {it.text}" options={aisles} onchange={(v) => run(() => toAisle($state.snapshot(it), v))} />{/if}

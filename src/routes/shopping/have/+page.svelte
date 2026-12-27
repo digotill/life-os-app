@@ -121,7 +121,7 @@
 {/snippet}
 
 {#if wear.length}
-  <section class="fit rise" data-tell="Clothes for today, from what you have." style="--d: 110ms">
+  <section class="fit pane bare rise" data-tell="Clothes for today, from what you have." style="--d: 110ms">
     <span class="pics">{#each wear as p (key(p))}<span class="pc"><ClosetPic name={p.name} category={p.category} photo={p.photo} /></span>{/each}</span>
     <div class="say"><span class="soft">For today{outside}</span><b>{worn}</b></div>
     {#if others}<button class="btn" onclick={() => turn++}>Something else</button>{/if}
@@ -142,7 +142,7 @@
       {/each}
     </div>
     {#key cur}
-      <section class="panel cur" aria-label={cur}>
+      <section class="panel pane bare cur" aria-label={cur}>
         {#each inTab(cur).slice(0, shown[cur] ?? FEW) as p (key(p))}
           <div class="piece">
             <button class="pic art-host" aria-label="Edit {p.name}" onclick={() => edit(p)}><ClosetPic name={p.name} category={p.category} photo={p.photo} /></button>

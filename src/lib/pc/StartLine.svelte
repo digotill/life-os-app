@@ -21,7 +21,7 @@
 
 <style>
   .line { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-height: 22px; font-size: 13px; line-height: 1.35; color: var(--ink-soft); }
-  label { width: fit-content; cursor: pointer; }
+  label.line { flex-wrap: nowrap; width: fit-content; cursor: pointer; }
   .bad { color: var(--bad); }
   .tip { display: block; font-size: 13px; font-weight: 600; line-height: 1.35; text-wrap: pretty; color: var(--ink-soft); }
   .tip.safe { color: var(--good); }

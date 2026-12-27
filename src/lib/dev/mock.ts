@@ -7,6 +7,7 @@ import { slug } from "../media/cover-logic";
 import { kindOfFile, relOf } from "../media/album-logic";
 import * as paper from "../updates/days";
 import { topicsOf } from "../updates/topics";
+import { countriesOf } from "../updates/countries";
 import * as pcDisk from "./pc-disk";
 import * as pcBin from "./pc-bin";
 import { ofLife } from "../pc/bin-logic";
@@ -50,6 +51,22 @@ const studyLessons: Record<string, A[]> = {
   ],
 };
 studyLessons.abc107 = ["Big O", "Sorting", "Trees", "Heaps", "Graphs", "Shortest paths", "Greedy choices", "Dynamic programming", "Hashing", "Strings", "Flows", "Randomness", "Hard problems", "Past paper 2024"].map((en, i) => ({ id: `${Math.floor(i / 4) + 1}.${(i % 4) + 1}`, title: en, en, video: "", body: [{ p: `The idea of **${en}** in one page.` }], tasks: [{ q: "Say it in your own words.", answer: [{ p: "Short is good." }] }] }));
+/** Your own courses, as learning/own.rs keeps them. localStorage "mock.learning": "none" = nothing at all, "own" = only courses of your own. */
+type OwnLesson = { id: string; title: string; video: string; text: string; asks: { q: string; answer: string }[] };
+const studyCase = globalThis.localStorage?.getItem("mock.learning");
+const own: { id: string; name: string; section: string; at: number; lessons: OwnLesson[] }[] = studyCase === "none" ? [] : [
+  { id: "my_guitar", name: "Guitar", section: "Music", at: 1, lessons: [
+    { id: "g1", title: "Open chords", video: "https://example.org/open-chords", text: "Start with **E minor** and G.\nPlay each one slowly.\n\n## Four bars\n\n- E minor\n- G\n\n```\ne|---0---|\nB|---0---|\n```\n\nMore on [the chord page](https://example.org/chords).", asks: [{ q: "Which fingers hold **E minor**?", answer: "The middle and the ring finger." }] },
+    { id: "g2", title: "Changing without looking", video: "", text: "Count to four, then change.", asks: [] },
+    { id: "g3", title: "", video: "", text: "", asks: [] },
+  ] },
+];
+let ownIds = 0;
+const tidyText = (s: string) => String(s).replace(/\r\n?/g, "\n").replace(/^(?:[^\S\n]*\n)+/, "").trimEnd(), oneLine = (s: string) => String(s).trim().replace(/\s+/g, " ");
+const ownCourse = (id: string) => own.find((c) => c.id === id) ?? (() => { throw "That course is gone. Reload the page."; })();
+const ownLesson = (key: string) => { const [c, id] = key.split("#"), course = ownCourse(c), i = course.lessons.findIndex((l) => l.id === id); if (i < 0) throw "That lesson is gone. Reload the page."; return { course, i, l: course.lessons[i] }; };
+const ownHead = (c: string, l: OwnLesson, i: number) => ({ key: `${c}#${l.id}`, id: `${i + 1}`, title: l.title, en: l.title, video: l.video, tasks: l.asks.length });
+const ownSection = (s: string) => (["coding", "work", "uni"].includes(s.toLowerCase()) ? s.toLowerCase() : s);
 const codeFiles: Record<string, string> = {}, codeTimes: Record<string, number> = {};
 const skippedIds: string[] = [];
 const studyHead = (file: string, i: number, l: A) => ({ key: `${file}#${i}`, id: l.id, title: l.title, en: l.en, video: l.video, tasks: (l.tasks ?? []).length });
@@ -115,7 +132,7 @@ const board = { tiles: ["Slow mornings. Strong body.", "A home that feels like a
 // ---- Library: paths start with "/", so the page loads the sample files that Vite serves from tests/sample ----
 const SAMPLE = "/tests/sample/";
 const libEntry = (rel: string, name: string, sub: string, kind: string, size: number) =>
-  ({ name, sub, rel, path: `${SAMPLE}02_Files/Media/${rel}`, size, mtime: Date.now(), kind, bad: "", art: "" });
+  ({ name, sub, rel, path: `${SAMPLE}02_Files/Media/${rel}`, size, mtime: Date.now(), kind, bad: "", art: "", key: kind === "mp4" ? `video-${rel}` : "", thumb: "", cloud: false });
 const library = {
   root: "C:\\Users\\demo\\OneDrive\\02_Files\\Media",
   movies: [libEntry("Movies/Tiny Film.mp4", "Tiny Film", "", "mp4", 16502), { ...libEntry("Movies/Old Rip.mkv", "Old Rip", "", "mkv", 9e8), bad: "MKV container, HEVC video" },
@@ -123,14 +140,17 @@ const library = {
   // one with a saved thumbnail, one older download that shows a frame of the video
   youtube: [{ ...libEntry("YouTube/Lo-fi mix.mp4", "Lo-fi mix", "", "mp4", 16502), path: `${SAMPLE}02_Files/Media/Movies/Tiny Film.mp4`, art: `${SAMPLE}02_Files/Pictures/Photos/2023/2023-12/IMG_0003.jpg` },
     { ...libEntry("YouTube/Speedrun guide.mp4", "Speedrun guide", "", "mp4", 16502), path: `${SAMPLE}02_Files/Media/Movies/Tiny Film.mp4` }],
-  series: [{ name: "Tiny Show", items: [libEntry("Series/Tiny Show/Season 1/E1.mp4", "E1", "Season 1", "mp4", 6500), libEntry("Series/Tiny Show/Season 1/E2.mp4", "E2", "Season 1", "mp4", 6500)] }],
+  series: [{ name: "Tiny Show", items: [libEntry("Series/Tiny Show/Season 1/E1.mp4", "E1", "Season 1", "mp4", 6500), libEntry("Series/Tiny Show/Season 1/E2.mp4", "E2", "Season 1", "mp4", 6500)] },
+    // two seasons, one episode online only and one that will not play
+    { name: "The Couple", items: ["The invitation", "Two chairs", "What the maid saw", "A letter from Seville", "Black velvet", "The painter comes back"].flatMap((_, i, all) => [1, 2].map((s) => ({ ...libEntry(`Series/The Couple/Season ${s}/${i + 1}.mp4`, s === 1 ? all[i] : `S02E0${i + 1}`, `Season ${s}`, "mp4", 11e8), path: `${SAMPLE}02_Files/Media/Movies/Tiny Film.mp4`, cloud: i === 4, ...(s === 1 && i === 5 ? { kind: "mkv", bad: "MKV container, HEVC video" } : {}) }))).sort((a, b) => (a.sub < b.sub ? -1 : a.sub > b.sub ? 1 : 0)) }],
   anime: ["Cyberpunk Edgerunners", "Psycho-Pass"].map((name, k) => ({ name, items: Array.from({ length: 10 + k * 12 }, (_, i) => ({ ...libEntry(`Anime/${name}/E${i + 1}.mp4`, `Episode ${i + 1}`, "", "mp4", 3e8), path: `${SAMPLE}02_Files/Media/Movies/Tiny Film.mp4` })) })),
   manga: [{ name: "Tiny Manga", items: [
     libEntry("Manga/Tiny Manga/Chapter 1.cbz", "Chapter 1", "", "cbz", 1169),
     libEntry("Manga/Tiny Manga/Chapter 2", "Chapter 2", "", "dir", 0),
     libEntry("Manga/Tiny Manga/Chapter 10.cbz", "Chapter 10", "", "cbz", 680),
     libEntry("Manga/Tiny Manga/Old chapter.cbr", "Old chapter", "", "cbr", 4),
-  ] }, { name: "Paper Tower", items: [1, 2].map((n) => libEntry(`Manga/Paper Tower/Floor ${n}`, `Floor ${n}`, "", "dir", 0)) }], // a webtoon: its pages are tall
+  ] }, { name: "Paper Tower", items: [1, 2].map((n) => libEntry(`Manga/Paper Tower/Floor ${n}`, `Floor ${n}`, "", "dir", 0)) }, // a webtoon: its pages are tall
+    { name: "Long Road", items: Array.from({ length: 640 }, (_, i) => libEntry(`Manga/Long Road/Chapter ${i + 1}.cbz`, `Chapter ${i + 1}`, "", "cbz", 1169)) }],
   comics: [{ name: "Tiny Comic", items: [libEntry("Comics/Tiny Comic/Issue 1.cbz", "Issue 1", "", "cbz", 949)] }],
 };
 // ---- YouTube channels and playlists. localStorage "mock.tubes": "none" for no channels, "pc" for a computer that downloads nothing, "many" for a playlist of 400 ----
@@ -173,10 +193,14 @@ const clip = (game: string, name: string, file: string, dir: string, size: numbe
 const saved = (head: string, dir: string, file: string, ext: string, k: number) => { const c = clip("Desktop", file.split("/").pop()!, "", "", 4389, k); return { ...c, path: `${SAMPLE}02_Files/${dir}${file}${ext}`, named: `${head}${file}${ext}`, thumb: ext === ".png" ? `${SAMPLE}03_Gaming/Screenshots/Tiny Game/shot one.png` : "" }; };
 const gaming: Record<string, A[]> = {
   clips: [clip("Tiny Game", "clip one", "Tiny Game/clip one.mp4", "Clips", 4389, 1), clip("Other Game", "clip two", "Other Game/clip two.mp4", "Clips", 4389, 3), clip("Tiny Game", "Tiny Game 2026-11-30 20-00-00", "Tiny Game 2026-11-30 20-00-00.mp4", "Clips", 4389, 9),
+    /* the dots make each path its own */ ...[2, 4, 11].map((k) => clip("Valley Farm", `Valley Farm 2026-12-${String(24 - k).padStart(2, "0")} 21-0${k % 10}-00`, `Tiny Game/${"./".repeat(k)}clip one.mp4`, "Clips", 4389, 200 + k)),
     saved("clips/~Screen Recordings/", "Videos/Screen Recordings/", "Screen Recording 2026-11-26 101112", ".mp4", 21), saved("clips/~Clipchamp/", "Videos/Clipchamp/", "Trip/Exports/Trip to the sea", ".mp4", 22)],
   shots: [clip("Other Game", "Other Game 2026-12-01 10-00-00", "Other Game 2026-12-01 10-00-00.png", "Screenshots", 608, 2), clip("Tiny Game", "shot one", "Tiny Game/shot one.png", "Screenshots", 606, 5),
+    ...[3, 6, 7, 9].map((k) => clip("Valley Farm", `Valley Farm 2026-12-${String(24 - k).padStart(2, "0")} 20-1${k}-00`, `${"./".repeat(k)}${k % 2 ? "Tiny Game/shot one" : "Other Game 2026-12-01 10-00-00"}.png`, "Screenshots", 606, 200 + k)),
     saved("shots/~Windows/", "Pictures/Screenshots/", "2026-11/Screenshot 2026-11-27 101112", ".png", 20)],
 };
+let clipPct = 0, clipStop = false;
+const posts = { how: localStorage.getItem("mock.post") ?? "", channel: "", leave: false, job: null as A | null };
 const captureFolders = {
   shots: [{ path: "OneDrive\\03_Gaming\\Screenshots", own: false }, { path: "OneDrive\\02_Files\\Pictures\\Screenshots", own: false }],
   clips: [{ path: "OneDrive\\03_Gaming\\Clips", own: false }, { path: "OneDrive\\02_Files\\Videos\\Screen Recordings", own: false }, { path: "OneDrive\\02_Files\\Videos\\Clipchamp", own: false }],
@@ -344,10 +368,14 @@ function shiftMock(rels: string[], hide: boolean) {
   return { n: gone.length, left, undo };
 }
 const secretBy = (name: string) => vault.albums.find((x) => x.name.toLowerCase() === name.toLowerCase());
-const marks: A[] = [];
+const marks: A[] = [ // where he stopped, in the order he opened them
+  ...Array.from({ length: 51 }, (_, i) => ({ rel: `Manga/Long Road/Chapter ${i + 1}.cbz`, pos: 1, done: true })), { rel: "Manga/Long Road/Chapter 52.cbz", pos: 9, done: false },
+  ...[1, 2, 3].map((n) => ({ rel: `Series/The Couple/Season 1/${n}.mp4`, pos: 0, done: true })), { rel: "Series/The Couple/Season 1/4.mp4", pos: 1740, done: false },
+];
 const dailyGoals = [{ name: "Water", target: 8 }, { name: "Read", target: 1 }];
 const backups: A[] = [];
 const adminTask = { set: false, current: false };
+const pillOver = { set: false, runs: false };
 let closings = 0;
 const phoneLink = { on: false, port: 47615, host: "", listening: false, error: "", phones: [{ id: "0123456789abcdef", name: "Phone", added: Date.now() / 1000 - 90000, seen: Date.now() / 1000 - 60 }], left: 0 };
 const phoneInbox = { made: false };
@@ -400,6 +428,7 @@ const sessions = [21, 16, 14, 11, 9, 7, 4, 2, 0].map((k, i) => { // oldest first
 
 // ---- Money ---- all made up, sums and names. localStorage "mock.money" shows the other cases: "none" (no lines), "many" (400 a month), "off"
 // (a balance that does not fit), "twice" (two statements that overlap), "nosheet", "old" (the newest line is of three months ago) or "nobalance".
+const bankLooks: A = {};
 const moneyCase = () => globalThis.localStorage?.getItem("mock.money") ?? "";
 const pl = <T extends A>(x: T) => ({ line: L(), raw: "", ...x });
 const moneyPlan = {
@@ -437,7 +466,7 @@ const moneyRead = new Set<string>(); // the months that a statement brought
 const moneyMonths = () => [...new Set([...(moneyCase() === "none" ? [] : moneyCase() === "old" ? [3] : [3, 2, 1, 0]).map(mm), ...moneyRead])].sort();
 // The balances follow from the lines, so the page adds up.
 const net = (m: string) => Math.round(month(m).reduce((a, t) => a + (t.cat === "Savings interest" ? 0 : t.amount), 0) * 100) / 100;
-let accounts: { name: string; words: string[]; months: { month: string; day?: string; amount: number }[] }[] | null = null;
+let accounts: { name: string; words: string[]; saver?: boolean; months: { month: string; day?: string; amount: number }[] }[] | null = null;
 const balances = () => (accounts ??= (() => {
   const c = moneyCase(), saver = { name: "Savings", words: [], months: [{ month: mm(2), amount: 4200 }, { month: mm(1), amount: 4800 }, { month: mm(0), day: `${mm(0)}-01`, amount: 5400 }] };
   if (c === "none" || c === "nobalance") return [{ name: "Bank", words: [], months: [] }, { name: "Savings", words: [], months: [] }];
@@ -534,6 +563,14 @@ const facesNow = () => {
   const all = faces.found ? faces.all.filter((w) => w.photos > 0).sort((a, b) => b.photos - a.photos) : [], seen = all.filter((w) => !w.hidden), mum = seen.find((w) => w.id === 1 && w.name), like = seen.find((w) => w.id === 6 && !w.name);
   return { people: seen.filter((w) => w.name).map(show), strangers: seen.filter((w) => !w.name).map(show), ask: mum && like && !faces.asked ? [[show(mum), show(like)]] : [], hidden: all.filter((w) => w.hidden).map(show) };
 };
+const photosOf = (id: number): A[] => { const w = faces.all.find((x) => x.id === id); return w ? album.library.filter((_, i) => (i + w.id) % 3 !== 0).slice(0, w.photos) : []; };
+// ---- Things in photos ----
+// localStorage "mock.things" = "none": not looked for yet, "look": still looking.
+const thingCase = globalThis.localStorage?.getItem("mock.things") ?? "";
+const things = { state: thingCase === "none" ? noFaces() : { on: true, step: thingCase === "look" ? "look" : "done", done: thingCase === "look" ? 9_300 : 28_120, all: 28_120, left: thingCase === "look" ? 75 : 0, problem: "" } as A, names: ["Snow", "Sea", "Dog", "Flowers", "Pizza", "Sunset", "Car", "Mountains"] };
+/** Photo `i` of the wall shows things `i % 8` and `i % 3`. */
+const thingsIn = (i: number) => [...new Set([things.names[i % 8], things.names[i % 3]])];
+const withThing = (name: string) => album.library.filter((_, i) => things.state.done && thingsIn(i).some((t) => t.toLowerCase() === name.trim().toLowerCase())).map((c) => c.key);
 const faceArt = (face: string) => {
   const n = +face.split(":")[0], skin = ["#e9bd9a", "#c98f66", "#8d5a3c", "#f0cdb0", "#a9714b"][n % 5], hair = ["#2d211c", "#6b4226", "#c79a4b", "#15161a", "#8a8480"][(n * 3) % 5], back = ["#7d8f78", "#b98a72", "#76869c", "#a78598", "#c2a45f"][(n * 2) % 5];
   return `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><rect width="100" height="100" fill="${back}"/><path d="M12 104C14 82 30 76 50 76S86 82 88 104z" fill="${hair}"/><ellipse cx="50" cy="${n % 2 ? 46 : 50}" rx="29" ry="${n % 2 ? 33 : 38}" fill="${hair}"/><rect x="42" y="66" width="16" height="16" fill="${skin}"/><ellipse cx="50" cy="52" rx="21" ry="26" fill="${skin}"/><circle cx="42" cy="51" r="2.4" fill="#241a18"/><circle cx="58" cy="51" r="2.4" fill="#241a18"/><path d="M42 63q8 6 16 0" fill="none" stroke="#7a3b34" stroke-width="2" stroke-linecap="round"/></svg>`)}`;
@@ -853,6 +890,8 @@ const handlers: Record<string, (a: A) => unknown> = {
   link_remove: (a) => { phoneLink.phones = phoneLink.phones.filter((p) => p.id !== a.id); return phoneLink; },
   tasks_admin_setup: () => { adminTask.set = true; adminTask.current = true; },
   task_admin_approve: () => {},
+  pill_over: () => ({ ...pillOver }),
+  pill_over_set: (a) => Object.assign(pillOver, { set: a.on, runs: a.on }),
   shelf_list: () => shelf,
   shelf_restore: (a) => {
     if (takeOut(a.file)) return a.file.replace("/archive/", "/");
@@ -1010,15 +1049,29 @@ const handlers: Record<string, (a: A) => unknown> = {
   settings_info: () => ({
     settings: {}, model: "C:\\Users\\you\\AppData\\Local\\life-os\\model", model_found: true, dictation: true,
     startup: { command: "life-os.exe --background", off: false }, background: true,
-    tasks: { spaces: [{ key: "pc", me: "pc", at: D(0) + " 08:02", lines: ["winget: up to date"] }], waiting, log: "" },
+    tasks: localStorage.getItem("mock.jobs") === "none" ? { spaces: [], waiting: [], log: "" } : { spaces: [{ key: "pc", me: "pc", at: D(0) + " 08:02", lines: ["winget: up to date"] }], waiting, log: "" },
     version: "0.1.0", built: "19 Dec 2026, 08:00", debug: true, memory: 61_000_000,
   }),
 
   settings_open: () => {},
-  tasks_waiting: () => waiting.length,
+  tasks_waiting: () => (localStorage.getItem("mock.jobs") === "none" ? 0 : waiting.length), // "mock.jobs" = "none": no scripts on this computer
   backup_info: (a) => ({ dir: a.dir ?? "C:\\Users\\you\\Life OS backups", last: backups.at(-1) ?? null }),
   backup_now: async () => { await wait(900); const b = { path: "C:\\Users\\you\\Life OS backups\\Life OS backup.zip", size: 2_400_000, at: Date.now(), files: 214 }; backups.push(b); return b; },
   backup_pick: () => "D:\\Backups",
+  // localStorage "mock.home" = "none": a computer without OneDrive and with no files yet. What was chosen stays in "mock.home.path".
+  home_folder: () => {
+    const none = localStorage.getItem("mock.home") === "none", mine = localStorage.getItem("mock.home.path"), documents = "C:\\Users\\you\\Documents\\Life OS files", onedrive = none ? null : "C:\\Users\\you\\OneDrive";
+    return { path: mine ?? onedrive ?? documents, chosen: !!mine, onedrive, documents, used: !none && (!mine || mine === onedrive) };
+  },
+  home_folder_pick: () => "D:\\Life OS files",
+  home_folder_set: (a) => {
+    if (a.path.startsWith("\\\\")) throw "That folder is on another computer. Choose one on this PC.";
+    if (!/^[A-Za-z]:[\\/]/.test(a.path)) throw "Choose a whole folder path, such as D:\\Life OS files.";
+    if (/^[A-Za-z]:[\\/]$/.test(a.path)) throw "Choose a folder, not a whole disk.";
+    if (/^C:\\(Windows|Program Files)/i.test(a.path)) throw "Windows and other apps keep their files there. Choose a folder of its own, such as Documents\\Life OS files.";
+    localStorage.setItem("mock.home.path", a.path);
+    return handlers.home_folder({});
+  },
   health_check: async () => { await wait(500); return health; },
   health_fix: (a) => { const i = health.findIndex((h) => h.path === a.path); if (i < 0) throw "That file is gone. Check again."; health.splice(i, 1); },
   task_decide: (a) => {
@@ -1061,7 +1114,8 @@ const handlers: Record<string, (a: A) => unknown> = {
   // The morning page stays shut in tests and screenshots, at any hour: localStorage "mock.morning" lets it open.
   walls_list: () => [...Array.from({ length: 9 }, (_, k) => ({ ...clip("Wallpapers", `Wall ${k + 1}`, "", `${picture(k + 3, 1600, 1000, 1)}`, 900, k), key: `w${String(k).padStart(15, "0")}`, path: picture(k + 3, 1600, 1000, 1), thumb: picture(k + 3, 1600, 1000, 1) })), { ...clip("Wallpaper Engine", "In the cloud", "", "", 900, 9), key: "w000000000000009", path: "C:/Pictures/cloud.jpg", thumb: "", cloud: true }, { ...clip("Wallpapers", "Moving rain", "", "", 900, 10), key: "w000000000000010", path: "C:/Pictures/rain.mp4", thumb: "" }],
   wall_save: () => "/wall/dry-earth-d.webp",
-  settings_get: () => (globalThis.localStorage?.getItem("mock.morning") ? withTown() : { morning_page: false, ...withTown() }),
+  // "mock.new": somebody who never opened the app, for the first-time setup.
+  settings_get: () => (globalThis.localStorage?.getItem("mock.new") || globalThis.localStorage?.getItem("mock.morning") ? withTown() : { morning_page: false, ...withTown() }),
   weather: () => { const town = townOf(withTown()); return town ? { temp: 7.4, max: 9.1, min: 2.3, code: 2, town } : null; },
   settings_set: (a) => { if (a.key === "weather_town") paper.town(townOf(withTown()), a.value); mockSettings = { ...mockSettings, [a.key]: a.value }; return withTown(); },
   window_show: () => null, window_text: () => null,
@@ -1086,7 +1140,7 @@ const handlers: Record<string, (a: A) => unknown> = {
     mockApps = mockApps.filter((x) => x.id !== a.id);
   }),
   apps_settings: () => null,
-  playtime_list: () => (appCase() === "none" ? [] : [["Valley Farm", 12_600, 431_000, 0], ["Kart Night", 2400, 96_300, -1], ["Tom Clancy's Very Long Game Name: The Complete Definitive Edition", 0, 7300, -40], ["Tiles", 0, 90, -400]].map(([game, week, total, ago]) => ({ game, week, total, last: D(ago as number) }))),
+  playtime_list: () => (appCase() === "none" ? [] : [["Valley Farm", 12_600, 431_000, 0], ["Kart Night", 2400, 96_300, -1], ["Tom Clancy's Very Long Game Name: The Complete Definitive Edition", 0, 7300, -40], ["Tiles", 0, 90, -400]].map(([game, week, total, ago]) => ({ game, week, total, last: D(ago as number), ...(game !== "Kart Night" && { days: [0, 0.1, 0, 0.25, 0, 0.65, 0].map((x) => Math.round(x * (week as number))) }) }))),
   updates_last: () => (appCase() === "missing" ? { ...mockUpdates, missing: true, items: [] } : mockUpdates),
   updates_check: () => pause(700, () => appCase() === "missing" ? { ...mockUpdates, missing: true, items: [] } : (mockUpdates = { ...mockUpdates, at: Date.now(), items: appCase() === "none" ? [] : mockUpdates.items.filter((i) => i.ok !== true) })),
   updates_run: (a) => pause(900, () => (mockUpdates = { ...mockUpdates, items: mockUpdates.items.map((i) => (i.id === a.id ? { ...i, ok: true, result: `Updated to ${i.available}` } : i)) })),
@@ -1165,6 +1219,10 @@ const handlers: Record<string, (a: A) => unknown> = {
     for (const [m, l] of by) { moneyRead.add(m); month(m).push(...l.map((x) => tx(x.date, x.amount, x.desc, x.cat || (/NORTH FUND/.test(x.desc) ? "Passed on" : "")))); }
     return a.lines.length;
   },
+  // localStorage mock.money = "came": a list with two payments lies in Downloads
+  money_waiting: () => ({ files: moneyCase() === "came" && !("came" in bankLooks) ? [{ id: "came", name: "TransHist.csv" }] : [], looks: bankLooks, first: false }),
+  money_waiting_read: () => btoa([`${mm(0)}-01`, `${mm(0)}-02`].map((d, i) => `${d.split("-").reverse().join("/")},${["TRAMLINE TRAVEL", "BASKETTO STORES"][i]},-${i + 3}.75`).join("\r\n")),
+  money_waiting_said: (a) => { Object.assign(bankLooks, a.looks); },
   money_accounts: () => balances(),
   money_more: () => ({ sheet: moneyCase() === "nosheet" ? null : sheet, note: moneyCase() === "nosheet" ? "There is no Cashflow.xlsx in your Money folder." : "", answers, pay: "Job", travel: "Transport" }),
   money_answer: (a) => { const at = answers.find((x) => x.q === a.q); if (at) at.a = a.a; else answers.push({ q: a.q, a: a.a }); },
@@ -1176,6 +1234,13 @@ const handlers: Record<string, (a: A) => unknown> = {
   },
   money_balance_drop: (a) => { const acc = balances().find((x) => x.name === a.name)!; acc.months = acc.months.filter((m) => m.month !== a.month); return ""; },
   money_account_words: (a) => { balances().find((x) => x.name === a.name)!.words = a.words; },
+  money_account_add: (a) => { // cleans and refuses as the Rust does
+    const name = a.name.trim().replace(/^#+/, "").split(/\s+/).filter(Boolean).join(" ").replaceAll(" · ", " - "), l = balances();
+    if (!name) throw "Add a name and an amount";
+    if (l.some((x) => x.name.toLowerCase() === name.toLowerCase())) throw `There is a balance with the name ${name} already.`;
+    l.push({ name, saver: true, words: [], months: [{ month: a.day.slice(0, 7), day: a.day, amount: a.amount }] });
+  },
+  money_account_drop: (a) => { const l = balances(), at = l.findIndex((x) => x.name === a.name), [gone] = l.splice(at, 1); return keep("money/accounts.md", a.name, () => l.splice(at, 0, gone)); },
   money_twice_set: (a) => { twiceSaid = a.once; for (const t of moneyMonths().flatMap(month)) if (t.maybe) { delete t.maybe; if (a.once) t.twice = true; } },
   money_set_cat: (a) => { // like the Rust: this line, every line with these words, or a whole kind
     const t = byLine(month(a.month), a), all = moneyMonths().flatMap(month); if (!t) throw "The file changed. Reload and try again.";
@@ -1250,7 +1315,7 @@ const handlers: Record<string, (a: A) => unknown> = {
   games_installed: async () => {
     await wait(500);
     if (appCase() === "none") return [];
-    const game = (name: string, source: string, id: string) => ({ name, source, shop: ["steam", "epic", "riot"].includes(source) ? source : source === "ubisoft" ? null : "", id, art: null, icon: null, app: `${source}:${name}`, played: name });
+    const game = (name: string, source: string, id: string) => ({ name, source, shop: ["steam", "epic", "riot"].includes(source) ? source : source === "ubisoft" ? null : "", id, art: null, icon: null, wide: name === "Valley Farm" ? drawn(31, 1920, 620, name) : null, size: mockApps.find((a) => a.name === name)?.size ?? 0, app: `${source}:${name}`, played: name });
     return [game("Hades II", "steam", "1145350"), game("Hollow Knight: Silksong", "steam", "1030300"), game("Fortnite", "epic", "fn:4fe7:Fortnite"), game("Snow Siege", "ubisoft", "ubisoft:635"), ...mockApps.filter((a) => a.game && !a.hidden).map((a) => ({ ...game(a.name, a.from, a.id), app: a.id }))];
   },
   games_launch: async () => { await wait(200); },
@@ -1291,7 +1356,7 @@ const handlers: Record<string, (a: A) => unknown> = {
   yt_forget: () => {},
   yt_status: () => ({ busy: false, current: "", title: "", pct: 0, speed: "", eta: "", queued: [], failed: [], done: [] }),
   convert_status: () => ({ busy: false, current: "", pct: 0, queued: [], failed: [], done: [] }),
-  clips_scan: async (a) => { await wait(1200); return gaming[a.kind]; }, // the real scan takes a second or two
+  clips_scan: async (a) => { await wait(1200); return [...gaming[a.kind]]; }, // the real scan takes a second or two
   media_rename: (a) => renameMock(a.kind, a.path, a.name),
   media_copy: () => "Copied",
   // The finished picture is the body, the place of the original comes in the headers.
@@ -1306,6 +1371,32 @@ const handlers: Record<string, (a: A) => unknown> = {
     list.splice(at, 0, made);
     return { ...made, game: "" };
   },
+  clip_edit: async (a) => {
+    const list = gaming.clips, at = list.findIndex((x) => x.path === a.path), c = list[at];
+    if (!c) throw `Not a file in the library: ${a.path}`;
+    if (a.want.to - a.want.from < 0.5) throw "Keep at least half a second.";
+    for (clipPct = 0, clipStop = false; clipPct < 99; clipPct += 11) { await wait(150); if (clipStop) throw "Stopped"; }
+    const stem = `${c.name.replace(/ \(edited\)(?: \(\d+\))?$/, "")} (edited)`, dir = a.path.slice(0, a.path.lastIndexOf("/") + 1);
+    let name = stem; for (let n = 2; list.some((x) => x.path.startsWith(`${dir}${name}.mp4`)); n++) name = `${stem} (${n})`;
+    // No such file is there: the address ends in a mark, and the film is the one of the original.
+    list.splice(at, 0, { ...c, name, path: `${a.path.split("#")[0]}#/${name}.mp4`, key: `c${String(list.length).padStart(15, "0")}`, size: Math.round(c.size / 2) });
+    return list[at].path;
+  },
+  clip_edit_pct: () => clipPct,
+  clip_edit_stop: () => { clipStop = true; },
+  // Nothing leaves this browser. localStorage "mock.post": "app" has the ID, "on" is connected, "bad" fails on the way.
+  post_state: () => ({ app: !!posts.how, on: ["on", "bad"].includes(posts.how), channel: posts.channel, job: posts.job && { ...posts.job } }),
+  post_job: () => posts.job && { ...posts.job },
+  post_app: (a) => { if (!a.id && !a.secret) { posts.how = ""; return; } if (!/^[\w.-]+\.apps\.googleusercontent\.com$/.test(a.id.trim())) throw "That is not a Client ID. Copy the whole one. It ends with .apps.googleusercontent.com."; if (!/^[\w.-]{10,200}$/.test(a.secret.trim())) throw "That is not a Client secret. Copy the whole one. It mostly starts with GOCSPX-."; posts.how = "app"; },
+  post_connect: async () => { posts.leave = false; for (let n = 0; n < 10; n++) { await wait(150); if (posts.leave) throw "Stopped"; } posts.how = "on"; },
+  post_connect_stop: () => { posts.leave = true; },
+  post_off: () => { posts.how = "app"; posts.channel = ""; },
+  post_start: (a) => {
+    if (posts.job?.how === "going") throw "Another clip is on its way to YouTube. Wait until it is there.";
+    const j: A = (posts.job = { path: a.post.path, title: a.post.title, how: "going", pct: 0, id: "", said: "" });
+    const t = setInterval(() => { if (j.how !== "going") return clearInterval(t); j.pct = Math.min(99, j.pct + 7); if (j.pct > 50 && posts.how === "bad") Object.assign(j, { how: "failed", said: "YouTube takes no more videos today. Try again tomorrow." }); else if (j.pct === 99) { Object.assign(j, { how: "done", pct: 100, id: "made-up-id1" }); posts.channel = "My channel"; } }, 250);
+  },
+  post_stop: () => { if (posts.job?.how === "going") posts.job.how = "stopped"; },
   photos_scan: (a) => tellAlbum(albumNow(), a.mark),
   photos_cached: () => tellAlbum(albumNow()),
   photos_ready: () => albumNow(),
@@ -1443,7 +1534,7 @@ const handlers: Record<string, (a: A) => unknown> = {
   cover_key_set: async (a) => { await wait(500); if (a.key && !/^[\w-]{20,120}$/.test(a.key.trim())) throw "That is not a Brave key. Copy the whole key from Brave."; if (a.key) brave.used++; brave.on = !!a.key; },
   cover_thumb: async (a) => { await wait(60 + Math.random() * 500); if (/%23dead/.test(a.url)) throw "Not a picture"; return a.url; },
   cover_steam: () => null,
-  cover_steam_art: async (a) => { await wait(200); const c = (covers[a.slug] ??= { poster: "", wide: "", v: 0 }); c.poster ||= drawn(Number(a.id) % 97, 200, 300, a.slug); if (!a.loose) c.wide ||= drawn(Number(a.id) % 97, 616, 353, a.slug); c.v++; },
+  cover_steam_art: async (a) => { await wait(200); const c = (covers[a.slug] ??= { poster: "", wide: "", v: 0 }); c.poster ||= drawn(Number(a.id) % 97 || 31, 200, 300, a.slug); if (!a.loose) c.wide ||= drawn(Number(a.id) % 97 || 31, 616, 353, a.slug); c.v++; },
   cover_save: async (a) => {
     await wait(500);
     if (/fail/.test(a.url)) throw "That picture would not download. Try another one.";
@@ -1631,16 +1722,17 @@ const handlers: Record<string, (a: A) => unknown> = {
   open_link: (a) => { window.open(a.url, "_blank", "noopener"); },
 
   learning_index: () => ({
-    courses: [
+    courses: [...(studyCase ? [] : [
       { id: "client", name: "Client", section: "coding", lessons: studyLessons.client.map((l, i) => studyHead("client-1-01", i, l)) },
       { id: "lua", name: "Lua", section: "coding", lessons: studyLessons.lua.map((l, i) => studyHead("lua-1-01", i, l)) },
       { id: "server", name: "Server", section: "work", lessons: studyLessons.server.map((l, i) => studyHead("server-1-01", i, l)) },
       { id: "abc107", name: "ABC107 · Algorithms", section: "uni", lessons: studyLessons.abc107.map((l, i) => studyHead("abc107-1-01", i, l)) },
-    ],
-    problems: ["testserver-1-09.json: expected value at line 1 column 1"],
+    ]), ...own.map((c) => ({ id: c.id, name: c.name, section: ownSection(c.section), own: true, lessons: c.lessons.map((l, i) => ownHead(c.id, l, i)) }))],
+    problems: studyCase ? [] : ["testserver-1-09.json: expected value at line 1 column 1"],
     progress: study,
   }),
   learning_lesson: (a) => {
+    if (String(a.key).startsWith("my_")) { const { course, i, l: { id: _, ...words } } = ownLesson(a.key); return { head: ownHead(course.id, course.lessons[i], i), body: [], tasks: [], problems: [], own: { ...words, mtime: course.at } }; }
     const [file, i] = String(a.key).split("#");
     const l = studyLessons[file.split("-")[0]]?.[+i];
     if (!l) throw `${file}.json has no lesson ${i} now. Go back and reopen.`;
@@ -1649,8 +1741,28 @@ const handlers: Record<string, (a: A) => unknown> = {
   learning_mark: (a) => {
     if (a.kind === "unread") { study.read = study.read.filter((k: string) => k !== a.key); return; }
     const list = a.kind === "read" ? study.read : a.kind === "answer" ? study.answers : null;
-    if (list) { if (!list.includes(a.key)) list.push(a.key); } else study.last[String(a.key).split("-")[0]] = a.key;
+    if (list) { if (!list.includes(a.key)) list.push(a.key); } else study.last[String(a.key).split(/[-#]/)[0]] = a.key;
   },
+  learning_course_new: (a) => {
+    const name = oneLine(a.name), slug = name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim().replace(/ /g, "_") || "course";
+    if (!name) throw "Give the course a name.";
+    let id = `my_${slug}`;
+    for (let n = 2; own.some((c) => c.id === id); n++) id = `my_${slug}_${n}`;
+    own.push({ id, name, section: oneLine(a.section), at: 1, lessons: [] });
+    return id;
+  },
+  learning_course_set: (a) => { const c = ownCourse(a.id); if (a.name != null) { if (!oneLine(a.name)) throw "Give the course a name."; c.name = oneLine(a.name); } if (a.section != null) c.section = oneLine(a.section); c.at++; },
+  learning_course_remove: (a) => { const i = own.indexOf(ownCourse(a.id)), [c] = own.splice(i, 1); return keep(`learning/${c.name}.md`, c.name, () => own.splice(i, 0, c)); },
+  learning_lesson_save: (a) => {
+    const [cid, lid] = String(a.key).split("#"), c = ownCourse(cid), old = c.lessons.find((l) => l.id === lid);
+    if (old && a.since != null && a.since !== c.at) throw "Changed on disk. Reload to see it.";
+    const w = { title: oneLine(a.words.title), video: oneLine(a.words.video), text: tidyText(a.words.text), asks: a.words.asks.map((x: A) => ({ q: tidyText(x.q), answer: tidyText(x.answer) })).filter((x: A) => x.q || x.answer) };
+    const id = lid || `t${++ownIds}`;
+    if (old) Object.assign(old, w); else c.lessons.push({ id, ...w });
+    return { key: `${cid}#${id}`, mtime: ++c.at };
+  },
+  learning_lesson_move: (a) => { const { course, i, l } = ownLesson(a.key); course.lessons.splice(i, 1); course.lessons.splice(Math.max(0, i + a.by), 0, l); course.at++; },
+  learning_lesson_remove: (a) => { const { course, i, l } = ownLesson(a.key); course.lessons.splice(i, 1); course.at++; return keep(`learning/${course.name}.md`, l.title || "Lesson", () => { course.lessons.splice(i, 0, l); course.at++; }); },
 
   code_load: (a) => { const k = `${a.lang}/${a.id}`; return { text: codeFiles[k] ?? null, since: codeTimes[k] ?? 0 }; },
   code_save: (a) => { const k = `${a.lang}/${a.id}`; if (a.since !== (codeTimes[k] ?? 0)) throw "Changed on disk. Reload to see it."; codeFiles[k] = a.text; return (codeTimes[k] = (codeTimes[k] ?? 0) + 1); },
@@ -1674,17 +1786,24 @@ const handlers: Record<string, (a: A) => unknown> = {
   life_person_back: (a) => { const p = people.find((x) => x.raw === a.raw); if (!p) throw "The file changed. Nothing was taken back."; Object.assign(p, oldPeople[a.was]); },
   life_person_remove: (a) => [cut("people.md", people, a)],
   life_person_tag: (a) => { const p = byLine(people, a); if (!p || p.raw !== a.raw) throw "The file changed. Reload and try again."; p.relation = a.tag.trim(); return (p.raw = personLine(p)); },
-  life_person_new: (a) => { const name = a.name.trim(), has = personBy(name); if (has) throw `There is already a ${has.name}. Use another name.`; people.push(person(name, "", "")); return name; },
+  life_person_new: (a) => { const name = a.name.trim(), has = personBy(name); if (has) throw `${has.name} is on the list already. Use another name.`; people.push(person(name, "", "")); return name; },
   life_person_note: (a) => { const p = personBy(a.name); if (!p) throw "That person is not in the list any more"; if (a.since && a.since !== p.at) throw "Changed on disk. Reload to see it."; p.note = a.text; return ++p.at; },
   life_gift_add: (a) => giftsOf(a, (l) => { const text = a.text.trim(); if (l.some((g) => g.text.toLowerCase() === text.toLowerCase())) throw `${text} is on the list already.`; l.splice(a.at ?? l.length, 0, { text, done: !!a.done }); }),
   life_gift_set: (a) => giftsOf(a, (l) => { const g = l.find((x) => x.text === a.text); if (!g) throw "Changed on disk. Reload to see it."; Object.assign(g, a.new !== undefined ? { text: a.new.trim() } : {}, a.done !== undefined ? { done: a.done } : {}); }),
   life_gift_remove: (a) => giftsOf(a, (l) => { const i = l.findIndex((x) => x.text === a.text); if (i < 0) throw "Changed on disk. Reload to see it."; l.splice(i, 1); }),
+  things_state: () => ({ ...things.state }),
+  things_start: () => { const s = things.state; Object.assign(s, { on: true, problem: "", step: s.done ? "look" : "get", all: s.done ? s.all : 100 }); setTimeout(() => { if (s.on) Object.assign(s, { step: "look", done: 9_300, all: 28_120, left: 75 }); }, 900); },
+  things_stop: () => { things.state.on = false; },
+  things_find: (a) => { if (!things.state.done) throw "Life OS has not looked at your photos yet. Press Find things on the Photos page."; return withThing(a.words); },
+  things_top: () => things.names.map((name, i) => ({ name, key: album.library[i]?.key ?? "", n: withThing(name).length })).filter((t) => t.n > 1),
+  things_of: (a) => { const i = album.library.findIndex((c) => c.key === a.key); return i < 0 || !things.state.done ? [] : thingsIn(i); },
   faces_state: () => ({ ...faces.state }),
   faces_start: () => { const s = faces.state; Object.assign(s, { on: true, problem: "", step: s.done ? "look" : "get", all: s.done ? s.all : 100 }); setTimeout(() => { if (s.on) { Object.assign(s, { step: "look", done: 21_400, all: 28_120, left: 34 }); faces.found = true; } }, 900); },
   faces_stop: () => { faces.state.on = false; },
   faces_clear: () => { Object.assign(faces, { found: false, state: noFaces() }); for (const w of faces.all) { w.name = w.own; w.hidden = false; } },
   faces_page: () => facesNow(),
-  faces_photos: (a) => { const w = faces.all.find((x) => x.id === a.id); return w ? album.library.filter((_, i) => (i + w.id) % 3 !== 0).slice(0, w.photos) : []; },
+  faces_photos: (a) => photosOf(a.id),
+  faces_named: () => facesNow().people.map((w) => ({ ...w, keys: photosOf(w.id).map((c) => c.key) })),
   faces_face: (a) => faceArt(a.face),
   faces_name: (a) => {
     faces.keep();
@@ -1732,7 +1851,7 @@ const handlers: Record<string, (a: A) => unknown> = {
   },
   life_put_back: (a) => { if (!takeOut(a.kept)) throw "It is not there any more"; },
   life_check_add: (a) => { checks(a.file).push(item(a.text)); },
-  life_check_set: (a) => { const it = byLine(checks(a.file, a.line), a); if (it) it.done = a.done; },
+  life_check_set: (a) => { const it = sameLine(checks(a.file, a.line), a); it.done = a.done; it.raw = `- [${a.done ? "x" : " "}] ${it.text}`; },
   life_check_edit: (a) => { const it = byLine(checks(a.file, a.line), a); if (!it) throw "The file changed. Reload and try again."; Object.assign(it, { text: a.text, raw: `- [${it.done ? "x" : " "}] ${a.text}` }); },
   life_check_remove: (a) => cut(a.file, checks(a.file, a.line), a),
   calendar_cached_at: () => 0,
@@ -1743,8 +1862,8 @@ const handlers: Record<string, (a: A) => unknown> = {
   previews_rest: () => knob("mock.saver") > 0,
   life_trip_back: (a) => { const t = trips.find((x) => x.file === a.file)!; t.back.push(...(a.things as string[]).filter((s) => !t.back.some((i) => i.text.toLowerCase() === s.toLowerCase())).map((s) => item(s))); },
 
-  updates_today: () => { const e = paper.today(topicsOf(mockSettings.updates_topics)); return e && { ...e, claude: noClaude() }; },
-  updates_make: () => paper.begin(topicsOf(mockSettings.updates_topics)),
+  updates_today: () => { const e = paper.today(topicsOf(mockSettings.updates_topics), countriesOf(mockSettings.news_countries)); return e && { ...e, claude: noClaude() }; },
+  updates_make: () => paper.begin([...topicsOf(mockSettings.updates_topics), ...countriesOf(mockSettings.news_countries)]),
   updates_more: (a) => paper.more(a.id),
   updates_less: (a) => paper.lessOf(a.topic, a.back),
   updates_keep: () => {},
@@ -1773,7 +1892,7 @@ function bigLibrary() {
   for (const [file, tag, word] of [["watch", "movie", "Planned Film"], ["games", "PC", "Planned Game"], ["reading", "manga", "Planned Manga"]]) shelves[file].push(...names(word, 30).map((n) => media(PLAN[file], n, tag)));
   for (const [kind, tag, word] of [["watched", "movie", "Seen Film"], ["read", "manga", "Seen Manga"], ["played", "", "Seen Game"]]) history[kind].push(...names(word, 60).map((n, i) => hist(n, tag, (i % 5) + 1, D(-i - 1))));
   for (const l of forYou) for (const p of l.picks) cover(p.title);
-  const games = names("Big Installed", 40).map((name, i) => ({ name, source: "steam", shop: "steam", id: String(1000 + i), art: null, icon: null, app: `steam:${name}`, played: name }));
+  const games = names("Big Installed", 400).map((name, i) => ({ name, source: "steam", shop: "steam", id: String(1000 + i), art: null, icon: null, wide: null, size: 0, app: `steam:${name}`, played: name }));
   handlers.games_installed = () => games;
   const thumbs = (kind: string, n: number) => Array.from({ length: n }, (_, k) => {
     const game = `Game ${(k % 42) + 1}`, name = `${game} ${kind} ${k}`;

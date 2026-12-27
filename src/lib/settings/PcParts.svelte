@@ -78,7 +78,9 @@
     return parts.length ? `, ${parts.join(" · ")}` : lines.length ? "" : ", nothing to do";
   }
   const spaceName = (k: string) => (k === "onedrive" ? "Jobs in OneDrive" : k === "dropbox" ? "Jobs in Dropbox" : k);
-  const jobsOff = $derived(!!info && !info.background || !!admin?.set && !admin.current);
+  /** Most people have no such scripts: then nothing speaks of them. */
+  const jobs = $derived(!!info?.tasks.spaces.length || !!admin?.set);
+  const jobsOff = $derived(jobs && (!!info && !info.background || !!admin?.set && !admin.current));
 </script>
 
 <Problem text={problem} />
@@ -93,7 +95,7 @@
     <Dictation {save} />
   </Part>
 {/if}
-<Part id="start" title="This PC" icon="/settings#start" line="Start at sign-in, small jobs" flag={jobsOff ? "Needs a look" : ""} tell="Start at sign-in, and small jobs." bind:open={opened.start}>
+<Part id="start" title="This PC" icon="/settings#start" line={jobs ? "Start at sign-in, small jobs" : "Start at sign-in"} flag={jobsOff ? "Needs a look" : ""} tell={jobs ? "Start at sign-in, and small jobs." : "Start at sign-in."} bind:open={opened.start}>
   <Row label="Start at sign-in" help={!info ? "…" : info.startup.off ? "Windows has it switched off. This switch turns it on again." : "Quietly in the tray, by the clock."}>
     {#snippet detail()}
       {#if info?.startup.command}<p class="path">{info.startup.command}</p>{/if}
@@ -102,7 +104,7 @@
       <Switch label="Start Life OS at sign-in" on={!!info.startup.command && !info.startup.off} onchange={setStartup} />
     {/if}
   </Row>
-  <Fold label="Small jobs" hint="Scripts that keep this PC in order" flag={jobsOff ? "Needs a look" : ""}>
+  {#if jobs}<Fold label="Small jobs" hint="Scripts that keep this PC in order" flag={jobsOff ? "Needs a look" : ""}>
     <Row label="Small jobs on this PC" help={!info ? "…" : info.background ? "Scripts that keep this PC in order. They run at start, after a change and every hour." : "Life OS is not in the tray, by the clock, so no jobs run. Sign in again, or start it."}>
       {#snippet detail()}
         {#each info?.tasks.spaces ?? [] as s (s.key)}
@@ -121,7 +123,7 @@
     <Row label="Jobs that need Windows permission" help={admin === null ? "…" : !admin.set ? "Set this up once, and Windows asks you once." : admin.current ? "Set up. Each of these jobs still asks you." : "Set up for an older Life OS. Update it."}>
       {#if admin && (!admin.set || !admin.current)}<button class="btn sm" disabled={settingUp} onclick={setUpAdmin}>{settingUp ? "Waiting for Windows…" : admin.set ? "Update" : "Set up"}</button>{/if}
     </Row>
-  </Fold>
+  </Fold>{/if}
 </Part>
 
 <style>

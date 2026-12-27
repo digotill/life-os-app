@@ -60,7 +60,7 @@ fn by_link(link: &str, page: &str) -> Option<(&'static Service, String)> {
 // ---- What the page gets ----
 
 /// One service that has the title. `url` is empty when the source names no page of its own: the page of the app makes a search.
-/// `how` is sub, free, ads, rent or buy; `country` is gb or br, or empty when the source does not say it; `lang` is pt or empty.
+/// `how` is sub, free, ads, rent or buy; `country` is one of the list in updates/countries.rs ("gb"), or empty when the source does not say it; `lang` is pt or empty.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 pub struct Link { service: String, url: String, how: String, country: String, lang: String, note: String }
 /// A site that has it and is not on the list: a name to read, never a link.
@@ -78,6 +78,8 @@ pub struct Episode { n: u32, service: String, url: String }
 pub struct Found {
     id: String, title: String, kind: String, name: String, state: String, year: u32, count: u32, ended: bool,
     seasons: Vec<Season>, links: Vec<Link>, others: Vec<Other>, episodes: Vec<Episode>, page: String, art: String, at: i64,
+    /// A film or series that was asked for in every country: an answer of before there was a choice knows only two, and is asked again.
+    wide: bool,
 }
 
 fn no_twins<T: PartialEq>(v: Vec<T>) -> Vec<T> { v.into_iter().fold(vec![], |mut o, x| { if !o.contains(&x) { o.push(x); } o }) }
@@ -178,15 +180,16 @@ fn from_tmdb(m: &Value, sort: &str) -> Option<(Found, Vec<String>)> {
     }, names))
 }
 
-/// The whole answer for one title: its seasons, and who has it in the two countries.
+/// The whole answer for one title: its seasons, and who has it in each country that can be chosen.
 fn from_tmdb_one(m: &Value, sort: &str) -> Option<Found> {
     let mut f = from_tmdb(m, sort)?.0;
     f.ended = matches!(m["status"].as_str(), Some("Ended" | "Canceled"));
     f.seasons = m["seasons"].as_array().into_iter().flatten().filter_map(|s| Some(Season { n: s["season_number"].as_u64().filter(|n| (1..=999).contains(n))? as u32, episodes: s["episode_count"].as_u64()?.min(9999) as u32 })).collect();
     f.seasons.sort_by_key(|s| s.n);
-    for (code, country) in [("GB", "gb"), ("BR", "br")] {
+    f.wide = true;
+    for (code, country) in crate::updates::countries::ALL.iter().map(|c| (c.id.to_uppercase(), c.id)) {
         for (list, how) in [("flatrate", "sub"), ("free", "free"), ("ads", "ads"), ("rent", "rent"), ("buy", "buy")] {
-            for p in m["watch/providers"]["results"][code][list].as_array().into_iter().flatten().take(40) {
+            for p in m["watch/providers"]["results"][code.as_str()][list].as_array().into_iter().flatten().take(40) {
                 let name = clean(p["provider_name"].as_str().unwrap_or(""), 40);
                 if name.is_empty() { continue; }
                 match by_name(&name, "watch") {
@@ -325,7 +328,7 @@ fn cache_put(f: &Found) {
     while c.len() > KEPT { let Some(old) = c.iter().min_by_key(|(_, f)| f.at).map(|(k, _)| k.clone()) else { break }; c.remove(&old); }
     if let Ok(t) = serde_json::to_string(&c) { let _ = write_atomic(&cache_file(), &t); }
 }
-fn is_fresh(f: &Found, now: i64) -> bool { now - f.at < if f.state.is_empty() { FRESH } else { DAY } }
+fn is_fresh(f: &Found, now: i64) -> bool { (f.wide || !f.state.is_empty() || !["movie", "series"].contains(&f.kind.as_str())) && now - f.at < if f.state.is_empty() { FRESH } else { DAY } }
 
 // ---- The TMDB key ----
 
@@ -554,10 +557,10 @@ mod tests {
     }
 
     #[test]
-    fn tmdb_says_who_has_it_in_the_two_countries() {
+    fn tmdb_says_who_has_it_in_each_country() {
         let f = from_tmdb_one(&made_up!("tmdb-tv-7001.json"), "tv").unwrap();
         assert_eq!(f.links.iter().map(|l| (l.service.as_str(), l.how.as_str(), l.country.as_str())).collect::<Vec<_>>(), [("netflix", "sub", "gb"), ("iplayer", "free", "gb"), ("apple", "buy", "gb"), ("globoplay", "sub", "br")]);
-        assert_eq!(f.others.iter().map(|o| (o.name.as_str(), o.how.as_str())).collect::<Vec<_>>(), [("Paramount+ Amazon Channel", "sub"), ("Sky Store", "buy")]);
+        assert_eq!(f.others.iter().map(|o| (o.name.as_str(), o.how.as_str(), o.country.as_str())).collect::<Vec<_>>(), [("Paramount+ Amazon Channel", "sub", "gb"), ("Sky Store", "buy", "gb"), ("Hulu", "sub", "us")]);
         assert_eq!(f.seasons, [Season { n: 1, episodes: 8 }, Season { n: 2, episodes: 6 }]);
         assert!(f.ended && f.links.iter().all(|l| l.url.is_empty()), "TMDB has no link into a service");
         assert_eq!((f.kind.as_str(), f.art.as_str(), f.page.as_str()), ("series", "https://image.tmdb.org/t/p/w342/abcDEF123.jpg", "https://www.themoviedb.org/tv/7001/watch"));
@@ -618,6 +621,8 @@ mod tests {
         assert!(c["a"].episodes.is_empty() && c["a"].art.is_empty());
         assert!(is_fresh(&c["a"], now) && !is_fresh(&c["a"], now + 3 * DAY));
         assert!(!is_fresh(&Found { state: "none".into(), at: now, ..Found::default() }, now + DAY), "a title that was not found is asked for sooner");
+        let film = Found { kind: "movie".into(), at: now, ..Found::default() };
+        assert!(!is_fresh(&film, now) && is_fresh(&Found { wide: true, ..film.clone() }, now) && is_fresh(&Found { state: "none".into(), ..film }, now), "an answer that knows two countries only");
         assert_eq!(cache_key("Pokémon: Ash", "anime"), cache_key("pokemon ash", "anime"));
     }
 

@@ -25,7 +25,7 @@
   type Playable = { name: string; sub?: string; path: string; rel: string };
   // `track` is off for clips, which keep no place. Clips can also be copied, renamed, added to an album and hidden.
   // `back` gives what gets the focus when the player closes, for the video that was on last.
-  let { items, start = 0, track = true, onclose, ondelete, onadd, onhide, oncopy, onrename, back, said = "" }: { items: Playable[]; start?: number; track?: boolean; onclose: () => void; ondelete?: (item: Playable) => void; onadd?: (item: Playable) => void; onhide?: (item: Playable) => void; oncopy?: (item: Playable) => void; onrename?: (item: Playable, to: string) => Promise<unknown>; back?: (item: Playable) => HTMLElement | null | undefined; said?: string } = $props();
+  let { items, start = 0, track = true, onclose, ondelete, onadd, onhide, oncopy, onrename, onedit, onpost, back, said = "" }: { items: Playable[]; start?: number; track?: boolean; onclose: () => void; ondelete?: (item: Playable) => void; onadd?: (item: Playable) => void; onhide?: (item: Playable) => void; oncopy?: (item: Playable) => void; onedit?: (item: Playable) => void; onpost?: (item: Playable) => void; onrename?: (item: Playable, to: string) => Promise<unknown>; back?: (item: Playable) => HTMLElement | null | undefined; said?: string } = $props();
   let at = 0; // where the video was when its file got a new name
   async function rename(to: string) {
     at = v?.currentTime ?? 0;
@@ -203,6 +203,8 @@
           <button class="btn sm" disabled={!subsOn || subSize >= 200} aria-label="Bigger subtitles" onclick={() => size(10)}>A+</button>
         {/if}
         {#if oncopy && !onPhone()}<span class="sub" role="status">{said}</span><button class="btn sm" onclick={() => oncopy(cur)}>Copy</button>{/if}
+        {#if onedit}<button class="btn sm" onclick={() => onedit(cur)}>Edit</button>{/if}
+        {#if onpost}<button class="btn sm" onclick={() => onpost(cur)}>Post to YouTube</button>{/if}
         {#if onadd}<button class="btn sm" onclick={() => onadd(cur)}>Add to album</button>{/if}
         {#if onhide}<button class="btn sm" onclick={() => onhide(cur)}>Hide</button>{/if}
         {#if ondelete}<button class="btn sm" onclick={() => sure.hit("del", () => ondelete(cur))}>{sure.key ? "Sure?" : "Delete"}</button>{/if}

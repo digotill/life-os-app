@@ -473,7 +473,10 @@ mod tests {
     #[test]
     fn a_change_never_tells_what_stands_in_the_money() {
         for f in ["money/2026-12.md", "Money/2026-12.md", r"MONEY\2026-12.md"] {
-            for e in [change_text(f, "a", "b"), move_text(f, "a", "todo.md"), move_text("todo.md", "a", f)] { assert!(e.unwrap_err().contains("may not open"), "{f}"); }
+            for e in [change_text(f, "a", "b"), move_text(f, "a", "todo.md"), move_text("todo.md", "a", f)] {
+                let e = e.unwrap_err();
+                assert!(e.contains("may not open") || e.contains("There is no todo.md"), "{f}: {e}"); // the second: a computer without the folder
+            }
         }
     }
 

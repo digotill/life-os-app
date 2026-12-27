@@ -52,7 +52,8 @@
   .one { position: relative; min-width: 0; }
   .one .tile { display: block; width: 100%; }
   .out .tile i { filter: grayscale(1) brightness(0.55); }
-  .in { position: absolute; top: 0; right: 0; width: 44px; height: 44px; display: grid; place-items: center; }
+  .in { position: absolute; top: 0; right: 0; width: 34px; height: 34px; display: grid; place-items: center; } /* not larger: the middle of a small picture plays it */
+  @media (max-width: 720px) { .in { width: 44px; height: 44px; } }
   .in i { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; border: 1px solid rgb(255 255 255 / 0.5); background: rgb(0 0 0 / 0.65); color: #fff; }
   .in[aria-pressed="true"] i { border-color: transparent; background: var(--accent); color: var(--accent-ink); }
   .in svg { width: 16px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }

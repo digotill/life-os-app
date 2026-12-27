@@ -37,7 +37,7 @@
 </script>
 
 <section class="banner pane selfglass dyed rise" class:low={now.known ? !p : !tall} style={look.tint} data-tell="What plays on this PC, with its buttons." aria-label={p ? `${p.playing ? "Playing now" : "Last"}: ${p.title || p.app}` : "Music"} aria-busy={!now.known}>
-  <div class="who">
+  <div class="who" class:onpic={p}>
     {#if p}
       <div class="top">
         <span>{line} {from}</span>
@@ -81,34 +81,34 @@
   /* The ground, the height and the letters are those of Banner.svelte, so the tabs of Media change without a move. */
   .banner {
     overflow-anchor: none; /* its words change in a box that keeps its height: the page must not hold on to them */
-    --deep: oklch(from var(--p) 0.27 min(c, 0.085) h); --dye: var(--deep); --focus: #fff;
-    container-type: inline-size; position: relative; display: flex; align-items: stretch; justify-content: space-between; gap: 32px; height: clamp(300px, 36vh, 400px); margin-bottom: 28px; padding: 24px 40px 26px;
-    border-radius: 26px; overflow: hidden; isolation: isolate; color: #fff; background: var(--deep); box-shadow: var(--shadow), 0 26px 50px -30px var(--deep);
+    --deep: oklch(from var(--p) 0.27 min(c, 0.085) h); --dye: var(--deep);
+    container-type: inline-size; position: relative; display: flex; align-items: stretch; justify-content: space-between; gap: 32px; height: clamp(340px, 42vh, 430px); margin-bottom: 16px; padding: 20px;
+    border-radius: 26px; overflow: hidden; isolation: isolate; background: var(--deep); box-shadow: var(--shadow), 0 26px 50px -30px var(--deep);
   }
   @keyframes come { from { opacity: 0; } }
-  .who { flex: 1; min-width: 0; max-width: 680px; display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-end; }
-  .top { display: flex; align-items: center; gap: 9px; min-width: 0; max-width: 100%; min-height: 28px; font-size: 13px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: rgb(255 255 255 / 0.86); --sel-bg: rgb(255 255 255 / 0.18); }
+  .who { position: relative; z-index: 1; min-width: 0; width: min(560px, 100%); align-self: flex-end; padding: 16px 24px 20px; border-radius: 22px; color: var(--ink); display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-end; }
+  .top { display: flex; align-items: center; gap: 9px; min-width: 0; max-width: 100%; min-height: 28px; font-size: 15px; font-weight: 700; color: var(--gold); }
   .top > span { flex: none; }
-  .top b { font-weight: 700; color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .top :global(.sel) { min-width: 0; color: #fff; letter-spacing: 0; text-transform: none; }
+  .top b { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .top :global(.sel) { min-width: 0; color: var(--ink); }
   h2 { max-width: 100%; margin: 4px 0 2px; font-family: var(--serif); font-style: italic; font-weight: 400; font-size-adjust: none; font-size: 60px; line-height: 1.12; letter-spacing: -0.01em; text-wrap: balance; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; padding-right: 0.08em; }
   h2.long { font-size: 38px; }
-  p { max-width: 100%; min-height: 1.4em; margin: 0; font-size: 17px; line-height: 1.4; color: rgb(255 255 255 / 0.92); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  p { max-width: 100%; min-height: 1.4em; margin: 0; font-size: 17px; line-height: 1.4; color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .late { animation: come 200ms var(--ease-out) 900ms backwards; }
-  .place { display: flex; align-items: center; gap: 12px; width: min(460px, 100%); height: 24px; margin-top: 8px; font-size: 13.5px; font-variant-numeric: tabular-nums; color: rgb(255 255 255 / 0.9); }
+  .place { display: flex; align-items: center; gap: 12px; width: min(460px, 100%); height: 24px; margin-top: 8px; font-size: 13.5px; font-variant-numeric: tabular-nums; color: var(--ink-soft); }
   .place > span:not(.bar) { min-width: 4ch; }
-  .bar { position: relative; flex: 1; height: 5px; border-radius: 99px; overflow: hidden; background: rgb(255 255 255 / 0.28); }
-  .bar i { position: absolute; inset: 0; border-radius: inherit; background: #fff; transform-origin: left; }
+  .bar { position: relative; flex: 1; height: 5px; border-radius: 99px; overflow: hidden; background: color-mix(in srgb, var(--ink) 20%, transparent); }
+  .bar i { position: absolute; inset: 0; border-radius: inherit; background: var(--accent); transform-origin: left; }
 
   .keys { display: flex; align-items: center; gap: 6px; min-height: 46px; margin-top: 12px; }
-  .k { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; color: #fff; transition: transform 140ms var(--ease-out), background-color 140ms var(--ease-out); }
+  .k { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; transition: transform 140ms var(--ease-out), background-color 140ms var(--ease-out); }
   .k:active { transform: scale(0.94); }
-  .k.on { background: rgb(255 255 255 / 0.24); }
+  .k.on { background: color-mix(in srgb, var(--ink) 16%, transparent); }
   svg { fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
   svg.fill { fill: currentColor; stroke: none; }
   .k svg { width: 24px; height: 24px; }
   .one { stroke-width: 1.7; }
-  .go { display: inline-flex; align-items: center; gap: 9px; min-height: 46px; margin: 0 4px; white-space: nowrap; padding: 8px 24px 8px 20px; border-radius: 999px; font-size: 18px; font-weight: 700; background: #fff; color: var(--deep); box-shadow: 0 10px 24px -12px rgb(0 0 0 / 0.6); transition: transform 140ms var(--ease-out); outline-offset: 3px; }
+  .go { display: inline-flex; align-items: center; gap: 9px; min-height: 46px; margin: 0 4px; white-space: nowrap; padding: 8px 24px 8px 20px; border-radius: 999px; font-size: 18px; font-weight: 700; background: var(--accent); color: var(--accent-ink); transition: transform 140ms var(--ease-out); outline-offset: 3px; }
   .keys > .go:first-child { margin-left: 0; }
   .keys > .k:first-child { margin-left: -11px; } /* its drawing stands under the words, not its round ground */
   .go svg { width: 18px; }
@@ -116,25 +116,28 @@
   .words { display: grid; }
   .words > * { grid-area: 1 / 1; }
   .off { visibility: hidden; }
-  @media (hover: hover) and (pointer: fine) { .k:hover { background: rgb(255 255 255 / 0.16); } .k.on:hover { background: rgb(255 255 255 / 0.32); } .go:hover { transform: translateY(-1px); } .go:hover:active { transform: scale(0.97); } }
+  @media (hover: hover) and (pointer: fine) { .k:hover { background: var(--hover); } .k.on:hover { background: color-mix(in srgb, var(--ink) 24%, transparent); } .go:hover { transform: translateY(-1px); } .go:hover:active { transform: scale(0.97); } }
   .vol { display: flex; align-items: center; gap: 8px; margin-left: 14px; }
   .vol svg { width: 22px; height: 22px; }
   .vol input { width: 96px; }
   .banner input { flex: 1; min-width: 0; height: 24px; margin: 0; appearance: none; background: none; cursor: pointer; }
-  .banner input::-webkit-slider-runnable-track { height: 5px; border-radius: 99px; background: linear-gradient(90deg, #fff calc(var(--at) * 100%), rgb(255 255 255 / 0.28) 0); }
-  .banner input::-webkit-slider-thumb { appearance: none; width: 15px; height: 15px; margin-top: -5px; border-radius: 50%; background: #fff; box-shadow: 0 2px 6px rgb(0 0 0 / 0.35); }
+  .banner input::-webkit-slider-runnable-track { height: 5px; border-radius: 99px; background: linear-gradient(90deg, var(--accent) calc(var(--at) * 100%), color-mix(in srgb, var(--ink) 20%, transparent) 0); }
+  .banner input::-webkit-slider-thumb { appearance: none; width: 15px; height: 15px; margin-top: -5px; border-radius: 50%; background: var(--accent); box-shadow: 0 2px 6px rgb(0 0 0 / 0.35); }
 
   /* Nothing plays: the room of the music and one line, no more (the user). */
   .low { height: 150px; }
-  .beside { flex: none; position: relative; width: clamp(240px, 42%, 600px); margin: -24px -40px -26px 0; }
+  .low .who { flex: 1; padding: 0 16px 6px; color: #fff; }
+  .low p { color: rgb(255 255 255 / 0.92); }
+  .beside { flex: none; position: relative; width: clamp(240px, 42%, 600px); margin: -20px -20px -20px 0; }
   .room { position: absolute; inset: 0; }
   .room :global(.art), .room :global(svg) { height: 100%; aspect-ratio: auto; }
   .own { position: absolute; left: -24px; bottom: 34px; height: 52%; aspect-ratio: 1; border-radius: 12px; box-shadow: 0 22px 44px -18px rgb(0 0 0 / 0.75), 0 0 0 1px rgb(255 255 255 / 0.12); }
   @container (max-width: 820px) { .own { display: none; } .vol { margin-left: 4px; } }
   @container (max-width: 640px) { .banner:not(.low) .beside { display: none; } }
   @media (max-width: 720px) {
-    .banner:not(.low) { height: 250px; }
-    .banner { margin-bottom: 24px; padding: 16px 18px; }
+    .banner:not(.low) { height: 290px; padding: 10px; }
+    .who { padding: 10px 14px 12px; border-radius: 16px; }
+    .banner { margin-bottom: 12px; padding: 16px 18px; border-radius: 22px; }
     h2 { margin: 2px 0 0; font-size: 42px; }
     h2.long { font-size: 26px; }
     p { font-size: 16px; }

@@ -79,7 +79,7 @@
       {#if trouble}<span class="bad">{trouble}</span>
       {:else if !f}{known?.problem ?? ""}
       {:else if line}
-        {line.text}{#each line.who as w, i (typeof w === "string" ? w : w.id)}{i ? joint(i, line.who.length) : " "}{#if typeof w === "string"}{w}{:else}<button onclick={() => open(w)}>{w.name}</button>{/if}{/each}{line.end}
+        {line.text}{#each line.who as w, i (typeof w === "string" ? w : w.id)}{i ? joint(i, line.who.length).replace(",", "") : " "}<span class="who">{#if typeof w === "string"}{w}{:else}<button onclick={() => open(w)}>{w.name}</button>{/if}{i < line.who.length - 2 ? "," : ""}</span>{/each}{line.end}
         {#if f.state === "key"}{#if onPhone()}Add it in Settings on the laptop.{:else}<a href="/settings#s-watch">How to get one</a>{/if}{/if}
         {notes.join(" ")}
         {#if !small && f.state === "" && source(k) === "TMDB"}<span class="from">From TMDB and JustWatch.</span>{/if}
@@ -107,6 +107,7 @@
   .next input::-webkit-inner-spin-button { appearance: none; margin: 0; }
   .line { flex: 1 1 260px; min-width: 0; margin: 0; font-size: 13px; line-height: 1.45; color: var(--ink-soft); text-wrap: pretty; }
   .line :is(button, a) { margin: -4px 0; padding: 4px 0; color: var(--ink); font-size: inherit; text-decoration: underline; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); }
+  .who { white-space: nowrap; } /* a comma never starts a line */
   .from { color: var(--ink-faint); }
   .bad { color: var(--accent); }
   .small { gap: 4px 12px; min-height: 32px; }

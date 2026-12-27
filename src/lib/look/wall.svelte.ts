@@ -143,6 +143,7 @@ export function dress() {
   const el = document.documentElement, id = idNow(), pic = !!fileOf(id, true);
   el.dataset.bg = pic ? "pic" : isFlat(id) ? id : "plain";
   el.dataset.look = kindNow();
+  el.dataset.font = prefs.font;
   el.toggleAttribute("data-film", !!wall.scene);
   el.style.setProperty("--clear", clearAs(clearNow()));
 }

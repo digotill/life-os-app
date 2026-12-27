@@ -111,11 +111,11 @@
   .track { height: 7px; border-radius: 7px; background: color-mix(in srgb, var(--accent-ink) 24%, transparent); overflow: hidden; }
   .track i { display: block; height: 100%; border-radius: 7px; background: var(--fill-label); transform-origin: left; }
   .lens { --glide: var(--accent-ink); --glide-shadow: none; --rest: color-mix(in srgb, var(--accent-ink) 16%, transparent); display: flex; gap: 8px; }
-  .lens button { min-height: 36px; padding: 4px 16px; border-radius: 999px; font-weight: 700; white-space: nowrap; color: inherit; transition: color 150ms var(--ease-out); }
+  .lens button { flex: 0 1 96px; min-height: 36px; padding: 4px 0; border-radius: 999px; font-weight: 700; white-space: nowrap; color: inherit; transition: color 150ms var(--ease-out); }
   .lens button[aria-checked="true"] { color: var(--accent); }
   .go { display: flex; align-items: center; gap: 16px; }
   .what { min-width: 0; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.3; max-height: 2.6em; margin-block: -6px; overflow-wrap: anywhere; animation: roll 140ms var(--ease-out); }
-  .b { display: grid; place-items: center; min-height: 42px; padding: 6px 22px; border-radius: 999px; font-weight: 700; background: var(--accent-ink); color: var(--accent); transition: transform 160ms var(--ease-out); }
+  .b { flex: none; display: grid; place-items: center; min-height: 42px; padding: 6px 22px; border-radius: 999px; font-weight: 700; background: var(--accent-ink); color: var(--accent); transition: transform 160ms var(--ease-out); }
   .b::before { content: "Stop, keep the minutes" / ""; grid-area: 1 / 1; visibility: hidden; } /* as wide as its longer words, also when it says Start */
   .roll { display: inline-flex; align-items: center; gap: 8px; grid-area: 1 / 1; animation: roll 140ms var(--ease-out); }
   .b:active { transform: scale(0.96); }

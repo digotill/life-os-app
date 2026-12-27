@@ -55,11 +55,14 @@ pub(super) fn lines(text: &str) -> Vec<(String, &str)> {
 }
 
 impl Rules {
-    pub fn parse(words: &str) -> Self {
+    #[cfg(test)]
+    pub fn parse(words: &str) -> Self { Self::of(words, true) }
+    /// `slash`: whether "slash review" writes /review (the setting `dictation_commands`).
+    fn of(words: &str, slash: bool) -> Self {
         let mut r = Rules::default();
         for (section, l) in lines(words) {
             // Typed fixes and the spell checker's own words: for the page, never for speech.
-            if section == TYPING || section == SPELLING {
+            if section == TYPING || section == SPELLING || section == "commands" && !slash {
                 continue;
             }
             if section == PRIORITISE {
@@ -153,8 +156,9 @@ pub(super) fn old_dir() -> PathBuf {
 
 /// The rules, read again when his word file changed, so edits need no restart. While it cannot be read the last ones stay.
 pub fn rules() -> std::sync::Arc<Rules> {
-    static CACHE: Mutex<Option<(SystemTime, std::sync::Arc<Rules>)>> = Mutex::new(None);
-    let now = std::fs::metadata(super::own::path()).and_then(|m| m.modified()).unwrap_or(SystemTime::UNIX_EPOCH);
+    static CACHE: Mutex<Option<((SystemTime, bool), std::sync::Arc<Rules>)>> = Mutex::new(None);
+    let slash = super::settings()["dictation_commands"].as_bool().unwrap_or(true);
+    let now = (std::fs::metadata(super::own::path()).and_then(|m| m.modified()).unwrap_or(SystemTime::UNIX_EPOCH), slash);
     let mut c = CACHE.lock().unwrap();
     if let Some((s, r)) = c.as_ref() {
         if *s == now {
@@ -163,9 +167,9 @@ pub fn rules() -> std::sync::Arc<Rules> {
     }
     let list = match super::own::read() {
         Ok(t) => t,
-        Err(_) => return c.as_ref().map_or_else(|| std::sync::Arc::new(Rules::parse(&super::own::whole(""))), |(_, r)| r.clone()),
+        Err(_) => return c.as_ref().map_or_else(|| std::sync::Arc::new(Rules::of(&super::own::whole(""), slash)), |(_, r)| r.clone()),
     };
-    let r = std::sync::Arc::new(Rules::parse(&list));
+    let r = std::sync::Arc::new(Rules::of(&list, slash));
     *c = Some((now, r.clone())); // written meanwhile: then it is read once more
     r
 }
@@ -396,6 +400,7 @@ mod tests {
         // Seen by the checks of version 13.
         assert_eq!(r.fix("the win win hawk styler, the time plate and the apt updates"), "the windhawk styler, the time played and the app updates");
         assert_eq!(r.fix("run slash code review now"), "run /code-review now");
+        assert_eq!(Rules::of(&crate::dictation::own::whole(""), false).fix("run slash test now"), "run slash test now");
         assert_eq!(r.fix("edit claude dot md"), "edit CLAUDE.md");
         assert_eq!(r.fix("ask leovana"), "ask Leovanna");
         // Seen from Parakeet on the user's Portuguese dictations.

@@ -32,6 +32,7 @@
   import { prefs, setPref } from "$lib/prefs.svelte";
   import YourWords from "$lib/settings/YourWords.svelte";
   import Backup from "$lib/settings/Backup.svelte";
+  import HomeFolder from "$lib/settings/HomeFolder.svelte";
   import Health from "$lib/settings/Health.svelte";
   import MusicFolders from "$lib/media/MusicFolders.svelte";
   import Services from "$lib/settings/Services.svelte";
@@ -53,6 +54,7 @@
 
   let info = $state<Info | null>(null);
   let problem = $state("");
+  let home = $state(""); // the folder of all files
   const fail = (e: unknown) => (problem = String(e));
 
   async function loadInfo() {
@@ -69,6 +71,11 @@
   // ---- You: saved in settings.json ----
 
   const save = (k: Parameters<typeof setPref>[0], v: never) => setPref(k, v).then(() => (problem = ""), fail);
+  let named = $state<string>(); // a name that did not save stays in its field
+  async function keepName(v: string) {
+    named = v;
+    try { await setPref("name", v.trim()); if (named === v) named = undefined; problem = ""; } catch (e) { fail(e); }
+  }
   // ---- Which parts are open, and the search ----
   const kept: { open?: Record<string, boolean> } = remember("settings", () => ({ open: before ?? { ...opened } }));
   const FIRST = "app"; // the part that is open at first
@@ -237,7 +244,7 @@
 
 <Part id="pages" {...part("pages")} line="Your name and the morning page" tell="Your name, and the morning page." bind:open={opened.pages}>
   <Row label="Your name" help="For the greeting. Empty says friend.">
-    <input class="field name" aria-label="Your name" maxlength="60" placeholder="Your name" value={prefs.name} onchange={(e) => save("name", e.currentTarget.value.trim() as never)} />
+    <input class="field name" aria-label="Your name" maxlength="60" placeholder="Your name" value={named ?? prefs.name} onchange={(e) => keepName(e.currentTarget.value)} />
   </Row>
   <Row label="Morning page" help="Your day on one page, at the first open before noon.">
     <button class="link" onclick={() => (morning.open = true)}>Show it now</button>
@@ -268,8 +275,9 @@
 
   {#if PHONE}<PhonePart bind:open={opened.phone} onerror={fail} />{/if}
 
-  <Part id="data" {...part("data")} line="A copy of everything, and a check" tell="The backup of your files, and a check of them." bind:open={opened.data}>
-    <Backup onerror={fail} />
+  <Part id="data" {...part("data")} line="Where they are, a copy, and a check" tell="Where your files are, their backup, and a check of them." bind:open={opened.data}>
+    <HomeFolder bind:path={home} onerror={fail} />
+    <Backup {home} onerror={fail} />
     <Health onerror={fail} />
   </Part>
 
@@ -293,7 +301,14 @@
   </Fold>{/if}
 </Part>
 
-{#if q.trim() && !onPhone}<PcParts />{/if}
+{#if q.trim()}
+  <Part id="walls" title="Wallpapers" icon="/settings/wallpapers" line="The picture, the colours and the glass" tell="The picture, the colours and the glass.">
+    <Row label="Wallpaper and look" help="Dark mode or light mode, the colour palette, the glass and how see-through it is, the picture behind every page with its brightness and contrast, and the slow scenes, the screen saver.">
+      <a class="btn sm" href="/settings/wallpapers" aria-label="Open Wallpapers">Open</a>
+    </Row>
+  </Part>
+  {#if !onPhone}<PcParts />{/if}
+{/if}
 </div>
 {#if found === 0}<p class="none">Nothing in Settings has these words.</p>{/if}
 </div>

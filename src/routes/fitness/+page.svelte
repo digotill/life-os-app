@@ -17,9 +17,9 @@
   import Strip from "$lib/viz/Strip.svelte";
   import {
     readRoutines, readSessions, unreadDays, saveRoutines, saveSession, volume, streak, weeklyVolume, bestSet, monday, target, nextGym, lastDone,
-    same, kg, bigKg, ago, day, e1rm, type Routine, type Session,
+    same, kg, bigKg, ago, day, e1rm, type Routine, type Session, type Set,
   } from "$lib/gym/gym";
-  import { before, climb, fillWorkout, keptDate, liftsOf, numberOf, setsText, setText } from "$lib/gym/live";
+  import { before, climb, fillWorkout, keptDate, liftsOf, numberOf, setsOf, setsText, setText, yearToo } from "$lib/gym/live";
   import { nextUp, plansOf, whenSaid } from "$lib/gym/days";
   import { opensAt, opensOnNew } from "$lib/shell/new.svelte";
   import { dayNow } from "$lib/home/day.svelte";
@@ -94,7 +94,8 @@
 
   // One formatter per options: toLocaleDateString builds a new one on every call, slow on a long history.
   const fmts = new Map<string, Intl.DateTimeFormat>();
-  const fmt = (date: string, o: Intl.DateTimeFormatOptions) => {
+  const fmt = (date: string, own: Intl.DateTimeFormatOptions) => {
+    const o = yearToo(date, today.now, own);
     const k = JSON.stringify(o);
     if (!fmts.has(k)) fmts.set(k, new Intl.DateTimeFormat("en-GB", o));
     return fmts.get(k)!.format(day(date));
@@ -131,7 +132,7 @@
   const run = $derived(streak(sessions, noon));
   const lifted = $derived(thisWeek.reduce((a, s) => a + volume(s), 0));
   const record = $derived.by(() => { // the newest record, for the closed list of lifts
-    for (const s of history) for (const e of s.exercises) { const x = e.sets.find((x) => x.pr); if (x) return `${e.name}, ${setText(x)}`; }
+    for (const s of history) for (const e of s.exercises) { const x = setsOf(s, e.name).filter((x) => x.pr).reduce((a: Set | null, b) => (a && e1rm(a) >= e1rm(b) ? a : b), null); if (x) return `${e.name}, ${setText(x)}`; }
     return "";
   });
   // With days in the plan: what is done and what is still to come this week. Without: each routine once.
@@ -277,10 +278,10 @@
   const shown = $derived.by(() => { const v = view; return v.k === "session" ? sessions.find((s) => s.date === v.date && s.n === v.n) : undefined; });
   const lift = $derived(view.k === "exercise" ? (view as { name: string }).name : "");
   const liftLog = $derived(sessions.flatMap((s) => {
-    const e = s.exercises.find((x) => same(x.name, lift));
-    if (!e) return [];
-    const top = e.sets.reduce((a, b) => (b.kg > a.kg || (b.kg === a.kg && b.reps > a.reps) ? b : a));
-    return [{ date: s.date, n: s.n, top, most: Math.max(...e.sets.map((x) => x.reps)), pr: e.sets.some((x) => x.pr), sets: e.sets }];
+    const sets = setsOf(s, lift);
+    if (!sets.length) return [];
+    const top = sets.reduce((a, b) => (b.kg > a.kg || (b.kg === a.kg && b.reps > a.reps) ? b : a));
+    return [{ date: s.date, n: s.n, top, most: Math.max(...sets.map((x) => x.reps)), pr: sets.some((x) => x.pr), sets }];
   }));
 </script>
 
@@ -297,7 +298,7 @@
 {:else if view.k === "session" && shown}
   {@const s = shown}
   <header class="page-head">
-    <div>
+    <div class="under">
       <h1 class="page-title own rise" style="--d: 40ms">{s.routine || "Free"} session</h1>
       <p class="page-sub rise" style="--d: 70ms">{fmt(s.date, { weekday: "long", day: "numeric", month: "long", year: "numeric" })} · {s.exercises.length} {s.exercises.length === 1 ? "exercise" : "exercises"} · {nSets(s)} {nSets(s) === 1 ? "set" : "sets"} · {bigKg(volume(s))} kg{prCount(s) ? ` · ${prCount(s)} PR` : ""}</p>
     </div>
@@ -363,7 +364,7 @@
           <button class="btn go" class:pri={!hero} disabled={!loaded && !draft} onclick={act}>
             <svg viewBox="0 0 16 16" aria-hidden="true"><path class="full" d="M5 3.4v9.2l7.4-4.6z" /></svg>{go}
           </button>
-          {#if !draft}<button class="other" aria-expanded={picking} disabled={!loaded} onclick={() => (picking = !picking)}>Other workout</button>{/if}
+          {#if !draft && (hero || routines.length)}<button class="other" aria-expanded={picking} disabled={!loaded} onclick={() => (picking = !picking)}>Other workout</button>{/if}
           {#if picking}
             <!-- Grows from the button that opened it. -->
             <div class="picker float" data-tell="Pick a routine, or go on with today's." data-real="A finished workout goes into your log." transition:card>
@@ -448,7 +449,7 @@
       {#if history.length > histN}<button class="more" onclick={() => (histN += 20)}>Load more</button>{/if}
     {:else if !loaded}<Skeleton id="sessions" lines={6} h={300} />{:else}<p class="empty">No workouts yet.</p>{/if}
   </Fold>
-  <Fold name="Weight you lifted" hint={peak ? `${bigKg(lifted)} kg this week, ${bigKg(peak)} kg in your best of 8` : ""} bind:open={folds.weight}>
+  <Fold name="Weight you lifted" hint={peak ? `${bigKg(lifted)} kg this week. Best of the last 8 weeks: ${bigKg(peak)} kg` : ""} bind:open={folds.weight}>
     {#if history.length}
       <Bars id="gym-volume" bars={weeks.map((w, i) => ({ value: w.value, hi: i === weeks.length - 1, label: i === weeks.length - 1 ? "This week" : fmt(w.week, { day: "numeric", month: "short" }), title: `Week of ${fmt(w.week, { day: "numeric", month: "short" })}: ${bigKg(w.value)} kg` }))} />
     {:else if !loaded}<Skeleton id="gym-weight" lines={4} h={200} />{:else}<p class="empty">All you lift in a week will stand here, added up.</p>{/if}
@@ -457,6 +458,7 @@
 
 <style>
   .own { flex: 0 1 auto; white-space: normal; overflow-wrap: anywhere; } /* a name the user gave: it may be long */
+  .page-head > .under { display: block; } /* the line with the numbers is long too: beside it the name had room for a few letters */
   .actions { position: relative; z-index: 3; display: flex; gap: 8px; flex: none; }
   .primary, .ghost {
     display: inline-flex; align-items: center; gap: 8px;
@@ -468,7 +470,8 @@
   .primary:active, .ghost:active { transform: scale(0.97); }
 
   .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-bottom: 14px; }
-  .two :global(.lead) { align-items: stretch; position: relative; z-index: 3; } /* its list of routines opens over what stands below */
+  .two :global(.lead) { align-items: stretch; position: relative; }
+  .two :global(.lead:has(.picker)) { z-index: 3; } /* its list of routines opens over what stands below */
   .two .panel { margin: 0; }
   .list { margin: 4px 0 0; padding: 0; list-style: none; }
   .list li { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 36px; border-top: 1px solid color-mix(in srgb, var(--accent-ink) 18%, transparent); overflow-wrap: anywhere; }
@@ -498,7 +501,8 @@
 
   .month { max-width: 420px; margin: 2px 0 10px; }
   .grew { flex: none; }
-  .blank { position: relative; z-index: 3; align-items: center; justify-content: center; text-align: center; }
+  .blank:has(.picker) { z-index: 3; } /* only then: a card with a z-index paints its glass over its own edge */
+  .blank { position: relative; align-items: center; justify-content: center; text-align: center; }
   .blank p { margin: 6px 0 0; max-width: 40ch; color: var(--ink-soft); }
   .blank :global(.art) { margin: 0; }
 

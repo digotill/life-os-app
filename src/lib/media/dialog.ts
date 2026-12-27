@@ -85,15 +85,22 @@ export function stands(node: HTMLElement, scroll = true) {
 /** A page inside the page, such as an open series: it opens at the top, Tab starts in it, and on the way back the page stands where it was
     (`was`, leftAt() of $lib/motion) and the cover with this `data-grow` has the focus again. */
 export function inner(node: HTMLElement, { was, grow = "" }: { was: number; grow?: string }) {
-  const pane = () => node.closest("main"), page = here(), path = pathOf(page);
+  const pane = () => node.closest("main"), page = here(), path = pathOf(page), round = node.parentElement;
   pane()?.scrollTo(0, 0);
   const lost = () => !document.activeElement || document.activeElement === document.body;
   node.tabIndex = -1;
   node.style.outline = "none";
   queueMicrotask(() => { if (lost() || !node.contains(document.activeElement)) node.focus({ preventScroll: true }); });
   return {
+    /** Another title in the same place: it starts at the top too, and the way back leads to its cover. */
+    update(next: { grow?: string }) {
+      if ((next.grow ?? "") === grow) return;
+      grow = next.grow ?? "";
+      pane()?.scrollTo(0, 0);
+      if (lost() || !node.contains(document.activeElement)) node.focus({ preventScroll: true });
+    },
     destroy() {
-      const box = pane();
+      const box = pane() ?? round?.closest("main"); // Svelte takes the node out first; what stood round it is still in the page, in either half
       requestAnimationFrame(() => {
         if (pathOf(page) !== path) return; // he left for another page
         box?.scrollTo(0, was);

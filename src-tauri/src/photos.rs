@@ -252,7 +252,7 @@ fn drop_grey(p: &mut Photos, dir: &Path) -> bool {
 /// The key a preview file is named after; None for any other file.
 fn preview_key(name: &str) -> Option<&str> { name.strip_suffix(".jpg").map(|n| n.split_once('-').filter(|(_, of)| *of == "full" || of.starts_with("face-")).map_or(n, |x| x.0)).filter(|k| key_ok(k)) }
 
-/// Takes away the previews no picture or clip has any more. One of a photo that was hidden on the other machine, or
+/// Takes away the previews no picture, clip or video of the library has any more. One of a photo that was hidden on the other machine, or
 /// moved before it was hidden, would else stay readable here. A half made one goes when it is an hour old.
 fn sweep_previews(made: &[PathBuf], keys: &std::collections::HashSet<&str>) {
     let half = |f: &Path, n: &str| n.ends_with(".part.jpg") && fs::metadata(f).and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|e| e.as_secs() > 3600));
@@ -286,7 +286,8 @@ pub fn photos_scan(app: tauri::AppHandle, mark: Option<String>) -> Option<News> 
     };
     if dir.is_dir() {
         let clips: Vec<Clip> = ["clips", "shots"].iter().flat_map(|k| crate::captures::all(k).unwrap_or_default().into_iter().flat_map(|f| f.scan(*k == "shots"))).collect();
-        sweep_previews(&made, &keys.iter().map(String::as_str).chain(clips.iter().map(|c| c.key.as_str())).collect());
+        let videos = crate::library::video_keys(&crate::library::media_dir());
+        sweep_previews(&made, &keys.iter().chain(&videos).map(String::as_str).chain(clips.iter().map(|c| c.key.as_str())).collect());
     }
     news
 }

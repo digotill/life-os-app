@@ -38,8 +38,8 @@ pub fn parse_probe(json: &str) -> Option<Probe> {
 }
 
 fn ext(p: &Path) -> String { p.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase() }
-fn video_ok(p: &Probe) -> bool { match p.video.as_str() { "h264" => matches!(p.pix.as_str(), "" | "yuv420p" | "yuvj420p"), "vp9" | "av1" => true, _ => false } }
-fn audio_ok(p: &Probe) -> bool { matches!(p.audio.as_str(), "" | "aac" | "mp3" | "opus") }
+pub(crate) fn video_ok(p: &Probe) -> bool { match p.video.as_str() { "h264" => matches!(p.pix.as_str(), "" | "yuv420p" | "yuvj420p"), "vp9" | "av1" => true, _ => false } }
+pub(crate) fn audio_ok(p: &Probe) -> bool { matches!(p.audio.as_str(), "" | "aac" | "mp3" | "opus") }
 fn container_ok(ext: &str, p: &Probe) -> bool { match ext { "mp4" | "m4v" | "mov" => p.container.contains("mp4"), "webm" => p.container.contains("webm"), _ => false } }
 
 /// What stops the file playing, like `MKV container, HEVC video`; empty when it plays. Without a probe only the extension counts.
@@ -92,7 +92,7 @@ fn within(mut c: Command, limit: Duration) -> Result<Option<Vec<u8>>, ()> {
 }
 
 /// `Err` when ffprobe gave no answer in time.
-fn run_probe(path: &Path) -> Result<Option<Probe>, ()> {
+pub(crate) fn run_probe(path: &Path) -> Result<Option<Probe>, ()> {
     let Some(exe) = tool("ffprobe") else { return Ok(None) };
     let mut c = Command::new(exe);
     c.args(ONE_FILE).args(["-v", "error", "-show_entries", "format=format_name,duration:stream=codec_type,codec_name,pix_fmt", "-of", "json"]).arg(path);

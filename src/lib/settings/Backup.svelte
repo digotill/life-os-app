@@ -10,7 +10,8 @@
   import { fmtDate, fmtTime } from "$lib/fmt";
 
   type Backup = { path: string; size: number; at: number; files: number };
-  let { onerror }: { onerror: (e: unknown) => void } = $props();
+  let { home, onerror }: { /** the folder of all files: a backup in it is lost with them */ home: string; onerror: (e: unknown) => void } = $props();
+  const low = (p: string) => p.replaceAll("/", "\\").replace(/\\+$/, "").toLowerCase() + "\\";
   let dir = $state("");
   let last = $state<Backup | null>(null);
   let busy = $state(false);
@@ -41,13 +42,13 @@
   const when = (ms: number) => { const d = new Date(ms); return `${fmtDate(d, { day: "numeric", month: "short", year: "numeric" })} at ${fmtTime(d, { hour: "2-digit", minute: "2-digit" })}`; };
 </script>
 
-<Row label="Backup" help="A copy of the whole Life OS folder, as one file. Keep it outside OneDrive, so one mistake there can't take both.">
+<Row label="Backup" help="A copy of the whole Life OS folder, as one file. Keep it outside the folder above, so one mistake there can't take both.">
   {#snippet detail()}
     <p class="path">{dir || "…"}</p>
     <p class="last" class:old={last && days(last.at) >= BACKUP_DAYS}>
       {#if last}Last backup {when(last.at)} · {bytes(last.size)}{#if days(last.at) >= BACKUP_DAYS} · {days(last.at)} days ago{/if}{:else}No backup here yet.{/if}
     </p>
-    {#if /[\\/]OneDrive\b/i.test(dir)}<p class="last old">This folder is in OneDrive too. A folder outside it is safer.</p>{/if}
+    {#if home && dir && low(dir).startsWith(low(home))}<p class="last old">This folder is beside your files. One outside {home} is safer.</p>{/if}
     {#if said}<p class="said" role="status" in:fade={{ duration: 120 }}>{said}</p>{/if}
   {/snippet}
   <button class="btn sm" onclick={pick}>Change folder</button>

@@ -17,7 +17,7 @@
   import { lists as readLists, createList, renameList, archiveList, addCheck, setCheck, editCheck, removeCheck, pinList, clearList, type List } from "$lib/life/life";
   import type { Item } from "$lib/plan";
   import { ymd } from "$lib/plan-logic";
-  import { hold } from "$lib/mind/autosave";
+  import { hold, saveAll as saveRows } from "$lib/mind/autosave";
   import { finder, wordsOf } from "$lib/mind/notes-logic";
   import { find, lookEverywhere } from "$lib/mind/find.svelte";
   import { swapKind } from "$lib/mind/swap";
@@ -75,6 +75,12 @@
   /** One at a time: Enter in the name also takes the focus from it, and must not make the list twice. */
   let chain: Promise<unknown> = Promise.resolve();
   const inLine = (f: () => Promise<boolean>) => { const next = chain.then(f); chain = next; return next; };
+  /** Shows at once. The write takes the line as the one before it left it, so a second press is no change from elsewhere. */
+  function check(l: List, it: Item) {
+    const done = !it.done, same = (i: Item) => i.line === it.line && i.text === it.text;
+    lists = lists.map((x) => (x.file === l.file ? { ...x, items: x.items.map((i) => (same(i) ? { ...i, done } : i)) } : x));
+    return inLine(() => run(() => setCheck(l.file, lists.find((x) => x.file === l.file)?.items.find(same) ?? it, done)));
+  }
   /** The name is in the file. The first one of a new list makes that list. */
   const saveName = () => inLine(async () => {
     const to = name.trim().replace(/\s+/g, " ");
@@ -124,7 +130,7 @@
   onDestroy(saveLeft);
   async function close() {
     if (nameless()) return false;
-    if (!(await save())) return false;
+    if (!(await saveRows()) || !(await save())) return false; // a line that is being edited too
     big = null;
   }
   closes(() => big !== null, close);
@@ -135,7 +141,7 @@
     if (await save()) box.querySelector<HTMLInputElement>(".add input")?.focus();
   }
   async function leave(how: (l: List) => Promise<unknown>) {
-    if (!(await save()) || !open) return;
+    if (!(await saveRows()) || !(await save()) || !open) return;
     if (await run(() => how(open))) { big = null; away?.load(); }
   }
 
@@ -151,7 +157,7 @@
 </script>
 
 {#snippet tile(l: List, i: number, first: boolean)}
-  <ListTile {l} {words} open={full.has(l.file)} rise={first && i < 12} delay={90 + i * 25} onopen={() => read(l)} onpin={() => pin(l)} onturn={() => full.turn(l.file)} ontick={(it) => run(() => setCheck(l.file, it, !it.done))} />
+  <ListTile {l} {words} open={full.has(l.file)} rise={first && i < 12} delay={90 + i * 25} onopen={() => read(l)} onpin={() => pin(l)} onturn={() => full.turn(l.file)} ontick={(it) => check(l, it)} />
 {/snippet}
 
 {#snippet fresh()}<button class="btn pri" onclick={() => show(null)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>New list</button>{/snippet}
@@ -185,7 +191,7 @@
       {@const l = open}
       <div class="lines" class:long={l.items.length > 40} data-found data-tell="Every line of the list; tick, change or delete one.">
         {#each l.items.slice(0, built) as it (it.line)}
-          <TaskRow {it} {today} full dated={false} ontoggle={() => run(() => setCheck(l.file, it, !it.done))} onremove={() => run(() => removeCheck(l.file, it))} onedit={(x) => edit(l, it, x)} />
+          <TaskRow {it} {today} full dated={false} ontoggle={() => check(l, it)} onremove={() => run(() => removeCheck(l.file, it))} onedit={(x) => edit(l, it, x)} />
         {/each}
         {#if l.items.length > built}<span class="next" use:grow={() => (built += 30)}></span>{/if}
       </div>

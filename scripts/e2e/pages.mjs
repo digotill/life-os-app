@@ -1,6 +1,6 @@
 // Times page changes in the hidden browser (scripts/dev/browser.sh) on a built app with a big library.
 // Build and serve first: VITE_MOCK=1 npx vite build; node scripts/e2e/bench-serve.mjs 1511 build <pictures>
-// Usage: node pages.mjs <port> [--runs 5] [--menu side] [--slow 4] [--only "journal > watch"] [--json out.json] [--why "watch > read"]
+// Usage: node pages.mjs <port> [--runs 5] [--menu side] [--slow 4] [--only "plan > watch"] [--json out.json] [--why "watch > read"]
 //        (--menu names: every name of the sidebar one after the other, there and back. --who: what each frame over 50 ms was made of. --why: what the browser spent that change on. --slow: the processor that many times slower. --menu side: the sidebar, any page to any page)
 // wait: press to the first moving frame (the old page stands still). gap: the longest frame gap while the page moves.
 // longest, over 16, over 50: every frame drawn from the press to 100 ms after the move, the wait too.
@@ -44,12 +44,12 @@ new MutationObserver(() => {
 
 // [name, selector of the tab, address it must reach]. Each follows the one before.
 const sub = (p) => [`a[data-sub="${p}"]`, p], name = (id, p) => [`a[data-area="${id}"]`, p]; // a name opens the tab it was left on
-const NAMES = { updates: "/updates", calendar: "/calendar/", plan: "/plan", wellbeing: "/wellbeing/", fitness: "/fitness", money: "/money", shopping: "/shopping", learning: "/learning", media: "/media/", photos: "/photos", journal: "/journal", notes: "/notes", jarvis: "/jarvis", pc: "/pc/", overview: "/" };
+const NAMES = { calendar: "/calendar/", plan: "/plan", wellbeing: "/wellbeing/", fitness: "/fitness", money: "/money", shopping: "/shopping", learning: "/learning", media: "/media/", photos: "/photos", notes: "/notes", jarvis: "/jarvis", pc: "/pc/", overview: "/" };
 // There and back: on the way back the last few pages are still alive (lib/shell/keep.svelte.ts), the first ones are built again.
 const HOPS = names ? [...Object.entries(NAMES).map(([id, to]) => [id, ...name(id, to)]), ...Object.entries(NAMES).reverse().slice(1).map(([id, to]) => [`${id} back`, ...name(id, to)])] : side ? [
-  ["journal > watch", ...name("media", "/media/watch")], ["watch > read", ...sub("/media/read")], ["read > journal", ...name("journal", "/journal")], ["journal > read", ...name("media", "/media/read")],
+  ["plan > watch", ...name("media", "/media/watch")], ["watch > read", ...sub("/media/read")], ["read > plan", ...name("plan", "/plan")], ["plan > read", ...name("media", "/media/read")],
   ["read > watch", ...sub("/media/watch")], ["watch > photos", ...name("photos", "/photos")], ["photos > clips", ...sub("/photos/clips")], ["clips > notes", ...name("notes", "/notes")],
-  ["notes > clips", ...name("photos", "/photos/clips")], ["clips > photos", ...sub("/photos")], ["photos > notes", ...name("notes", "/notes")], ["notes > jarvis", ...name("jarvis", "/jarvis")], ["jarvis > journal", ...name("journal", "/journal")],
+  ["notes > clips", ...name("photos", "/photos/clips")], ["clips > photos", ...sub("/photos")], ["photos > notes", ...name("notes", "/notes")], ["notes > jarvis", ...name("jarvis", "/jarvis")], ["jarvis > plan", ...name("plan", "/plan")],
 ] : [
   ["watch > read", ...sub("/media/read")], ["read > games", ...sub("/media/games")], ["games > clips", ...name("photos", "/photos/clips")], ["clips > photos", ...sub("/photos")],
   ["photos > clips", ...sub("/photos/clips")], ["clips > games", ...name("media", "/media/games")], ["games > read", ...sub("/media/read")], ["read > watch", ...sub("/media/watch")],
@@ -86,7 +86,7 @@ function scripts(p) {
   console.log("own time, ms:", [...self].filter(([k]) => !k.startsWith("(idle)")).sort((x, y) => y[1] - x[1]).slice(0, 14).map(([k, v]) => `${Math.round(v)} ${k}`).join(" | "));
 }
 
-const START = names ? "/" : side ? "/journal" : "/media/watch";
+const START = names ? "/" : side ? "/plan" : "/media/watch";
 async function run() {
   const { browserContextId } = (await call("Target.createBrowserContext")).result;
   const { targetId } = (await call("Target.createTarget", { url: "about:blank", browserContextId })).result;

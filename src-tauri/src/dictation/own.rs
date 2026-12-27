@@ -112,7 +112,7 @@ pub(super) fn change(f: impl FnOnce(&str) -> R<String>) -> R<String> {
     change_in(&crate::notes::root(), &text::old_dir().join("words.txt"), &pc(), f)
 }
 fn change_in(root: &Path, old: &Path, pc: &str, f: impl FnOnce(&str) -> R<String>) -> R<String> {
-    if !root.is_dir() { return Err("The Life OS folder is not there. Is OneDrive running?".into()); }
+    if !root.is_dir() { return Err(format!("The Life OS folder is not there. {}", crate::homedir::why_gone(root))); }
     let his = read_in(root, old, pc)?;
     let new = changed(&his, &f(&whole(&his))?)?;
     if new != his { crate::notes::write_atomic(&root.join("words.txt"), &new)?; }

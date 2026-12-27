@@ -108,7 +108,9 @@
 
 <style>
   a { color: inherit; text-decoration: none; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); align-items: start; gap: 16px; }
+  .grid { display: flex; flex-wrap: wrap; align-items: start; gap: 16px; } /* two cards share the row, one alone fills it */
+  .grid > :global(.slot) { flex: 1 1 380px; }
+  .grid > :global(.slot.wide) { flex-basis: 100%; }
   .panel { padding: 18px 22px 14px; }
   header { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 6px; }
   h2 { margin: 0; font-size: 17px; font-weight: 600; }

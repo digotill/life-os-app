@@ -54,13 +54,16 @@
     view.dispatch({ changes: { from, to: code.length - end, insert: text.slice(from, text.length - end) } });
   }
   const doc: Doc<string> = { id: "answer", key: "answer", base: "", since: 0, get: () => code, set: write };
+  let unsaved = ""; // why the last save failed
   async function save() {
     if (!dirty) return true;
     dirty = false;
     try {
       if (await store(file, doc)) undo.problem = "This answer also changed in another place. Both are kept.";
+      if (problem === unsaved) problem = "";
+      unsaved = "";
       return true;
-    } catch (e) { dirty = true; problem = String(e); return false; }
+    } catch (e) { dirty = true; problem = unsaved = String(e); return false; }
   }
   const saver = autosave(save); // the code saves itself while it is typed, and after the lesson closes until it is in its file
   /** The window is in front again: with nothing typed the editor shows what the file holds now. */

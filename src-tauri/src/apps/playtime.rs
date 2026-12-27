@@ -19,6 +19,8 @@ pub struct Played {
     total: u64,
     /// The last day it was played.
     last: String,
+    /// The seconds of each day of this week, Monday first.
+    days: [u64; 7],
 }
 
 fn file() -> std::path::PathBuf { super::home().join("playtime.txt") }
@@ -61,11 +63,17 @@ fn save(days: &Days) -> std::io::Result<()> {
 
 /// Each game, the most played this week first, then the most played in all.
 fn list(days: &Days, monday: &str) -> Vec<Played> {
+    let date = |d: &str| d.parse::<chrono::NaiveDate>().ok();
+    let first = date(monday);
     let mut games: BTreeMap<&str, Played> = BTreeMap::new();
     for ((day, game), secs) in days {
-        let g = games.entry(game).or_insert_with(|| Played { game: game.clone(), week: 0, total: 0, last: String::new() });
+        let g = games.entry(game).or_insert_with(|| Played { game: game.clone(), week: 0, total: 0, last: String::new(), days: [0; 7] });
         g.total += secs;
-        if day.as_str() >= monday { g.week += secs; }
+        if day.as_str() >= monday {
+            g.week += secs;
+            let n = date(day).zip(first).and_then(|(d, m)| usize::try_from((d - m).num_days()).ok());
+            if let Some(d) = n.and_then(|n| g.days.get_mut(n)) { *d += secs; }
+        }
         g.last = g.last.clone().max(day.clone());
     }
     let mut all: Vec<_> = games.into_values().collect();
@@ -127,6 +135,7 @@ mod tests {
         assert_eq!(monday, "2026-12-21");
         let got = list(&days, &monday);
         assert_eq!(got.iter().map(|g| (g.game.as_str(), g.week, g.total, g.last.as_str())).collect::<Vec<_>>(), [("Tiles", 600, 600, "2026-12-22"), ("Kart Night", 90, 3690, "2026-12-22")]);
+        assert_eq!(got.iter().map(|g| g.days).collect::<Vec<_>>(), [[0, 600, 0, 0, 0, 0, 0], [60, 30, 0, 0, 0, 0, 0]]);
         assert_eq!(parse(&write(&days)), Some(days));
         assert_eq!(super::monday("2026-12-27".parse().unwrap()), "2026-12-21"); // a Sunday
     }

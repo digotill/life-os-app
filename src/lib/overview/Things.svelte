@@ -41,7 +41,7 @@
   const total = $derived(day.top.length + rows.length);
   const ready = $derived(day.loaded && todo.loaded);
 
-  const yesterday = $derived(here && day.loaded ? leftFrom(day.before, day.top, kept.asked?.date === today ? kept.asked.texts : []) : []);
+  const yesterday = $derived(here && ready ? leftFrom(day.before, [...day.top, ...rows.map((r) => r.it)], kept.asked?.date === today ? kept.asked.texts : []) : []);
 
   /** A due to-do with the words of a Top 3 line is the same thing: it is shown once and ticked with it. */
   const ontick = (it: { text: string; done: boolean }) => {
@@ -173,7 +173,7 @@
   .low { margin-top: 6px; font-weight: 500; }
   @media (hover: hover) and (pointer: fine) { .all:hover, .low:hover { color: var(--accent); } }
   .add { margin-top: 10px; padding: 4px 10px; border: 1px solid transparent; border-radius: 12px; background: var(--hover); transition: border-color 150ms var(--ease-out); }
-  .add :global(input) { outline: none; }
+  .add :global(input:focus-visible) { outline: none; } /* the field round it has the line */
   .add :global(input::placeholder) { color: var(--ink-faint); }
   .add:focus-within { border-color: var(--gold); }
   .small { display: flex; gap: 8px; flex: 1 1 240px; }

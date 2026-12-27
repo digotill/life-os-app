@@ -96,10 +96,9 @@ const sharp = new Set<string>(); // keys whose old small picture was made again,
     one with two dark sides, is made again. The old pictures of 320 px get sharp last. `visible` holds the keys on screen, read each round. `looked` holds what went
     through the rules, `seen` adds to it: true for black at every moment, and `sure` false when there was only the old picture
     to go by. A phone cannot save one, so there it only looks, and only at what is on screen: each picture comes over the
-    link. Returns a stop function. */
-export function makeThumbs(list: Clip[], video: boolean, visible: Pick<Set<string>, "has">, looked: Record<string, unknown>, done: (key: string, path: string) => void, seen: (key: string, black: boolean, sure?: boolean) => void) {
+    link. `skip` holds the keys that were tried: give the same one again and none is tried twice. Returns a stop function. */
+export function makeThumbs(list: Clip[], video: boolean, visible: Pick<Set<string>, "has">, looked: Record<string, unknown>, done: (key: string, path: string) => void, seen: (key: string, black: boolean, sure?: boolean) => void, skip = new Set<string>()) {
   let live = true;
-  const skip = new Set<string>(); // shortcut: a failed file is not retried until the page reloads
   let rest = 0; // until then no old picture gets sharper: battery saver is on
   const make = async (c: Clip, better = false) => {
     sharp.add(c.key);

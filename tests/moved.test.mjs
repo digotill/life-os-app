@@ -1,4 +1,4 @@
-// Every address of before the 14 names still leads to its page, and what the app kept under the old ones is found again.
+// Every address of before the 12 names still leads to its page, and what the app kept under the old ones is found again.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -21,8 +21,10 @@ test("a name leads to the page it was left on, then to the tab of the last time,
   assert.equal(leadsTo(AREAS.find((a) => a.id === "calendar"), undefined, "/calendar/month", none), "/calendar/month");
 });
 
-test("the menu has its 15 names, and each tab has a page", () => {
-  assert.deepEqual(AREAS.map((a) => a.label), ["Overview", "Updates", "Calendar", "Plan", "Wellbeing", "Money", "Learning", "Media", "Photos", "People", "Journal", "Notes", "Jarvis", "PC", "Settings"]);
+test("the menu has its 12 names, and each tab has a page", () => {
+  assert.deepEqual(AREAS.map((a) => a.label), ["Overview", "Calendar", "Plan", "Media", "Photos", "Notes", "Wellbeing", "Money", "Learning", "Jarvis", "PC", "Settings"]);
+  assert.deepEqual(AREAS.filter((a) => a.gap).map((a) => a.id), ["media", "wellbeing", "jarvis"]);
+  assert.deepEqual(["overview", "photos", "notes"].map((id) => AREAS.find((a) => a.id === id).subs.map((s) => s.label).join()), ["Overview,Updates", "Photos,Review,People,Screenshots,Clips,Albums", "Notes,Lists,Journal,Sunday reset"]);
   for (const a of AREAS) for (const s of a.subs) { assert.ok(routes.has(s.href), s.href); assert.equal(areaOf(s.href)?.id, a.id, s.href); assert.equal(a.subs[subIndex(a, s.href)].href, s.href); }
   assert.equal(startOf(AREAS.find((a) => a.id === "calendar")), "/calendar/week");
   assert.equal(startOf(AREAS[0]), "/");
@@ -63,12 +65,20 @@ test("an old address goes straight to a page that stands, with its mark", () => 
 
 test("a page that was hidden stays hidden, and Overview always shows", () => {
   const now = (l) => hiddenNow(l, SWITCHES);
-  assert.deepEqual(now(["/life/people", "/people", "/home/money", "/goals/steps"]), ["people", "/money"], "goals are a part of Plan, so they have no switch");
+  assert.deepEqual(now(["/life/people", "/people", "/home/money", "/goals/steps"]), ["/people", "/money"], "goals are a part of Plan, so they have no switch");
   assert.deepEqual(now(["productivity"]), ["/plan", "/plan/focus"]);
   for (const p of ["/plan", "/plan#goals", "/plan/vision", "/plan/todo"]) assert.ok(isOff(AREAS, ["/plan"], p), p);
   assert.deepEqual(now(["/media/clips"]), ["/photos/clips", "/photos/screenshots"]);
-  assert.ok(!visibleAreas(AREAS, now(["/mind/journal"])).some((a) => a.id === "journal"));
-  assert.deepEqual(now(["people"]), ["people"]);
+  // Updates, People and Journal were names of their own: hidden then, their tabs are hidden now, and nothing beside them.
+  const tabsOf = (id, off) => visibleAreas(AREAS, off).find((a) => a.id === id).subs.map((s) => s.href);
+  const old = now(["updates", "people", "journal"]);
+  assert.deepEqual(old, ["/updates", "/people", "/journal", "/journal/reset"]);
+  assert.deepEqual([tabsOf("overview", old), tabsOf("photos", old).includes("/people"), tabsOf("notes", old)], [["/"], false, ["/notes", "/notes/lists"]]);
+  assert.deepEqual(hiddenNames(AREAS, old).map((h) => h.label), ["Overview, Updates", "Photos, People", "Notes, Journal", "Notes, Sunday reset"], "each has its line to come back");
+  assert.deepEqual(hiddenAfter(AREAS, old, "/people", false), ["/updates", "/journal", "/journal/reset"]);
+  assert.deepEqual(now(["notes", "photos"]), ["notes", "photos"], "hidden whole, they stay so at the next start");
+  assert.deepEqual(now(["mind"]), ["notes", "jarvis"]);
+  assert.ok(!SWITCHES.includes("/") && !SWITCHES.includes("overview"));
   assert.deepEqual(now(["/wellbeing/closet", "/home/closet"]), [], "the clothes are in Shopping, and Shopping was not hidden");
   assert.deepEqual(now(["/pc/updates", "/pc/startup", "/pc/capture"]), []); // parts of a page now: Apps and Settings show
   assert.deepEqual(now(["travel", "/wellbeing/fitness"]), ["/plan/travel", "/fitness"], "a name that is a tab now, and a tab that was a name for a while");
@@ -95,7 +105,7 @@ test("a name is hidden whole, and comes back whole", () => {
 
 test("the hidden pages have their names: a whole name once, else each tab", () => {
   const off = hiddenAfter(AREAS, ["learning", "/notes/lists"], "money", true);
-  assert.deepEqual(hiddenNames(AREAS, off), [{ what: "money", label: "Money" }, { what: "learning", label: "Learning" }, { what: "/notes/lists", label: "Notes, Lists" }]);
+  assert.deepEqual(hiddenNames(AREAS, off), [{ what: "/notes/lists", label: "Notes, Lists" }, { what: "money", label: "Money" }, { what: "learning", label: "Learning" }]);
   assert.deepEqual(hiddenNames(AREAS, []), []);
 });
 

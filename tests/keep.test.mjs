@@ -6,7 +6,7 @@ import { registerHooks } from "node:module";
 import { isOf, turnTo } from "../src/lib/shell/keep-logic.ts";
 
 // The two files with runes run as they are: a rune is a plain function here, and what they import from the app is a small stand-in.
-const APP = "export const untrack = (f) => f(), afterSwap = async () => {}, here = () => globalThis.asks, ymd = () => '', sameOr = (_, x) => x; export class Steady { constructor(...a) { this.tell = a[2]; } load = async () => {}; refresh = async () => { globalThis.heard++; }; } export const editItem = 0, removeItem = 0, setDone = 0, noteDone = 0, noteMove = 0, loose = new Set(), typed = 0, typedDay = 0;";
+const APP = "export const untrack = (f) => f(), dropTip = () => {}, afterSwap = async () => {}, here = () => globalThis.asks, ymd = () => '', sameOr = (_, x) => x; export class Steady { constructor(...a) { this.tell = a[2]; } load = async () => {}; refresh = async () => { globalThis.heard++; }; } export const editItem = 0, removeItem = 0, setDone = 0, noteDone = 0, noteMove = 0, loose = new Set(), typed = 0, typedDay = 0;";
 registerHooks({ resolve: (s, c, next) => (s === "./keep-logic" ? next(s + ".ts", c) : /^(svelte|\$lib\/.*|\.\/here)$/.test(s) ? { url: `data:text/javascript,${encodeURIComponent(APP)}`, shortCircuit: true } : next(s, c)) });
 const ends = [];
 globalThis.$state = Object.assign((v) => v, { raw: (v) => v });
@@ -74,6 +74,7 @@ test("what a page does at its end it does when it is left too: its end can come 
     "lib/calendar/BirthdayCard.svelte": "the words stay in the open card",
     "lib/calendar/EventPopover.svelte": "the words stay in the open card",
     "lib/calendar/Periods.svelte": "the words stay in the open card",
+    "lib/ListEditor.svelte": "the line stays in its box, and is added when the box goes",
     "lib/life/ProblemBox.svelte": "autosave saves when the page is left",
     "lib/media/ForYou.svelte": "only a timer",
     "lib/mind/keep.svelte.ts": "autosave saves when the page is left",

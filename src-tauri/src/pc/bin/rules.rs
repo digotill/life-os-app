@@ -5,7 +5,7 @@ use std::collections::HashSet;
 
 /// Where the folders are that this asks for, in small letters.
 #[derive(Clone, Debug)]
-pub struct Places { onedrive: String, life: String, home: String, profile: String, users: String }
+pub struct Places { onedrive: String, /** what that folder is called on the page: "OneDrive", or the name of the one he chose */ pub label: String, life: String, home: String, profile: String, users: String }
 
 /// These lie behind the PIN, wherever they are.
 const SHUT: [&str; 2] = ["_private", "_documents"];
@@ -20,7 +20,7 @@ fn below<'a>(path: &'a str, dir: &str) -> Option<&'a str> {
 impl Places {
     pub fn new(onedrive: &str, life: &str, home: &str, profile: &str) -> Places {
         let profile = low(profile);
-        Places { onedrive: low(onedrive), life: low(life.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next().unwrap_or("")), home: low(home), users: profile.rsplit_once('\\').map(|p| p.0.to_string()).unwrap_or_default(), profile }
+        Places { onedrive: low(onedrive), label: onedrive.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next().unwrap_or("").to_string(), life: low(life.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next().unwrap_or("")), home: low(home), users: profile.rsplit_once('\\').map(|p| p.0.to_string()).unwrap_or_default(), profile }
     }
     pub fn here() -> Places {
         let var = |n: &str| std::env::var(n).unwrap_or_default();
@@ -44,8 +44,8 @@ impl Places {
     /// The folder of a thing as the page says it: from your own folder on, with "/". A folder of someone else on this PC has no name.
     pub fn shown(&self, folder: &str) -> String {
         if low(folder) == self.profile { return "Your folder".into(); }
-        if let Some(d) = below(folder, &self.onedrive) { return format!("OneDrive/{}", d.replace('\\', "/")); }
-        if low(folder) == self.onedrive { return "OneDrive".into(); }
+        if let Some(d) = below(folder, &self.onedrive) { return format!("{}/{}", self.label, d.replace('\\', "/")); }
+        if low(folder) == self.onedrive { return self.label.clone(); }
         if let Some(d) = below(folder, &self.profile) { return d.replace('\\', "/"); }
         if below(folder, &self.users).is_some_and(|d| !low(d).starts_with("public")) { return "A folder of another user".into(); }
         folder.to_string()

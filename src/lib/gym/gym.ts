@@ -4,7 +4,7 @@ import { fmtDate } from "../fmt.ts";
 import { invoke } from "@tauri-apps/api/core";
 import { ask } from "$lib/ahead";
 import { iso } from "$lib/today";
-import { e1rm, same } from "./live";
+import { e1rm, same, yearToo } from "./live";
 export { e1rm, same, target } from "./live";
 
 export type Set = { kg: number; reps: number; pr?: boolean };
@@ -98,5 +98,5 @@ export function nextGym(sessions: Session[], routines: Routine[], now = new Date
 
 export const ago = (date: string, now = new Date()) => {
   const n = Math.round((day(iso(now)).getTime() - day(date).getTime()) / 864e5);
-  return n === 0 ? "Today" : n === 1 ? "Yesterday" : n < 7 ? `${n} days ago` : fmtDate(day(date), { day: "numeric", month: "short" });
+  return n === 0 ? "Today" : n === 1 ? "Yesterday" : n < 7 ? `${n} days ago` : fmtDate(day(date), yearToo(date, iso(now), { day: "numeric", month: "short" }));
 };

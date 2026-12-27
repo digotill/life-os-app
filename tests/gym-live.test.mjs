@@ -1,7 +1,7 @@
 // Run: npm test.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { climb, setsText, setText, liftAt, dropSet, before, typedKg, typedReps, fillWorkout, keptDate, liftsOf, numberOf, target } from "../src/lib/gym/live.ts";
+import { climb, setsOf, setsText, setText, liftAt, dropSet, before, typedKg, typedReps, fillWorkout, keptDate, liftsOf, numberOf, target, yearToo } from "../src/lib/gym/live.ts";
 
 const lift = (...done) => ({ sets: done.map((d) => ({ done: d })) });
 
@@ -12,6 +12,8 @@ test("sets in a few words, and how a lift grew", () => {
   const all = [[s(0, 5)], [], [s(60, 30), s(30, 30)]].map((sets, i) => ({ exercises: [{ name: i ? "dip" : "Dip", sets }] }));
   assert.deepEqual(climb(all, "Dip"), [5, 120]);
   assert.deepEqual(climb(all, "Dip", 1), [120]);
+  const twice = { exercises: [{ name: "Dip", sets: [s(100, 3)] }, { name: "Row", sets: [s(50, 5)] }, { name: "dip ", sets: [s(110, 8), s(60, 12)] }] };
+  assert.deepEqual(setsOf(twice, "Dip").map((x) => x.kg), [100, 110, 60]); // a lift that stands twice has all its sets
 });
 
 test("a phone shows the first lift with a set left", () => {
@@ -96,4 +98,9 @@ test("a target keeps its weight and says what it cannot read", () => {
     ["3x8 70kg", "70x8 70x8 70x8"], ["80kg 5x5", "80x5 80x5 80x5 80x5 80x5"], ["2x8, 70kg", "70x8 70x8"], ["2 x 5 @ 62,5 kg", "62.5x5 62.5x5"], ["2 sets of 8", "0x8 0x8"], ["2 x 70kg x 8", "70x8 70x8"],
     ["2x8-12", "0x8 0x8 | 2x8-12"], ["to failure", "0x8 0x8 0x8 | to failure"], ["40kg x 10, 60kg x fail", "40x10 60x10 | 40kg x 10, 60kg x fail"], ["2x8 each side", "0x8 0x8 | 2x8 each side"], ["100kg", "100x8 100x8 100x8"], ["bw x 10, bw x 10", "0x10 0x10"], ["12 reps", "0x12"],
   ]) assert.equal(show(t), is, t);
+});
+
+test("a day of a year ago says its year", () => {
+  const o = { day: "numeric", month: "short" };
+  assert.deepEqual([yearToo("2026-12-23", "2027-01-02", o), yearToo("2025-12-28", "2026-12-27", { ...o, weekday: "short" })], [o, { ...o, weekday: undefined, year: "numeric" }]);
 });

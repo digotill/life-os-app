@@ -168,13 +168,15 @@
     now?.scrollIntoView({ block: "nearest" });
   }
 
+  /** A form that opens at the foot of the window comes into view. */
+  const seen = (el: HTMLElement) => void afterSwap().then(() => el.scrollIntoView({ block: "nearest", behavior: "smooth" }));
   const made = (id: string) => { making = ""; show(id); addTo(id); };
   $effect(() => (phone.current && making ? onBack(() => (making = "")) : undefined)); // Android's Back closes the form first
 </script>
 
 {#snippet plus()}<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>{/snippet}
 {#snippet form(is: "project" | "goal")}
-  <div class="card make" data-tell="A new one needs a name; the rest can wait.">
+  <div class="card make" use:seen data-tell="A new one needs a name; the rest can wait.">
     <ProjectForm {desk} {is} onclose={() => (making = "")} onmade={made} />
   </div>
 {/snippet}
@@ -278,7 +280,7 @@
   aside header h2 { margin-right: auto; }
   h2 { margin: 0; font-size: 21px; font-weight: 700; letter-spacing: -0.01em; }
   ul { display: grid; gap: 12px; margin: 0; padding: 0; }
-  .make { padding: 14px 16px; margin: 14px 0; }
+  .make { padding: 14px 16px; margin: 14px 0; scroll-margin: calc(var(--top) + 76px) 0 20px; }
   aside .make { margin: 0 0 12px; }
   .ends { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin-top: 18px; }
   .more { min-height: 36px; padding: 0; font-size: 14px; color: var(--ink-soft); }
@@ -292,6 +294,7 @@
   @media (hover: hover) and (pointer: fine) { .more:hover { color: var(--ink); } }
 
   /* One column: the goals come after the lists. */
+  @container (max-width: 1080px) { .plan { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 36px; } .add { column-gap: 6px; } .day { padding-inline: 4px; } .day:placeholder-shown { width: 56px; } } /* the head of the goals stays one row */
   @container (max-width: 860px) { .plan { grid-template-columns: minmax(0, 1fr); gap: 34px; } .stick { position: static; } }
   @media (max-width: 720px) {
     .bar { position: static; }

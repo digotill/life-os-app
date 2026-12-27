@@ -9,7 +9,7 @@
   import Skeleton from "$lib/ui/Skeleton.svelte";
   import Pic from "./Pic.svelte";
   import Said from "./Said.svelte";
-  import type { Album, Thing } from "./shop-logic";
+  import { priced, type Album, type Thing } from "./shop-logic";
   import { facts as readFacts, regret, regretWith, regrets, type Regret } from "./shopping";
 
   let { t, role = "", day, onclose }: { t: Thing; role?: Album["role"]; /** today: an answer is for one day */ day: string; onclose: () => void } = $props();
@@ -58,7 +58,7 @@
   {#snippet head()}
     <div class="who">
       <span class="pic art-host"><Pic name={t.name} photo={t.photo} {role} /></span>
-      <div><h2>Will I regret it?</h2><p>{t.name}{t.price ? `, ${t.price}` : ""}</p></div>
+      <div><h2>Will I regret it?</h2><p>{t.name}{t.price ? `, ${priced(t.price)}` : ""}</p></div>
     </div>
   {/snippet}
   {#if !facts}<Skeleton id="shopping-facts" lines={3} />

@@ -1,8 +1,9 @@
 <!-- The head of a project or a goal: name, area, date, and the colour of a project. For a new one, and to change one in place. What
      only older files have (details, status, budget, spent) shows here for the projects that have it. -->
 <script lang="ts">
-  import { dateField } from "$lib/ui/DatePop.svelte";
+  import { badDay, dateField } from "$lib/ui/DatePop.svelte";
   import Select from "$lib/ui/Select.svelte";
+  import { hold } from "$lib/mind/autosave";
   import { takeFocus } from "$lib/run";
   import { use } from "$lib/used.svelte";
   import { areaOf, colourName, COLOURS, freshColour, num, status, STATUSES, type Group } from "./logic";
@@ -33,9 +34,9 @@
 
   // Escape only folds a new one away: its words wait for the next press on New.
   const cancel = () => { if (!g) desk.forms[is] = null; onclose(); };
-  async function save(ev: SubmitEvent) {
-    ev.preventDefault();
-    if (!v.title.trim() || busy) return;
+  async function save(ev?: SubmitEvent) {
+    ev?.preventDefault();
+    if (!v.title.trim() || busy || badDay(form)) return;
     const next = { ...v };
     for (const k of ["budget", "spent"]) if (next[k]?.trim()) {
       const n = num(next[k]);
@@ -46,13 +47,16 @@
     busy = true;
     if (g) {
       for (const k in next) if (next[k] === was[k]) delete next[k];
-      if (await desk.set(g.id, next)) onclose();
+      if (await desk.set(g.id, next)) { over = true; onclose(); }
     } else {
       const id = await desk.make(is, next);
       if (id) { cancel(); onmade?.(id); }
     }
     busy = false;
   }
+  // Another row that opens saves this one first. Still open after that means it failed. With no name there is nothing to save.
+  let form = $state<HTMLElement>(), over = false;
+  $effect(() => { if (g) return hold(async () => { if (v.title.trim()) await save(); else over = true; if (over) onclose(); return over; }); });
   function arrows(ev: KeyboardEvent) {
     const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[ev.key];
     if (!step) return;
@@ -64,7 +68,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<form class="form" onsubmit={save} onkeydown={(ev) => { if (ev.key === "Escape" && !ev.defaultPrevented) { ev.stopPropagation(); onclose(); } }}>
+<form class="form" bind:this={form} onsubmit={save} onkeydown={(ev) => { if (ev.key === "Escape" && !ev.defaultPrevented) { ev.stopPropagation(); onclose(); } }}>
   <input class="field title" bind:value={v.title} placeholder={aim ? "Run my first 10k" : "Leo's 7th birthday"} aria-label="Name" use:takeFocus />
   <input class="field area" data-combo="project-areas" autocomplete="off" bind:value={v.area} placeholder={aim ? "Area, like Health" : "Area, like Home"} aria-label="Area" />
   <input class="field" data-date use:dateField={[v.due, (d) => (v.due = d)]} aria-label="Date, may stay empty" />

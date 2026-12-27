@@ -13,7 +13,8 @@
   import { AREAS } from "$lib/nav";
   import { prefs } from "$lib/prefs.svelte";
   import { isOff } from "$lib/prefs-logic";
-  import { ymd } from "$lib/plan-logic";
+  import { ticked, ymd } from "$lib/plan-logic";
+  import { habitList } from "$lib/plan-lists.svelte";
   import { swapDone } from "$lib/motion";
   import { items, fresh, dismissed, earlier, missed, onPill, quiet, called, canWait, type Said } from "./bell-logic";
   import type { Due } from "$lib/documents/logic";
@@ -49,7 +50,7 @@
   });
   const list = $derived(items({
     now, today, events, backup, backupKnown, setup,
-    journalToday: sum?.journal_today ?? true, habitsLeft: sum?.habits_left ?? [],
+    journalToday: sum?.journal_today ?? true, habitsLeft: (sum?.habits_left ?? []).filter((h) => !ticked(habitList.shown.ticks, today, h)), // one ticked since the last look is done
     births: upcomingBirthdays(sum?.births ?? [], today, 1), dates: sum?.dates, papers,
     off: (href) => isOff(AREAS, prefs.hidden, href.split("#")[0]),
   }).filter((i) => !off.includes(i.key)));

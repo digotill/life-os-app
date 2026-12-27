@@ -1,11 +1,13 @@
-//! Official weather warnings: the Met Office for the UK, INMET for Brazil. Both give one feed for the whole country, so nobody
+//! Official weather warnings: the Met Office for the UK, INMET for Brazil, the National Weather Service for the US, Meteoalarm for Ireland,
+//! Portugal, France and Germany. Other countries have no source here, and so no line. Each gives one list for the whole country, so nobody
 //! learns the city: it is found here, in the names of the areas. When it is not sure that a warning is for the city, none is shown.
 
 use super::feed::entries;
-use super::net::{between, cut, get, link, norm, plain, R};
+use super::net::{between, cut, get, json, link, norm, plain, R};
 use super::places::City;
 use super::Warning;
 use chrono::{DateTime, Local, NaiveDateTime, Offset};
+use serde_json::Value;
 
 /// The worst warning for this city now. An error only when the service did not answer.
 pub fn of(city: &City, now: DateTime<Local>) -> R<Option<Warning>> {
@@ -13,8 +15,18 @@ pub fn of(city: &City, now: DateTime<Local>) -> R<Option<Warning>> {
         "GB" => Ok(uk(&get("metoffice.xml", "https://www.metoffice.gov.uk/public/data/PWSCache/WarningsRSS/Region/UK", 2)?, city)),
         // INMET gives Brasília's time
         "BR" => Ok(brazil(&get("inmet.xml", "https://apiprevmet3.inmet.gov.br/avisos/rss", 8)?, city, now.with_timezone(&chrono::FixedOffset::west_opt(3 * 3600).unwrap_or(chrono::Utc.fix())).naive_local())),
-        _ => Ok(None),
+        "US" => Ok(us(&json(&get("nws.json", "https://api.weather.gov/alerts/active?status=actual&severity=Extreme,Severe", 8)?)?, city, now)),
+        _ => match MEMBERS.iter().find(|m| m.0 == city.country) {
+            Some((_, name)) => Ok(europe(&get(&format!("meteoalarm-{name}.xml"), &format!("https://feeds.meteoalarm.org/feeds/meteoalarm-legacy-atom-{name}"), 6)?, city, now)),
+            None => Ok(None),
+        },
     }
+}
+
+/// ", from 10:00" and ", until Wednesday 10:00", on the clock of `now`.
+fn hours(from: Option<NaiveDateTime>, to: Option<NaiveDateTime>, now: NaiveDateTime) -> String {
+    let at = |t: NaiveDateTime| t.format(if t.date() == now.date() { "%H:%M" } else { "%A %H:%M" }).to_string();
+    format!("{}{}", from.filter(|f| *f > now).map(|f| format!(", from {}", at(f))).unwrap_or_default(), to.map(|t| format!(", until {}", at(t))).unwrap_or_default())
 }
 
 /// A name as a whole word in a text: "Bath" is not in "Bathgate".
@@ -92,10 +104,72 @@ fn brazil(xml: &str, city: &City, now: NaiveDateTime) -> Option<Warning> {
         let event = between(&format!("{title}."), "aviso de ", ".").to_string();
         let what = EVENTS.iter().find(|(p, _)| event.contains(p)).map_or(event.clone(), |e| e.1.to_string());
         if what.is_empty() { return None; }
-        let until = to.map(|t| format!(", until {}", if t.date() == now.date() { t.format("%H:%M").to_string() } else { t.format("%A %H:%M").to_string() })).unwrap_or_default();
-        let starts = from.filter(|f| *f > now).map(|f| format!(", from {}", if f.date() == now.date() { f.format("%H:%M").to_string() } else { f.format("%A %H:%M").to_string() })).unwrap_or_default();
         let own = text.split_once("Link Gráfico").and_then(|(_, r)| r.split_whitespace().next()).unwrap_or_default();
-        Some((level, Warning { line: cut(&format!("{} warning: {what} in {}{starts}{until}.", LEVELS[level], city.name), 220), url: link(own).unwrap_or_else(|| e.link.clone()), from: "INMET".into() }))
+        Some((level, Warning { line: cut(&format!("{} warning: {what} in {}{}.", LEVELS[level], city.name, hours(from, to, now)), 220), url: link(own).unwrap_or_else(|| e.link.clone()), from: "INMET".into() }))
+    }).collect();
+    found.sort_by_key(|f| std::cmp::Reverse(f.0));
+    found.into_iter().next().map(|f| f.1)
+}
+
+// ---- The US ----
+
+const STATES: &str = "AL Alabama AK Alaska AZ Arizona AR Arkansas CA California CO Colorado CT Connecticut DE Delaware DC District of Columbia FL Florida GA Georgia HI Hawaii ID Idaho IL Illinois IN Indiana IA Iowa KS Kansas KY Kentucky LA Louisiana ME Maine MD Maryland MA Massachusetts MI Michigan MN Minnesota MS Mississippi MO Missouri MT Montana NE Nebraska NV Nevada NH New Hampshire NJ New Jersey NM New Mexico NY New York NC North Carolina ND North Dakota OH Ohio OK Oklahoma OR Oregon PA Pennsylvania RI Rhode Island SC South Carolina SD South Dakota TN Tennessee TX Texas UT Utah VT Vermont VA Virginia WA Washington WV West Virginia WI Wisconsin WY Wyoming ";
+/// "TX" of "Texas". "Virginia" is not the end of "West Virginia": the two letters stand right before the name.
+fn state(name: &str) -> Option<&'static str> {
+    if name.is_empty() { return None; }
+    STATES.match_indices(&format!(" {name} ")).map(|(i, _)| &STATES[..i]).filter_map(|s| s.get(s.len().checked_sub(2)?..)).find(|s| s.bytes().all(|b| b.is_ascii_uppercase()))
+}
+
+/// Only what is called a warning: a watch says that one may come. The areas are "Dallas, TX", or a name alone with its state in a code beside it.
+fn us(v: &Value, city: &City, now: DateTime<Local>) -> Option<Warning> {
+    let st = state(&city.state)?;
+    let county = |s: &str| words(s).trim_end_matches(" county").to_string();
+    let mine = [county(&city.area), county(&city.name)];
+    let time = |v: &Value| v.as_str().and_then(super::feed::date).map(|t| t.with_timezone(&Local));
+    let mut found: Vec<(bool, Warning)> = v["features"].as_array().into_iter().flatten().filter_map(|f| {
+        let p = &f["properties"];
+        let what = plain(p["event"].as_str()?, 80).strip_suffix(" Warning")?.to_lowercase();
+        let coded = p["geocode"]["UGC"].as_array().into_iter().flatten().any(|c| c.as_str().is_some_and(|c| c.starts_with(st)));
+        let here = p["areaDesc"].as_str()?.split(';').any(|a| { let (name, of) = a.rsplit_once(", ").map_or((a, None), |(n, s)| (n, Some(s.trim()))); of.map_or(coded, |s| s == st) && mine.iter().any(|m| !m.is_empty() && county(name) == *m) });
+        let (from, to) = (time(&p["onset"]), time(&p["ends"]).or(time(&p["expires"])));
+        if !here || to.is_some_and(|t| t < now) || from.is_some_and(|f| f > now + chrono::TimeDelta::hours(24)) { return None; }
+        let naive = |t: Option<DateTime<Local>>| t.map(|t| t.naive_local());
+        Some((p["severity"] == "Extreme", Warning { line: cut(&format!("Official warning: {what} in {}{}.", city.name, hours(naive(from), naive(to), now.naive_local())), 220), url: "https://www.weather.gov/alerts".into(), from: "National Weather Service".into() }))
+    }).collect();
+    found.sort_by_key(|f| std::cmp::Reverse(f.0));
+    found.into_iter().next().map(|f| f.1)
+}
+
+// ---- Meteoalarm: the weather services of Europe ----
+
+/// Spain is a member too, but its zones have names of their own ("Campiña sevillana") that say nothing of a city for sure.
+const MEMBERS: [(&str, &str); 4] = [("IE", "ireland"), ("PT", "portugal"), ("FR", "france"), ("DE", "germany")];
+/// Cities whose English name the feed does not use.
+const OWN: [(&str, &str); 6] = [("Lisbon", "Lisboa"), ("Munich", "München"), ("Cologne", "Köln"), ("Nuremberg", "Nürnberg"), ("Hanover", "Hannover"), ("Brunswick", "Braunschweig")];
+
+/// "Yellow Wind Warning issued for Germany - Kreis und Stadt München". The area must be the city's own, its county or its department, as a whole:
+/// "Rhône" is not "Bouches-du-Rhône".
+fn europe(xml: &str, city: &City, now: DateTime<Local>) -> Option<Warning> {
+    let own = |s: &str| {
+        let s = OWN.iter().find(|o| words(s).split(" district").next() == Some(words(o.0).as_str())).map_or(s, |o| o.1);
+        words(s).split(' ').filter(|w| !["county", "city", "department", "district", "municipality"].contains(w)).collect::<Vec<_>>().join(" ")
+    };
+    // in Germany the bigger names are those of whole regions, often with the name of their first city
+    let names: Vec<String> = if city.country == "DE" { vec![own(&city.name)] } else { [&city.name, &city.area, &city.state].iter().map(|s| own(s)).collect() };
+    let mut found: Vec<(usize, Warning)> = xml.split("<entry>").skip(1).filter_map(|e| {
+        let field = |t: &str| super::feed::field(e, t);
+        let title = plain(&field("title")?, 200);
+        let level = LEVELS.iter().position(|l| title.starts_with(l))?;
+        let what = between(&title, LEVELS[level], "Warning").trim().to_lowercase().replace("snow-ice", "snow or ice").replace("coastalevent", "high waves at the coast").replace('-', " ");
+        let area = words(&field("cap:areaDesc")?);
+        // "Kreis Mainz-Bingen und Stadt Mainz", "Hansestadt Hamburg": the city stands last
+        let area = area.split_once("stadt ").map_or(area.as_str(), |a| a.1);
+        if what.is_empty() || !names.iter().any(|n| !n.is_empty() && n == area) { return None; }
+        let time = |t: &str| field(t).and_then(|s| super::feed::date(&s)).map(|t| t.with_timezone(&Local));
+        let (from, to) = (time("cap:onset"), time("cap:expires"));
+        if to.is_some_and(|t| t < now) || from.is_some_and(|f| f > now + chrono::TimeDelta::hours(24)) { return None; }
+        let naive = |t: Option<DateTime<Local>>| t.map(|t| t.naive_local());
+        Some((level, Warning { line: cut(&format!("{} warning: {what} in {}{}.", LEVELS[level], city.name, hours(naive(from), naive(to), now.naive_local())), 220), url: format!("https://meteoalarm.org?region={}", city.country), from: "Meteoalarm".into() }))
     }).collect();
     found.sort_by_key(|f| std::cmp::Reverse(f.0));
     found.into_iter().next().map(|f| f.1)
@@ -130,6 +204,33 @@ mod tests {
         assert_eq!(w("São Paulo", "2026-12-24 08:00"), None, "it is over");
         assert_eq!(w("Goiânia", "2026-12-22 09:00").unwrap().line, "Yellow warning: heavy rain in Goiânia, until 23:59.");
         for no in ["Manaus", "Campinas", "Recife"] { assert_eq!(w(no, "2026-12-22 09:00"), None, "{no}"); }
+    }
+
+    fn local(s: &str) -> DateTime<Local> { at(s).and_local_timezone(Local).unwrap() }
+    fn iso(s: &str) -> String { local(s).to_rfc3339() }
+
+    #[test]
+    fn a_warning_in_the_us_needs_the_county_and_the_state() {
+        let f = |event: &str, area: &str, code: &str| serde_json::json!({ "properties": { "event": event, "severity": "Severe", "areaDesc": area, "geocode": { "UGC": [code] }, "onset": iso("2026-12-22 08:00"), "ends": iso("2026-12-22 21:00") } });
+        let v = serde_json::json!({ "features": [f("Flood Watch", "Cook, IL", "ILC031"), f("Flood Warning", "Union, TX; Dallas, TX", "TXC113"), f("Winter Storm Warning", "Northern Lake; Cook", "ILZ104"), f("Tornado Warning", "Dallas, AL", "ALC047"), {}, 5] });
+        let w = |name: &str, area: &str, state: &str| us(&v, &City { area: area.into(), state: state.into(), ..city(name, "", "US") }, local("2026-12-22 09:00")).map(|w| w.line);
+        assert_eq!(w("Dallas", "Dallas", "Texas").as_deref(), Some("Official warning: flood in Dallas, until 21:00."));
+        assert_eq!(w("Chicago", "Cook County", "Illinois").as_deref(), Some("Official warning: winter storm in Chicago, until 21:00."));
+        assert_eq!((w("Dallas", "Paulding", "Georgia"), w("Nowhere", "", ""), us(&Value::Null, &city("Dallas", "", "US"), local("2026-12-22 09:00"))), (None, None, None));
+        assert_eq!([state("Virginia"), state("West Virginia"), state("Washington"), state("Kansas"), state("Columbia")], [Some("VA"), Some("WV"), Some("WA"), Some("KS"), None]);
+    }
+
+    #[test]
+    fn a_warning_in_europe_is_for_the_whole_name_of_the_area() {
+        let e = |title: &str, area: &str, to: &str| format!("<entry><cap:areaDesc>{area}</cap:areaDesc><cap:onset>{}</cap:onset><cap:expires>{}</cap:expires><title>{title} Warning issued for X - {area}</title></entry>", iso("2026-12-22 08:00"), iso(to));
+        let xml = [e("Yellow Wind", "Kreis und Stadt München", "2026-12-23 10:00"), e("Orange Snow-ice", "Kreis und Stadt München", "2026-12-22 18:00"), e("Red Rain", "Bouches-du-Rhône", "2026-12-22 18:00"), e("Yellow Rain", "Lisboa", "2026-12-22 18:00"), e("Red Rain", "Paris", "2026-12-22 08:30"), e("Yellow Fog", "Cork", "2026-12-22 18:00"), e("Red Wind", "Stadt Köln", "2026-12-22 18:00")].concat();
+        let w = |name: &str, area: &str, state: &str, country: &str| europe(&xml, &City { area: area.into(), state: state.into(), ..city(name, "", country) }, local("2026-12-22 09:00")).map(|w| w.line);
+        assert_eq!(w("Munich", "Upper Bavaria", "Bavaria", "DE").as_deref(), Some("Orange warning: snow or ice in Munich, until 18:00."), "the worse of two");
+        assert_eq!(w("Sintra", "Sintra", "Lisbon District", "PT").as_deref(), Some("Yellow warning: rain in Sintra, until 18:00."));
+        assert_eq!(w("Cork", "County Cork", "Munster", "IE").as_deref(), Some("Yellow warning: fog in Cork, until 18:00."));
+        assert_eq!((w("Lyon", "Rhône", "", "FR"), w("Paris", "Paris Department", "", "FR"), w("Aachen", "Cologne District", "", "DE")), (None, None, None), "another area, one that is over, and a region with the name of a city");
+        for bad in ["", "<entry>", "<entry><title>Red</title><cap:areaDesc>x"] { assert_eq!(europe(bad, &city("Paris", "", "FR"), local("2026-12-22 09:00")), None); }
+        assert_eq!(of(&city("Madrid", "", "ES"), local("2026-12-22 09:00")), Ok(None), "no source, no line and no error");
     }
 
     #[test]

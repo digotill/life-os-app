@@ -342,7 +342,8 @@ pub fn status() -> serde_json::Value {
     let approved = read_json(&approvals_path());
     let admin_ok = read_json(&admin_approvals());
     let mut waiting = Vec::new();
-    let spaces: Vec<_> = spaces().into_iter().filter(|s| s.guard.as_ref().is_none_or(|g| !g.exists())).map(|s| {
+    // Without the folder of such scripts there is nothing to say of it.
+    let spaces: Vec<_> = spaces().into_iter().filter(|s| s.dir().is_dir()).filter(|s| s.guard.as_ref().is_none_or(|g| !g.exists())).map(|s| {
         let me = s.me();
         let r = if me.is_empty() { Default::default() } else { read_json(&s.dir().join(format!(r"results\{me}.json"))) };
         let done = read_json(&state_dir().join(s.done_name));
@@ -505,7 +506,7 @@ pub fn approve_admin(space: &str, name: &str, hash: &str) -> i32 {
 }
 
 /// Starts this Life OS again as administrator, which shows the Windows prompt, and waits for it.
-fn elevated(args: &str) -> Result<i32, String> {
+pub(crate) fn elevated(args: &str) -> Result<i32, String> {
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::System::Threading::{GetExitCodeProcess, WaitForSingleObject};
     use windows::Win32::UI::Shell::{ShellExecuteExW, SEE_MASK_NOCLOSEPROCESS, SEE_MASK_NO_CONSOLE, SHELLEXECUTEINFOW};

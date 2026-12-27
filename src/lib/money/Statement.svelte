@@ -1,6 +1,7 @@
-<!-- The small window that reads bank statements in: choose the PDFs, look at the list, press Add. Nothing is saved before that. A payment
+<!-- The small window that reads bank statements in: choose the files, look at the list, press Add. Nothing is saved before that. A payment
      that Money has already comes without a tick, and so does everything of a savings account but its interest. -->
 <script lang="ts">
+  import { untrack } from "svelte";
   import { fade, scale } from "svelte/transition";
   import { onBack } from "$lib/ui/back";
   import { dialog } from "$lib/media/dialog";
@@ -11,32 +12,34 @@
   import { money, pounds, type Tx } from "./money-logic";
   import { already, isInterestLine, seen, type Paid, type Statement, type There } from "./statement";
 
-  let { have, today, back, load, onadded, onclose }: {
+  let { have, today, back, load, onadded, onclose, first = [] }: {
     /** every line of Money */ have: Tx[]; today: string; /** what has the focus again at the end */ back: () => HTMLElement | null | undefined;
     /** reads the files of the page again */ load: () => Promise<unknown>; onadded: (many: number, newest: string) => void; onclose: () => void;
+    /** files that were read already, from Waiting.svelte */ first?: { name: string; got: Statement }[];
   } = $props();
 
   type One = { id: number; name: string; got: Statement; saver: boolean; /** its signs are read the other way */ turned: boolean; most: number };
   let count = 0;
-  let list: One[] = $state([]), bad: { name: string; why: string }[] = $state([]);
+  const one = (name: string, got: Statement): One => ({ id: ++count, name, got, saver: got.saver, turned: false, most: PAGE });
+  const PAGE = 60;
+  let list: One[] = $state(untrack(() => first.map((f) => one(f.name, f.got)))), bad: { name: string; why: string }[] = $state([]);
   let busy = $state<"" | "reading" | "saving">(""), problem = $state("");
   let said: Record<string, boolean> = $state({}); // the ticks he set himself, by statement and line
   let pick = $state<HTMLInputElement>();
-  const PAGE = 60;
 
   async function choose(e: Event & { currentTarget: HTMLInputElement }) {
     const files = [...(e.currentTarget.files ?? [])];
     e.currentTarget.value = ""; // the same file again is a choice too
     if (!files.length || busy) return;
     [busy, problem, bad] = ["reading", "", []];
-    const { words } = await import("./pdf"), { statement } = await import("./statement");
+    const { readFile } = await import("./file");
     for (const f of files) {
       try {
-        const got = statement(await words(new Uint8Array(await f.arrayBuffer())));
+        const got = await readFile(f.name, new Uint8Array(await f.arrayBuffer()));
         // A bank gives each of its files the same name, so only the lines tell that it is the same one.
         if (list.some((o) => JSON.stringify(o.got) === JSON.stringify(got))) { bad.push({ name: f.name, why: "This statement is on the list already." }); continue; }
-        list.push({ id: ++count, name: f.name, got, saver: got.saver, turned: false, most: PAGE });
-      } catch (why) { bad.push({ name: f.name, why: typeof why === "string" ? why : "This PDF cannot be read. It may be broken." }); }
+        list.push(one(f.name, got));
+      } catch (why) { bad.push({ name: f.name, why: typeof why === "string" ? why : "This file cannot be read. It may be broken." }); }
     }
     busy = "";
   }
@@ -87,9 +90,9 @@
 <div class="scrim" use:portal transition:fade={{ duration: 140 }} role="presentation" onclick={(e) => e.target === e.currentTarget && !list.length && onclose()}>
   <div class="panel float" role="dialog" aria-modal="true" aria-label="Add a bank statement" use:dialog={back} in:scale={{ start: 0.97, duration: 180 }}>
     <header><h2>Add a statement</h2><button class="btn sm" onclick={onclose}>Close</button></header>
-    <input bind:this={pick} type="file" accept="application/pdf,.pdf" multiple hidden aria-label="Bank statements" onchange={choose} />
+    <input bind:this={pick} type="file" accept="application/pdf,.pdf,.csv" multiple hidden aria-label="Bank statements" onchange={choose} />
     <div class="body scrolls">
-      {#if !list.length}<p class="say">Choose a statement of your bank as a PDF. You see every line before anything is saved, and the file stays where it is.</p>{/if}
+      {#if !list.length}<p class="say">Choose a statement of your bank as a PDF, or its list of payments as a CSV. You see every line before anything is saved, and the file stays where it is.</p>{/if}
       {#each bad as b (b.name)}<p class="say bad" role="alert"><b>{b.name}</b> {b.why}</p>{/each}
       {#each list as o, k (o.id)}
         {@const mine = rows[k]}
@@ -115,7 +118,7 @@
     </div>
     {#if problem}<p class="say bad" role="alert">{problem}</p>{/if}
     <footer>
-      <button class="btn" class:pri={!list.length} disabled={!!busy} aria-busy={busy === "reading"} onclick={() => pick?.click()}>{busy === "reading" ? "Reading…" : list.length ? "Choose more" : "Choose PDFs"}</button>
+      <button class="btn" class:pri={!list.length} disabled={!!busy} aria-busy={busy === "reading"} onclick={() => pick?.click()}>{busy === "reading" ? "Reading…" : list.length ? "Choose more" : "Choose files"}</button>
       {#if list.length}<button class="btn pri" disabled={!!busy || !chosen.length} onclick={save}>{chosen.length ? `Add ${many(chosen.length)}` : "Nothing new to add"}</button>{/if}
     </footer>
   </div>

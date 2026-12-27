@@ -7,7 +7,7 @@ import { parse } from "svelte/compiler";
 const SRC = new URL("../src/", import.meta.url);
 const TITLES = []; // the file of an element that may have a `title`: none
 const MARKS = [ // the files with a chart, a day or a bead that says its value
-  "lib/calendar/YearView.svelte", "lib/gym/Bars.svelte", "lib/media/History.svelte", "lib/money/Days.svelte", "lib/overview/More.svelte", "lib/pc/BlockMap.svelte",
+  "lib/calendar/YearView.svelte", "lib/gym/Bars.svelte", "lib/media/History.svelte", "lib/money/Curve.svelte", "lib/overview/More.svelte", "lib/pc/BlockMap.svelte",
   "lib/updates/Chart.svelte", "lib/viz/Columns.svelte", "lib/viz/Meter.svelte", "lib/viz/MiniBars.svelte", "lib/viz/Ring.svelte", "lib/viz/Strip.svelte",
   "routes/fitness/+page.svelte", "routes/overview/habits/+page.svelte", "routes/pc/storage/+page.svelte", "routes/plan/focus/Week.svelte", "routes/plan/travel/+page.svelte",
 ];

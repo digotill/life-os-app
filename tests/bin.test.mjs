@@ -21,6 +21,8 @@ test("each thing has its section and its format", () => {
 test("the bin of Life OS: lines and notes under their own heading, a photo with the photos", () => {
   const row = (more) => ofLife({ id: "L-1", name: "todo.md", from: "01_Personal/Life OS", day: "2026-12-20", time: "14:05", left: 5, kept: "x", size: 90, text: "", lines: 0, ...more });
   const line = row({ text: "Call the plumber", lines: 3 });
+  const own = thing("todo.md", { from: "Life OS files/01_Personal/Life OS/notes", left: 5 }); // another folder than OneDrive
+  assert.deepEqual([kindOf(own), placeOf(own)], ["life", "Life OS/notes"]);
   assert.deepEqual([kindOf(line), titleOf(line), formatOf(line), placeOf(line), binOf(line)], ["life", "Call the plumber", "3 lines", "Life OS/todo", "In the bin of Life OS, 5 days left"]);
   assert.deepEqual([kindOf(row({ name: "Tea timer", from: "01_Personal/Life OS/tools", folder: true })), formatOf(row({ name: "Tea timer", from: "01_Personal/Life OS/tools", folder: true }))], ["life", "Folder"], "a tool of Make");
   assert.equal(kindOf(row({ name: "Packing.md", from: "01_Personal/Life OS/lists" })), "life");

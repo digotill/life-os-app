@@ -46,7 +46,7 @@
         <input data-date placeholder="Other day" use:dateField={[it.date ?? "", day]} aria-label="Another day for it" />
       </div>
       {#if !it.done}<button class="li" onclick={() => { const { name } = row; shut(); desk.start(name); }}><svg viewBox="0 0 16 16" aria-hidden="true"><path class="full" d="M5.5 3.8v8.4l6.7-4.2z" /></svg>Start the clock for it</button>{/if}
-      <button class="li" onclick={() => { const { key } = open; shut(false); desk.editing = key; }}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13l.6-2.8L10.8 3l2.2 2.2l-7.2 7.2z" /></svg>Change it</button>
+      <button class="li" onclick={() => { const { key } = open; shut(false); desk.turn(key); }}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13l.6-2.8L10.8 3l2.2 2.2l-7.2 7.2z" /></svg>Change it</button>
       <button class="li" onclick={() => { const { key } = open; shut(false); desk.remove(key); }}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7" /></svg>Take it out</button>
     </div>
   {/key}
@@ -61,7 +61,7 @@
   .days > * { min-height: 32px; padding: 4px 12px; border: 0; border-radius: 999px; background: var(--hover); color: var(--ink); font: inherit; font-size: 13px; font-weight: 600; transition: background-color 150ms var(--ease-out), transform 120ms var(--ease-out); }
   .days button:active { transform: scale(0.96); }
   .days [aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); }
-  .days input { width: 126px; }
+  .days input { width: 138px; }
   .li { display: flex; align-items: center; gap: 11px; width: 100%; min-height: 38px; padding: 4px 12px; border-radius: 12px; font-size: 15px; font-weight: 600; text-align: left; }
   .li svg { flex: none; width: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; color: var(--ink-soft); }
   .li .full { fill: currentColor; stroke: none; }

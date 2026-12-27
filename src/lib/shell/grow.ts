@@ -134,7 +134,7 @@ export function growing(fold: boolean) {
   const last = opened.at(-1);
   const card = hit && performance.now() - hit.at < 600 && hit.id !== last?.id ? hit : undefined;
   hit = undefined;
-  const now = last && find(last.id), was = now ? boxOf(now) : undefined, old = last && !card ? (was ?? sheet()) : undefined;
+  const now = last && find(last.id), was = now ? boxOf(now) : undefined, old = last && !card ? (was?.width ? was : sheet()) : undefined; // a big one with no room in this window has no size
   const id = card?.id ?? (fold ? last?.id : undefined), pic = id && flight?.id !== id ? find(id) : null;
   if (pic && isPicture(pic)) { const at = boxOf(pic); clearGrow(); lift(pic, at, !!card); } // it stands while its page fades
   else if (held && flight?.id === id) { const c = coverIn(held.copy); if (c) swing(c, !!card); }

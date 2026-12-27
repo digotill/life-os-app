@@ -82,7 +82,7 @@ export function linesOf<E extends Event>(events: E[], now: Date): Line<E>[] {
   for (const ev of events) {
     const from = parseTime(ev.start, ev.all_day), end = parseTime(ev.end, ev.all_day), to = ev.all_day && end <= from ? addDays(from, 1) : end;
     if (to <= now) continue;
-    const key = ev.recurring_id || ev.id; // two single events with one name are two lines
+    const key = ev.recurring_id || (ev.calendar_id === "people" ? ev.title : ev.id); // two single events with one name are two lines, a birthday is one line and not one a year
     groups.set(key, [...(groups.get(key) ?? []), { ev, from, to }]);
   }
   return inOrder([...groups].map(([key, all]) => {

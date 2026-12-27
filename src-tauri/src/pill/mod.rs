@@ -9,11 +9,13 @@ pub mod levels;
 mod liquid;
 mod look;
 pub mod note;
+pub mod over;
 pub mod post;
 pub mod said;
 mod splash;
 mod spring;
 pub(crate) mod thumb;
+pub(crate) mod times;
 mod window;
 
 pub use window::probe;
@@ -53,6 +55,8 @@ pub enum PillEvent {
     Behind(behind::Soft),
     /// The small picture of a saved file (thumb.rs).
     Picture(thumb::Thumb),
+    /// The settings changed: the colours and the blur are read again.
+    Settings,
     Hide,
 }
 
@@ -72,7 +76,7 @@ pub(crate) fn newest(mut all: Vec<PillEvent>) -> Vec<PillEvent> {
 /// it stays. None for `Hide`, and for the notes, which have a waiting line of their own.
 pub(crate) fn timing(e: &PillEvent) -> Option<(u8, f32)> {
     Some(match e {
-        PillEvent::Hide | PillEvent::Note(_) | PillEvent::Unsay(_) | PillEvent::Clicked | PillEvent::Behind(_) | PillEvent::Picture(_) => return None,
+        PillEvent::Hide | PillEvent::Note(_) | PillEvent::Unsay(_) | PillEvent::Clicked | PillEvent::Settings | PillEvent::Behind(_) | PillEvent::Picture(_) => return None,
         PillEvent::Listening { .. } => (1, 30.0), // safety: a lost Hide still ends
         PillEvent::Working | PillEvent::Cleaning => (1, 60.0),
         PillEvent::Done { .. } => (2, 1.5),
@@ -161,10 +165,39 @@ pub fn start() {
 
 /// Queues an event for the pill.
 pub fn send(e: PillEvent) {
+    if over::takes(&e) { return; }
     if let Some((tx, tid)) = PILL.get() {
         if tx.send(e).is_ok() {
             window::wake(*tid);
         }
+    }
+}
+
+/// For the threads between a key and the picture. Life OS has no window most of the time, so Windows counts it as a program that nobody looks
+/// at, and on battery runs it on the slow cores at their lowest speed. These few threads ask for full speed. They sleep until a key comes.
+pub(crate) fn quick() {
+    use windows::Win32::System::Threading::*;
+    let full = THREAD_POWER_THROTTLING_STATE { Version: THREAD_POWER_THROTTLING_CURRENT_VERSION, ControlMask: THREAD_POWER_THROTTLING_EXECUTION_SPEED, StateMask: 0 };
+    unsafe {
+        let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+        let _ = SetThreadInformation(GetCurrentThread(), ThreadPowerThrottling, &raw const full as _, size_of_val(&full) as u32);
+    }
+}
+
+/// `life-os.exe --pill-time`: how fast the pill is on this PC. It shows a made-up level after rests of different length, and prints a line for
+/// each showing. No key is pressed and no sound changes.
+pub fn time() {
+    times::ALL.store(true, std::sync::atomic::Ordering::Relaxed);
+    start();
+    for rest in [1u64, 1, 5, 15, 30, 60] {
+        std::thread::sleep(Duration::from_secs(rest));
+        println!("after {rest} s:");
+        for percent in [40, 42, 44, 46, 48] {
+            times::key(Duration::ZERO);
+            send(PillEvent::Volume { percent, muted: false });
+            std::thread::sleep(Duration::from_millis(60));
+        }
+        std::thread::sleep(Duration::from_millis(2500));
     }
 }
 
@@ -352,7 +385,7 @@ mod tests {
             if back > 0.0 { s.open(197.0); }
             for _ in 0..back as u32 { s.step(1.0 / 120.0, 197.0); }
             let at = s.shape(197.0);
-            same(&format!("splash {i}"), &p["gives"], [at.l, at.r, at.h, at.words, at.body].into_iter().chain(s.beads().flat_map(|b| [b.x, b.y, b.size, b.shows])).collect());
+            same(&format!("splash {i}"), &p["gives"], [at.l, at.r, at.h, at.words, at.body].into_iter().chain(s.ring().into_iter().flat_map(|r| [r.x, r.wide, r.shows]).chain(s.beads().flat_map(|b| [b.x, b.y, b.long, b.size, b.turn, b.shows]))).collect());
         }
     }
 

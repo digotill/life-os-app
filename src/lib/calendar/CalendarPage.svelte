@@ -330,7 +330,7 @@
   <footer class="foot">
     {#if cal.phase === "ready"}
       {#if view !== "details"}<Legend {cal} />{/if}
-      {#if cal.offline}<button class="chip" onclick={cal.load}>{cal.offlineNote}</button>{/if}
+      {#if cal.offline}<button class="chip" onclick={cal.load}>{cal.offlineNote}</button>{:else if cal.unread}<button class="chip" onclick={cal.load}>Your events could not be read · Try again</button>{/if}
     {/if}
     <div class="keys-at">
       <button class="keys" aria-expanded={sheet} onclick={() => (sheet = !sheet)}>Keys</button>

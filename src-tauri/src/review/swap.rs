@@ -147,6 +147,7 @@ fn follow(d: &Dirs, done: &[Done], undo: bool) -> R<()> {
         for x in ["json", "xmp", "supplemental-metadata.json"] { let side = |r: &str| d.home.photos.join(format!("{r}.{x}")); if side(a).is_file() { let _ = move_file(&side(a), &side(b)); } }
     }
     let keys: Vec<(String, String)> = done.iter().map(|x| turn(&x.keys)).filter(|(a, b)| !a.is_empty() && !b.is_empty() && a != b).collect();
+    crate::things::rekey(&d.prints.with_file_name("things"), &keys);
     all.and(crate::faces::rekey(&d.prints.with_file_name("faces"), &keys))
 }
 

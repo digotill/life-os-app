@@ -1,7 +1,7 @@
 // The rules of the page Updates (src/lib/updates/logic.ts). Run: npm test.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { pageDay, oldName, longDay, clockOf, timeIn, readLine, trim, stateOf, missing, blank, NEWS, sizeOf, outLabel, fit, skyOf, hoursLeft, wetRuns, points, curve, chartSays, daysLine, opens, newIn, oldSky, nowDegrees, canBeHere, waitsFor, notDone as canBeDone } from "../src/lib/updates/logic.ts";
+import { pageDay, oldName, longDay, clockOf, timeIn, readLine, trim, stateOf, missing, blank, newsOf, sizeOf, outLabel, fit, skyOf, hoursLeft, wetRuns, points, curve, chartSays, daysLine, opens, newIn, oldSky, nowDegrees, canBeHere, waitsFor, notDone as canBeDone } from "../src/lib/updates/logic.ts";
 
 const story = (id, topic = "sea", more = {}) => ({ id, line: `Line ${id}`, topic, url: "https://example.com", source: "The Sample Post", ...more });
 const edition = (more = {}) => ({ ...blank("2026-12-22"), madeAt: "2026-12-22T07:02", minutes: 3, waiting: [], ...more });
@@ -46,7 +46,7 @@ test("the next story takes the big place when Demo wants less of the big one, as
 });
 
 test("the news is home first, and a quiet world leaves the big place to home", () => {
-  assert.deepEqual(NEWS.map((n) => n[0]), ["brazil", "uk", "world"]);
+  assert.deepEqual(newsOf().map((n) => n[0]), ["brazil", "uk", "world"]);
   const e = trim(edition({ brazil: [story("b1"), story("b2")], uk: [story("u1")] }));
   assert.deepEqual([e.one.id, e.brazil.map((s) => s.id), e.uk.map((s) => s.id)], ["b1", ["b2"], ["u1"]]);
   assert.equal(trim(edition({ uk: [story("u1")] })).one.id, "u1");
@@ -81,6 +81,7 @@ test("a model says how much of the card it takes, never that it runs", () => {
   assert.deepEqual(fit({ sizeGb: 12.44, fits: true }), { text: "12.4 of 16 GB, should fit", share: 12.4 / 16, ok: true });
   assert.deepEqual(fit({ sizeGb: 24, fits: false }), { text: "24 GB, too big for 16 GB", share: 1, ok: false });
   assert.equal(fit({ sizeGb: 9, fits: false }).text, "9 of 16 GB, not for your card");
+  assert.deepEqual(fit({ sizeGb: 12.4, cardGb: 8, fits: false }), { text: "12.4 GB, too big for 8 GB", share: 1, ok: false });
   assert.equal(fit({ cloud: true, sizeGb: 9 }).share, undefined);
   assert.equal(fit({}), undefined);
 });

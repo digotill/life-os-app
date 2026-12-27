@@ -49,7 +49,11 @@
       else await text.look(async () => there); // typed text is never replaced
       reading = false;
       problem = "";
-    } catch (e) { problem = String(e); }
+    } catch (e) {
+      if (s !== sunday) return;
+      problem = String(e);
+      if (text.id !== undefined && text.id !== s) { sunday = text.id; reading = false; } // that week did not come: the one that shows keeps its own date
+    }
     loaded = true;
     try {
       const all = await Promise.all(Array.from({ length: 8 }, (_, i) => resetRead(plus(s, (i - 7) * 7))));

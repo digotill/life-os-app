@@ -36,7 +36,7 @@ impl Folder {
 
 fn low(p: &Path) -> String { text(p).trim_end_matches('/').to_lowercase() }
 fn same(a: &Path, b: &Path) -> bool { low(a) == low(b) }
-fn within(a: &Path, b: &Path) -> bool { format!("{}/", low(a)).starts_with(&format!("{}/", low(b))) }
+pub(crate) fn within(a: &Path, b: &Path) -> bool { format!("{}/", low(a)).starts_with(&format!("{}/", low(b))) }
 
 fn chosen(kind: &str) -> Vec<PathBuf> { list(&crate::settings::read()["media_folders"], kind) }
 fn list(all: &Value, kind: &str) -> Vec<PathBuf> { all[kind].as_array().into_iter().flatten().filter_map(Value::as_str).map(PathBuf::from).collect() }
@@ -76,7 +76,7 @@ fn find_in(all: &[Folder], path: &str) -> Option<(Folder, PathBuf)> {
 
 /// What a folder may not be, in words. `taken` are the folders that are shown already, `never` those with something else in them.
 fn fits(od: &Path, dir: &Path, taken: &[&Folder], never: &[PathBuf]) -> R<()> {
-    if !within(dir, od) || same(dir, od) { return Err("Choose a folder inside OneDrive. What you delete can only come back from there.".into()); }
+    if !within(dir, od) || same(dir, od) { return Err(format!("Choose a folder inside {}. What you delete can only come back from there.", if crate::homedir::synced(od) { "OneDrive".into() } else { od.to_string_lossy() })); }
     if never.iter().any(|n| within(dir, n) || within(n, dir)) { return Err("That folder holds other things of Life OS. Choose one that is only for these files.".into()); }
     if let Some(f) = taken.iter().find(|f| within(dir, &f.dir) || within(&f.dir, dir)) { return Err(format!("That folder belongs to one that is shown already: {}. Choose another one.", rel(od, &f.dir))); }
     Ok(())

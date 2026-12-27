@@ -36,6 +36,10 @@ export function nextText(j: JobDates, today: string) {
   return `next ${fmtDate(parse(n), o)}`;
 }
 
+/** "Next is wipe benches, tomorrow" or "Next is BBQ grill, Tue 29 Dec": a day and a name in capitals keep their letters. */
+export const nextSays = (name: string, day: string) =>
+  `Next is ${/^\p{Lu}(?!\p{Lu})/u.test(name) ? name[0].toLowerCase() + name.slice(1) : name}, ${/^To/.test(day) ? day.toLowerCase() : day}`;
+
 /** How dusty a room is, 0 to 1: the middle of how far each of its jobs is on the way to its next time. A room with a job to do
     is never less than "a bit dusty". It knows no "late": more than due is the same as due. */
 export function dust(jobs: JobDates[], today: string): number {

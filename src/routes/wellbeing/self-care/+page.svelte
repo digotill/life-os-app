@@ -54,7 +54,7 @@
   const opened = new SvelteSet<string>();
   const fold = (r: string) => { if (!opened.delete(r)) opened.add(r); if (editing === r) { editing = ""; opened.delete(r); } };
   closes(() => editing || making, () => { editing = ""; making = false; });
-  const countText = (r: Routine, n: number) => (r.steps.length && n === r.steps.length ? "all done" : n || partOf(r.name) !== "evening" || clock().getHours() >= 17 ? `${n} of ${r.steps.length}` : "this evening");
+  const countText = (r: Routine, n: number) => (!r.steps.length ? "" : n === r.steps.length ? "all done" : n || partOf(r.name) !== "evening" || clock().getHours() >= 17 ? `${n} of ${r.steps.length}` : "this evening");
   const total = $derived(sc.routines.reduce((n, r) => n + r.steps.length, 0));
   const done = $derived(sc.routines.reduce((n, r) => n + r.steps.filter((s) => isOn(r.name, s)).length, 0));
 
@@ -181,7 +181,7 @@
     <section class="card blank rise" data-tell="Your routines will stand here, each with its steps.">
       <Art name="empty/self-care" width={190} />
       <p>{sc.routines.length ? "Nothing for this hour. Your other routines stand beside it." : "A routine keeps small steps for you, new each day."}</p>
-      {#if !sc.routines.length}<button class="btn pri" onclick={() => (making = true)}>{@render plus()}New routine</button>{/if}
+      {#if !sc.routines.length && !making}<button class="btn pri" onclick={() => (making = true)}>{@render plus()}New routine</button>{/if}
     </section>
   {:else}<section class="card" data-tell="Your routine of this hour."><Skeleton id="care.now" lines={5} h={250} /></section>{/if}
 
@@ -196,7 +196,7 @@
       <div class="say" role="status">
         {#key picked}<p class="serif-i" in:fly={{ y: 8, duration: 200, delay: LEAVE, easing: quintOut }} out:fade={{ duration: LEAVE }} onoutrostart={(e) => e.currentTarget.classList.add("gone")}>{picked?.text ?? "You put all of these away."}</p>{/key}
       </div>
-      <button class="btn" onclick={pick} disabled={!loaded || !picked}>Another one</button>
+      <button class="btn" onclick={pick} disabled={!loaded || (menu.find((g) => g.time === mins)?.ideas.length ?? 0) < 2}>Another one</button>
     </section>
   </div>
 </div>

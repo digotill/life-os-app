@@ -100,6 +100,7 @@ static LOOP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(
 
 /// Starts the loop of this process, once.
 pub fn start() {
+    if !youtube::DOWNLOADS && !cfg!(test) { return; }
     #[cfg(test)]
     if !LOOP.load(std::sync::atomic::Ordering::Relaxed) { return; }
     use windows_sys::Win32::System::Threading::WaitForSingleObject;

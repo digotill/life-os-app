@@ -151,10 +151,13 @@ fn note_parts(text: &str) -> (Vec<String>, Option<std::ops::Range<usize>>) {
     (v, at)
 }
 
-/// The note without the gifts.
+/// The note without the gifts. A line among them with a box of another kind, as `- [~] maybe`, is no gift: it goes to the note and is not lost.
 fn note_text(text: &str) -> String {
     let (mut v, at) = note_parts(text);
-    if let Some(at) = at { v.drain(at); }
+    if let Some(at) = at {
+        let other: Vec<String> = v[at.start + 1..at.end].iter().filter(|l| item(l).is_some_and(|t| !matches!(t.trim(), "[ ]" | "[x]" | "[X]") && todo_line(t).is_none())).cloned().collect();
+        v.splice(at, other);
+    }
     // A line he typed that looks like the heading of the gifts has a space in front in the file.
     v.iter().map(|l| if is_gifts(l.trim_start()) { l.trim_start() } else { l }).collect::<Vec<_>>().join("\n").trim_matches('\n').trim_end().to_string()
 }
@@ -178,7 +181,7 @@ fn same_note(a: &str, b: &str) -> bool { file_stem(a).to_lowercase() == file_ste
 fn name_free(text: &str, name: &str, line: Option<usize>) -> R<()> {
     let name = clean(name);
     match parse_people(text).iter().find(|p| Some(p.line) != line && same_note(&p.name, &name)) {
-        Some(p) => Err(format!("There is already a {}. Use another name.", p.name)),
+        Some(p) => Err(format!("{} is on the list already. Use another name.", p.name)),
         None => Ok(()),
     }
 }
@@ -814,6 +817,19 @@ mod tests {
         assert_eq!(set(0, " ").unwrap().lines().next(), Some("- Mum · born 12-28 · gift: scarf"));
         assert_eq!(set(1, "Friend").unwrap().lines().nth(1), Some("- Sam · Friend · seen 2026-12-16"));
         assert!(set(1, "born to run").is_err() && set_tag(t, 1, "- stale", "x").is_err());
+    }
+
+    #[test]
+    fn a_line_among_the_gifts_that_is_no_gift_stays_in_the_note() {
+        let d = std::env::temp_dir().join(format!("life-os-gift-line-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(d.join("people")).unwrap();
+        fs::write(d.join("people.md"), "# People\n\n- Mum\n").unwrap();
+        fs::write(d.join("people/Mum.md"), "# Mum\n\nLikes tea.\n\n## Gift ideas\n\n- [ ] Scarf\n- [~] Teapot, not sure\n- [ ]\n- [x] Book\n").unwrap();
+        add_gift(&d, "Mum", "Socks", false, None).unwrap();
+        let t = fs::read_to_string(d.join("people/Mum.md")).unwrap();
+        assert_eq!(t, "# Mum\n\nLikes tea.\n\n- [~] Teapot, not sure\n\n## Gift ideas\n\n- [ ] Scarf\n- [x] Book\n- [ ] Socks\n");
+        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]

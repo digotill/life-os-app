@@ -2,19 +2,20 @@
 //! Windows shows no flyout, and a worker thread changes the default output in 2% steps: all presses that wait, at once.
 //! With the volume switch off (Settings, Pill), and while Start or Search lies over the pill, the keys go to Windows and
 //! nothing here touches the level.
-//! A change from elsewhere, such as a slider or the headphones, shows on the pill too.
+//! The pill answers these keys and nothing else. A change from elsewhere, such as a charger that wakes the sound device, a call or a dictation
+//! of another program that turns the sound down for a while, is only remembered.
 
 use crate::pill::{self, PillEvent, levels};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU8, Ordering::Relaxed};
 use std::sync::mpsc::{self, Receiver, Sender};
 use windows::Win32::Foundation::*;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use windows::Win32::Media::Audio::Endpoints::{IAudioEndpointVolume, IAudioEndpointVolumeCallback, IAudioEndpointVolumeCallback_Impl};
 use windows::Win32::Media::Audio::{AUDIO_VOLUME_NOTIFICATION_DATA, IMMDeviceEnumerator, MMDeviceEnumerator, eConsole, eRender};
 use windows::Win32::System::Com::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_HIGHEST};
+use windows::Win32::System::SystemInformation::GetTickCount;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{GUID, implement};
@@ -30,10 +31,8 @@ enum Msg {
 /// Percent, and whether it is muted.
 type Level = (u8, bool);
 
-/// Marks our own changes, so they are not heard as news.
+/// Marks our own changes, so they are not heard.
 const OURS: GUID = GUID::from_u128(0x5d1c9a52_7f0e_4b6b_9a1e_2f8a6c3e4d71);
-/// A device that just became the default gets its own level back: that is no news.
-const SETTLE: Duration = Duration::from_secs(2);
 
 #[implement(IAudioEndpointVolumeCallback)]
 struct Ear(Sender<Msg>);
@@ -47,15 +46,6 @@ impl IAudioEndpointVolumeCallback_Impl for Ear_Impl {
 }
 
 fn level(v: f32, muted: bool) -> Level { ((v * 100.0).round() as u8, muted) }
-
-/// The level the pill last knew. The first one, and what a new device starts with, is only remembered.
-#[derive(Default)]
-struct Known(Option<Level>);
-
-impl Known {
-    /// True when this level is news. Windows calls several times for one change.
-    fn hear(&mut self, new: Level, settling: bool) -> bool { self.0.replace(new).is_some_and(|old| old != new) && !settling }
-}
 
 /// Another output is the default now (devices.rs hears it).
 pub fn device_changed() { if let Some(tx) = KEYS.get() { let _ = tx.send(Msg::Device); } }
@@ -73,7 +63,7 @@ pub fn start() {
     std::thread::Builder::new()
         .name("volume-hook".into())
         .spawn(|| unsafe {
-            let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+            pill::quick();
             let inst = GetModuleHandleW(None).ok();
             let Ok(hook) = SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook_proc), inst.map(Into::into), 0) else {
                 eprintln!("volume: hook failed");
@@ -94,7 +84,12 @@ unsafe extern "system" fn hook_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESUL
         if matches!(vk, VK_VOLUME_UP | VK_VOLUME_DOWN | VK_VOLUME_MUTE) {
             let down = matches!(wp.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
             // If the worker is gone the key goes through to Windows as normal.
-            if takes(&TAKEN, vk, down, || levels::volume() && KEYS.get().is_some_and(|tx| tx.send(Msg::Key(vk)).is_ok())) { return LRESULT(1); }
+            let hands = || {
+                if !levels::volume() { return false; }
+                pill::times::key(Duration::from_millis(unsafe { GetTickCount() }.wrapping_sub(k.time).min(5000) as u64));
+                KEYS.get().is_some_and(|tx| tx.send(Msg::Key(vk)).is_ok())
+            };
+            if takes(&TAKEN, vk, down, hands) { return LRESULT(1); }
         }
     }
     unsafe { CallNextHookEx(None, code, wp, lp) }
@@ -178,27 +173,28 @@ fn press(out: &mut dyn Output, keys: &[VIRTUAL_KEY]) -> windows::core::Result<Le
 
 /// Everything that waits is done in one go, so a held key never leaves a line that is still worked off when the finger is gone.
 fn work(rx: Receiver<Msg>, out: &mut dyn Output, show: &mut dyn FnMut(PillEvent)) {
-    let (mut known, mut since) = (Known(out.again()), Instant::now());
+    // The level as it is now, as far as we know.
+    let mut known = out.again();
     while let Ok(first) = rx.recv() {
         let (mut keys, mut told, mut device) = (vec![], None, false);
         for msg in std::iter::once(first).chain(rx.try_iter()) {
             match msg { Msg::Key(vk) => keys.push(vk), Msg::Level(new) => told = Some(new), Msg::Device => device = true }
         }
-        if device { known.0 = out.again(); since = Instant::now(); }
+        if device { known = out.again(); }
         if !keys.is_empty() {
-            let done = press(out, &keys).or_else(|_| { out.again(); press(out, &keys) });
-            show(match done {
-                // The bar of Windows may still be there from a key while Start was open.
-                Ok(new) => { known.0 = Some(new); levels::shown(true); PillEvent::Volume { percent: new.0, muted: new.1 } }
-                Err(e) => PillEvent::Error(format!("Volume: {}", e.message())),
-            });
+            let mut tell = |(percent, muted): Level| show(PillEvent::Volume { percent, muted });
+            // The pill first: a sound device that slept takes its time to answer.
+            let soon = known.map(|(percent, muted)| { let (v, muted) = add_up(&keys, (percent as f32 / 100.0, muted)); level(v, muted) });
+            if let Some(soon) = soon { tell(soon); }
+            match press(out, &keys).or_else(|_| { out.again(); press(out, &keys) }) {
+                Ok(new) => { known = Some(new); if soon != known { tell(new); } }
+                Err(e) => { known = None; show(PillEvent::Error(format!("Volume: {}", e.message()))) }
+            }
+            // The bar of Windows may still be there from a key while Start was open.
+            levels::shown(true);
         } else if let Some(told) = told.filter(|_| !device) {
             // What was told may be older than our last press, so the level now counts.
-            let new = out.read().map_or(told, |(v, muted)| level(v, muted));
-            if known.hear(new, since.elapsed() < SETTLE) && levels::volume() {
-                levels::shown(true);
-                show(PillEvent::Volume { percent: new.0, muted: new.1 });
-            }
+            known = Some(out.read().map_or(told, |(v, muted)| level(v, muted)));
         }
     }
 }
@@ -207,7 +203,7 @@ fn work(rx: Receiver<Msg>, out: &mut dyn Output, show: &mut dyn FnMut(PillEvent)
 fn worker(rx: Receiver<Msg>, tx: Sender<Msg>) {
     let en: IMMDeviceEnumerator = match unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
-        let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+        pill::quick();
         CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)
     } {
         Ok(e) => e,
@@ -219,17 +215,27 @@ fn worker(rx: Receiver<Msg>, tx: Sender<Msg>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Instant;
 
+    /// A charger, a call or a dictation of another program turns the sound down and up again.
     #[test]
-    fn a_change_from_elsewhere_is_news_once_and_the_first_level_is_not() {
-        let mut k = Known::default();
-        assert!(!k.hear((40, false), false), "the level at the start");
-        assert!(k.hear((44, false), false));
-        assert!(!k.hear((44, false), false), "Windows calls twice for one change");
-        assert!(k.hear((44, true), false), "muted");
-        assert!(!k.hear((60, false), true), "new headphones get their own level back");
-        assert!(!k.hear((60, false), false));
-        assert!(k.hear((62, false), false));
+    fn a_change_from_elsewhere_shows_nothing_and_the_next_key_goes_on_from_it() {
+        let mut out = Fake::new(0.60);
+        assert_eq!(wait_in_line(&mut out, vec![Msg::Level((20, false)), Msg::Level((60, true)), Msg::Level((60, false))]), []);
+        // It went to 60 behind our back and nobody told: the pill says what we knew, and then what is true.
+        let (tx, rx) = mpsc::channel();
+        let mut heard = vec![];
+        struct Moved(Fake);
+        impl Output for Moved {
+            fn read(&mut self) -> windows::core::Result<(f32, bool)> { self.0.read() }
+            fn set(&mut self, v: f32) -> windows::core::Result<()> { self.0.set(v) }
+            fn mute(&mut self, on: bool) -> windows::core::Result<()> { self.0.mute(on) }
+            fn again(&mut self) -> Option<Level> { Some((40, false)) }
+        }
+        tx.send(Msg::Key(VK_VOLUME_UP)).unwrap();
+        std::mem::drop(tx);
+        work(rx, &mut Moved(out), &mut |e| if let PillEvent::Volume { percent, .. } = e { heard.push(percent) });
+        assert_eq!(heard, [42, 62]);
     }
 
     /// On the real output: 1% down for a moment, once as ours and once as someone else, then the exact old level again.

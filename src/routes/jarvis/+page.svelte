@@ -242,7 +242,7 @@
         {#each turns as t, n (n)}
           {@const last = n === turns.length - 1 && !jarvis.offline}
           <div class="q" use:rise={!t.done}>{#if t.pic}{@const s = shot(n)}{#if s}<img src={s} alt="The one you sent" />{:else}<small>With a picture</small>{/if}{/if}{t.q}</div>
-          <div class="a">
+          <div class="a pane">
             <Answer turn={t} doing={t.cards.some(waits) ? "Waits for your Yes" : jarvis.stopping ? "Stops" : waiting(t.doing, secs(jarvis.since), secs(jarvis.heard), online)} onpress={press} onopen={goto} />
             {#if t.problem && last}<div class="row"><button class="btn sm" onclick={() => say(t.q, t.pic ? shot(n) : "")}>Ask again</button></div>{/if}
             {#if t.done && t.files.length}
@@ -256,7 +256,7 @@
         {/each}
         {#if jarvis.offline}
           <p class="q">{jarvis.offline}</p>
-          <div class="a">
+          <div class="a pane">
             <p class="problem">You are offline, so Jarvis cannot answer. These lines in your files may help.</p>
             <LocalFind question={jarvis.offline} />
             <div class="row"><button class="btn sm" onclick={() => say(jarvis.offline, jarvis.picture)}>Ask again</button></div>
@@ -307,12 +307,14 @@
       <ul class="try" data-tell="Questions that fit the hour; press one to ask it." data-real="It sends the question to Claude." aria-label="Likely questions">
         {#each shown as q, i (q)}<li class="rise" style="--d: {i * 30}ms"><button class="btn" onclick={() => pressed(q)}>{q}</button></li>{/each}
       </ul>
+      <div class="afoot pane bare words">
       <div class="row mid also">
         <button onclick={() => helpWith("now")}>What now?</button>
         {#if !shown.includes(PLAN)}<button onclick={() => helpWith("plan")}>Plan my day</button>{/if}
         <button onclick={() => (list = true)}>What Jarvis remembers</button>
       </div>
       <p class="soft note" role="status">{told ? MODELS.find((m) => m.id === prefs.model)?.say : "What it reads is sent to Claude, over your key. It cannot delete."}</p>
+      </div>
     </div>
     {#if tools}<div class="tools"><Tiles /><OpenIn words={jarvis.draft} /></div>{/if}
   {/if}
@@ -339,6 +341,7 @@
   /* Two rows of room, so what stands under them stays when they come. */
   .try { list-style: none; margin: 0; padding: 0; min-height: 86px; display: flex; flex-wrap: wrap; justify-content: center; align-content: flex-start; gap: 10px; max-width: 640px; }
   .try .btn { min-height: 38px; padding: 6px 16px; white-space: normal; box-shadow: none; }
+  .afoot { display: grid; justify-items: center; gap: 6px; --pane-y: 8px; }
   .also button { min-height: 30px; padding: 2px 10px; border-radius: 999px; font-size: 14px; color: var(--ink-soft); }
   .note { margin: 0; max-width: 56ch; font-size: 13.5px; text-align: center; }
   .soft { color: var(--ink-soft); }
@@ -348,8 +351,11 @@
   .shot img { max-width: min(100%, 420px); max-height: min(34vh, 300px); border-radius: 12px; }
   .shot > div { flex: 1 1 220px; min-width: 0; display: grid; gap: 8px; }
   .shot p { margin: 0; font-size: 14px; color: var(--ink-soft); }
+  /* On a wallpaper an answer lies on glass, and nothing masks that glass: it would see nothing behind it (look.css). */
+  :global(html[data-bg="pic"]) .talk { mask-image: none; }
+  :global(html[data-bg="pic"]) .a { padding: 12px 16px 14px; border: 1px solid var(--glass-edge); border-radius: 20px; background: var(--glass); box-shadow: var(--shadow), var(--glass-shine); }
   .turns { display: flex; flex-direction: column; gap: 14px; }
-  .q { align-self: flex-end; max-width: 78%; margin: 8px 0 0; padding: 11px 18px; border-radius: 22px 22px 6px 22px; background: var(--accent); color: var(--accent-ink); font-size: 17px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .q { align-self: flex-end; max-width: 78%; margin: 8px 0 0; padding: 11px 18px; border-radius: 22px 22px 6px 22px; background: var(--accent); color: var(--accent-ink); font-size: 17px; white-space: pre-wrap; overflow-wrap: anywhere; text-shadow: none; }
   .q img { display: block; max-width: 100%; max-height: 240px; margin-bottom: 8px; border-radius: 12px; }
   .q small { display: block; font-size: 13px; }
   .a { min-width: 0; padding: 0 2px; display: flex; flex-direction: column; gap: 9px; }

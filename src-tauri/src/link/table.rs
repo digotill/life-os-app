@@ -14,6 +14,7 @@ use serde_json::Value;
 use crate::*;
 use crate::apps::{installed, playtime, updates};
 use crate::dictation::words;
+use crate::learning::own;
 use crate::pc::{activity, storage};
 use crate::shopping::advice;
 use crate::updates::{self as news, fresh};
@@ -100,6 +101,7 @@ table! {
             money_plan(), money_plan_add(section, line), money_plan_edit(line, raw, text), money_plan_remove(line, raw), money_savings(amount),
             money_all(), money_remove(month, line, raw), money_set_cat(month, line, raw, cat, pattern), money_accounts(), money_balance_set(name, month, amount),
             money_more(), money_answer(q, a), money_back_set(name, what, date), money_import(lines, seen), money_balance_drop(name, month), money_account_words(name, words), money_twice_set(from, to, once),
+            money_account_add(name, day, amount), money_account_drop(name),
         }
         plan {
             plan_goals(), plan_goal_create(title, area, by), plan_goal_archive(file), plan_goal_set(file, title, area, by), plan_todos(), plan_item_add(file, text, date),
@@ -141,6 +143,7 @@ table! {
             home_closet_set(line, raw, name, category, price, link, photo),
         }
         learning { learning_index(), learning_lesson(key), learning_mark(kind, key) }
+        own { learning_course_new(name, section), learning_course_set(id, name, section), learning_course_remove(id), learning_lesson_save(key, words, since), learning_lesson_move(key, by), learning_lesson_remove(key) }
         code { code_load(lang, id), code_skipped(), code_skip(id) }
         life {
             life_people(), life_person_add(name, born), life_person_set(line, raw, name, born), life_person_remove(line, raw), life_trips(), life_trip_create(name, from, to), life_trip_archive(file),
@@ -192,10 +195,12 @@ table! {
 /// What the test build without a window answers to besides (`--link-test`): its own pages come over the link there too.
 mod trial {
     use super::*;
+    use crate::money::waiting;
     table! {
         plain {
             review { review_state(), review_start(), review_stop(), review_have(), review_twin(rel), review_small(rel, full), review_keep(rels, album), review_delete(rels), review_hide(rels), review_undo(undo), review_better(), review_replace(rels, seen) }
             private { private_state(), private_set_pin(old, new) }
+            waiting { money_waiting(), money_waiting_read(id), money_waiting_said(looks) }
         }
         with_app { review { review_list() } }
     }
@@ -231,7 +236,7 @@ mod tests {
     fn nothing_dangerous_is_on_the_list() {
         for c in [
             // machine tasks, install and admin
-            "tasks_waiting", "task_decide", "task_admin_approve", "tasks_admin_info", "tasks_admin_setup",
+            "tasks_waiting", "task_decide", "task_admin_approve", "tasks_admin_info", "tasks_admin_setup", "pill_over", "pill_over_set",
             // programs, folders, web pages, code
             "capture_state", "capture_last", "capture_open", "capture_folder", "capture_folder_drop", "clip_to_open", "startup_list", "startup_set", "startup_take_out", "startup_undo", "apps_measure", "apps_mark", "apps_folder_add", "apps_folder_remove", "app_icons", "app_open", "app_uninstall", "apps_settings",
             "activity_close", "activity_force", "storage_look", "storage_stop", "storage_ask", "storage_bin", "storage_show", "window_seen", "window_rest",
@@ -240,7 +245,7 @@ mod tests {
             // what plays on the laptop, its folders with songs, and web radio
             "music_now", "music_now_stop", "music_now_cover", "music_now_do", "music_open", "music_folders", "music_folder_add", "music_folder_remove", "music_radio_find", "music_station_add",
             // weaken safety or send data out
-            "calendar_sign_in", "calendar_copy", "calendar_start_empty", "backup_now", "backup_info", "health_fix",
+            "calendar_sign_in", "calendar_copy", "calendar_start_empty", "backup_now", "backup_info", "health_fix", "home_folder", "home_folder_set", "home_folder_pick",
             "dict_mine_set", "dict_mine_remove", "dict_learn", "dict_spell_add",
             // The user's own keys for TMDB and Brave
             "services_key", "services_key_set", "cover_key", "cover_key_set", "claude_key", "claude_key_set", "claude_key_check",
@@ -252,6 +257,8 @@ mod tests {
             "bin_windows", "bin_private", "bin_peek", "bin_back", "bin_open_windows",
             // the photos that wait for a look: they are on this computer and nowhere else
             "review_state", "review_start", "review_stop", "review_list", "review_have", "review_twin", "review_small", "review_keep", "review_delete", "review_hide", "review_undo", "review_better", "review_replace",
+            // new clips, and what leaves the laptop for YouTube
+            "clip_edit", "clip_edit_pct", "clip_edit_stop", "post_state", "post_job", "post_app", "post_connect", "post_connect_stop", "post_off", "post_start", "post_stop",
             // the documents, and their days in the bell
             "documents_state", "documents_list", "documents_add", "documents_set", "documents_small", "documents_picture", "documents_pages", "documents_copy_out", "documents_delete", "documents_undelete", "documents_code", "documents_code_use", "documents_due", "documents_screen", "documents_code_kept", "documents_code_save",
             // fetch from a web address, raw bytes

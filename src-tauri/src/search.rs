@@ -49,6 +49,8 @@ const ROUTES: &[(&str, &str)] = &[
     ("media/", "/media/watch"), // progress, channels and their videos, For you
     ("phone-inbox.md", if crate::link::ON { "/settings" } else { "/" }),
     ("pc/", "/pc/apps"),
+    ("learning/", "/learning"),
+    ("learning.md", "/learning"),
 ];
 
 const MAX_HITS: usize = 60;
@@ -74,6 +76,7 @@ fn route_of(file: &str) -> &'static str {
 pub(crate) fn opens(file: &str, text: &str, line: &str) -> String {
     let route = route_of(file);
     let (top, name) = (file.split('/').next().unwrap_or(""), file.rsplit('/').next().unwrap_or("").trim_end_matches(".md"));
+    let lesson;
     let (key, what) = match top {
         "notes" | "lists" if file.split('/').count() > 2 => ("away", file),
         _ if file.split('/').count() > 2 => return route.into(),
@@ -85,6 +88,7 @@ pub(crate) fn opens(file: &str, text: &str, line: &str) -> String {
         "todo.md" => ("tab", if line.trim_start().to_lowercase().starts_with("- [x]") { "done" } else { "open" }),
         "shopping.md" => match crate::shopping::album_of(text, line) { Some(a) => ("album", a), None => return route.into() },
         "people.md" => ("person", bare(line).split(" · ").next().unwrap_or("").trim()),
+        "learning" => match crate::learning::own::key_at(text, name, line) { Some(k) => { lesson = k; ("lesson", lesson.as_str()) } None => return route.into() },
         _ => return route.into(),
     };
     let safe: String = what.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
@@ -320,6 +324,7 @@ mod tests {
         assert_eq!(o("journal/2026-12-23.md", ""), "/journal/?day=2026-12-23");
         assert_eq!(o("trips/Lisbon.md", ""), "/plan/travel/?trip=trips%2FLisbon.md");
         assert_eq!(o("people.md", "- Sam \u{b7} Friend"), "/people/?person=Sam");
+        assert_eq!(opens("learning/Maths.md", "# Maths\n\nId: my_m\n\n## A\nId: a\n\nslope\n\n## B\nId: b\n\n ## tide\n", " ## tide"), "/learning/?lesson=my_m%23b");
         assert_eq!(opens("people/Maya.md", "# Maya\n\ntea", ""), "/people/?person=Maya");
         assert_eq!(o("notes/archive/Old.md", ""), "/notes/?away=notes%2Farchive%2FOld.md");
         assert_eq!((o("lists/Films.md", ""), o("goals/archive/Run.md", "")), ("/notes/lists/?list=lists%2FFilms.md".into(), "/plan/goals".into()));

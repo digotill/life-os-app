@@ -12,13 +12,21 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::io::Write;
 use std::path::Path;
+use std::sync::Mutex;
 use std::fs;
 
 type R<T> = Result<T, String>;
 
+/// The lock of a folder, opened once: nothing closes it before the program ends.
+fn opened(dir: &Path) -> usize {
+    static OPEN: Mutex<BTreeMap<String, usize>> = Mutex::new(BTreeMap::new());
+    let name = format!("Local\\LifeOS-faces-{}", dir.to_string_lossy().replace('\\', "/").to_lowercase());
+    *OPEN.lock().unwrap_or_else(|e| e.into_inner()).entry(name).or_insert_with_key(|n| lock_named(n) as usize)
+}
+
 /// Held while one of the files changes: the window and the program in the background both write.
 pub fn lock(dir: &Path) -> R<Saving> {
-    take(lock_named(&format!("Local\\LifeOS-faces-{}", dir.to_string_lossy().replace('\\', "/").to_lowercase())), 20_000).ok_or("The faces are busy. Try again in a moment.".into())
+    take(opened(dir) as _, 20_000).ok_or("The faces are busy. Try again in a moment.".into())
 }
 
 // ---- What was seen ----
@@ -260,6 +268,14 @@ pub mod tests {
     fn nine() -> Vec<(String, Vec<Kept>)> { (0..9).map(|n| (key(n), vec![kept(n % 3, n)])).collect() }
     fn book(d: &Path) -> Book { let s = said(d).unwrap(); let g = sort(&seen(d), &s, &groups(d)); assert!(keep_groups(d, &g).unwrap()); Book::open(d).unwrap() }
     fn of(b: &Book, n: u32) -> u32 { b.groups.of[&format!("{}:0", key(n))] }
+
+    #[test]
+    fn the_lock_of_a_folder_is_opened_once() {
+        let (a, b) = (tmp("lock"), tmp("lock-2"));
+        drop(lock(&a).unwrap());
+        assert_eq!(opened(&a), opened(&a), "the background asks every few seconds, for days");
+        assert_ne!(opened(&a), opened(&b));
+    }
 
     #[test]
     fn a_name_stays_with_its_faces() {

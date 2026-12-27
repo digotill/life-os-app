@@ -33,7 +33,7 @@
 </span>
 
 <style>
-  .face { position: relative; flex: none; display: grid; place-items: center; width: var(--size); height: var(--size); border-radius: 50%; overflow: hidden; background: var(--accent-tint); color: var(--accent); }
+  .face { position: relative; flex: none; display: grid; place-items: center; width: var(--size); height: var(--size); border-radius: 50%; overflow: hidden; background: linear-gradient(var(--accent-tint), var(--accent-tint)), var(--bg); color: var(--accent); }
   i { font-family: var(--serif); font-size: calc(var(--size) * 0.46); font-size-adjust: none; line-height: 1; }
   img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; animation: come 180ms var(--ease-out); }
   @keyframes come { from { opacity: 0; } }

@@ -160,7 +160,7 @@
     <p class="page-sub rise" style="--d: 70ms">
       {#if only}{count} {count === 1 ? "starts" : "start"} with Windows. Fewer is faster{safe ? `, and ${safe} ${safe === 1 ? "is" : "are"} safe to turn off` : ""}. <button class="link" onclick={() => (only = null)}>Show all apps</button>
       {:else if list}{total ? `${room(total)} in all.` : shown.length ? "" : "No apps."}{waits ? ` ${waits} ${waits === 1 ? "has" : "have"} a new version.` : ""}
-        {#if begins.length}<button class="link" onclick={starters}>{count} {count === 1 ? "starts" : "start"} with Windows</button>.{:else if starts.list}None starts with Windows.{/if}
+        {#if begins.length}<span class="keep"><button class="link" onclick={starters}>{count} {count === 1 ? "starts" : "start"} with Windows</button>.</span>{:else if starts.list}None starts with Windows.{/if}
       {:else}Reading what is installed{/if}
     </p>
   </div>
@@ -204,7 +204,7 @@
     </section>
   {/if}
   {#if upto[sections.length] > 0}
-    <section class="also rise" data-tell="What starts by itself and is no app of the list." data-real="A switch is real." style="--d: 120ms" aria-label="Also starts with Windows">
+    <section class="also pane bare rise" data-tell="What starts by itself and is no app of the list." data-real="A switch is real." style="--d: 120ms" aria-label="Also starts with Windows">
       <h2 class="media-h">Also starts with Windows<span class="n">{rest.length}</span></h2>
       <p class="what">Helpers and parts that belong to no app above. Only an admin can change one without a switch.</p>
       <ul>{#each rest.slice(0, upto[sections.length]) as e (e.key)}<li>{@render lone(e)}</li>{/each}</ul>
@@ -269,6 +269,7 @@
   .app { min-width: 0; padding: 0; text-align: left; }
   .app::after { content: ""; position: absolute; inset: 0; border-radius: 16px; }
   .name { min-width: 0; font-size: 15px; font-weight: 650; line-height: 1.3; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+  .row:has(> .new) .name { -webkit-line-clamp: 3; line-clamp: 3; } /* the version takes room beside it */
   .side { grid-column: 3; font-size: 14px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
   .side.bad { color: var(--bad); }
   .under { grid-column: 2 / -1; pointer-events: none; } /* a press beside the switch opens the row */
@@ -288,13 +289,14 @@
   .groups { --in: 0px; margin: 0 0 34px; border-block: 1px solid var(--card-line); }
   .groups ul { margin-top: 0; padding: 8px 0 12px; }
   .end { margin: 0; padding: 14px 0; border-top: 1px solid var(--card-line); font-size: 13.5px; color: var(--ink-soft); }
-  .link { min-height: 32px; padding: 0 4px; font-weight: 650; color: var(--accent); }
+  .link { min-height: 32px; padding: 0 4px; font-weight: 650; text-shadow: inherit; color: var(--accent); }
   .page-head { --under: 6px; } /* a row of buttons starts there, not a card */
+  .keep { white-space: nowrap; }
   .page-sub .link { position: relative; min-height: 0; padding: 0; }
   .page-sub .link::before { content: ""; position: absolute; inset: -12px -4px; }
   @media (max-width: 720px) {
     .link { min-height: 44px; }
-    .bar { float: none; justify-content: space-between; margin: 0 0 12px; }
+    .bar, :global([data-bg="pic"]) .bar { float: none; justify-content: space-between; margin: 0 0 12px; }
     button.new { min-height: 44px; }
   }
 </style>

@@ -1,7 +1,8 @@
-//! News: the world and the picture of the day from Wikipedia, Brazil from Agência Brasil, the UK from the BBC.
+//! News: the world and the picture of the day from Wikipedia, Brazil from Agência Brasil, the UK from the BBC, and other countries from a newsroom of theirs (countries.rs).
 //! Wikipedia's editors discuss each story of "In the news", and "Current events" sorts the rest of the day, so people choose first.
-//! Wikipedia and Agência Brasil may be read by Claude. The BBC is links in its own order, and never leaves this file but for the page.
+//! Wikipedia and Agência Brasil may be read by Claude. The BBC and the newsrooms of the others are links in their own order, and never leave this file but for the page.
 
+use super::countries::Country;
 use super::feed::{attr, entries};
 use super::net::{self, bare, between, cut, get, json, link, norm, plain, sentences, with, R};
 use super::Story;
@@ -33,7 +34,8 @@ pub struct Shot { pub line: String, pub url: String, pub picture: String, pub cr
 pub struct Wiki { pub stories: Vec<Raw>, pub picture: Option<Shot>, /** its front page did not come, only the lists of events */ pub half: bool, /** what the topics choose from: the same stories, and those of sport, art and science that are too small for the world */ pub sides: Vec<Raw> }
 
 /// Stories first by "In the news", then by the lists of today and yesterday.
-pub fn wikipedia(now: DateTime<Local>) -> R<Wiki> {
+/// `home`: the countries whose news the page shows.
+pub fn wikipedia(now: DateTime<Local>, home: &[&Country]) -> R<Wiki> {
     let today = now.with_timezone(&Utc).date_naive();
     let days = [today, today - Days::new(1)];
     let (front, lists) = std::thread::scope(|t| {
@@ -49,7 +51,7 @@ pub fn wikipedia(now: DateTime<Local>) -> R<Wiki> {
     let sides = news.iter().cloned().chain(events.iter().filter(|e| ["Sport", "Culture", "Science", "Money", "Health"].contains(&e.topic)).map(side)).collect();
     let events: Vec<Event> = events.into_iter().filter(|e| e.topic != "Sport").collect();
     let pages = intros(&events);
-    Ok(Wiki { stories: join(news, events, &pages), picture, half, sides })
+    Ok(Wiki { stories: join(news, events, &pages, home), picture, half, sides })
 }
 
 /// An event with the name of what it belongs to: "2–1 in the final" says nothing without its cup.
@@ -212,7 +214,7 @@ fn read_intros(v: &Value) -> BTreeMap<String, String> {
 }
 
 /// One list of both. An event that stands under a page of "In the news" is that story's newest fact.
-fn join(mut news: Vec<Raw>, events: Vec<Event>, pages: &BTreeMap<String, String>) -> Vec<Raw> {
+fn join(mut news: Vec<Raw>, events: Vec<Event>, pages: &BTreeMap<String, String>, home: &[&Country]) -> Vec<Raw> {
     let first = news.len();
     for e in events {
         if let Some(n) = news[..first].iter_mut().find(|n| e.pages.iter().any(|p| norm(p) == norm(&n.key))) {
@@ -227,7 +229,7 @@ fn join(mut news: Vec<Raw>, events: Vec<Event>, pages: &BTreeMap<String, String>
     }
     for n in &mut news {
         if n.topic.is_empty() { n.topic = guess(&format!("{} {}", n.title, n.key)).into(); }
-        n.weight = reach(n);
+        n.weight = reach(n, home);
     }
     news
 }
@@ -248,12 +250,11 @@ pub fn deaths(s: &str) -> bool {
 }
 
 /// How much a story of the world counts when nobody chooses: more when it names home, and nothing when it is small and far away.
-fn reach(r: &Raw) -> u32 {
-    const HOME: [&str; 14] = ["united kingdom", "britain", "british", "england", "scotland", "wales", "london", "brazil", "brazilian", "brasil", "são paulo", "sao paulo", "rio de janeiro", "brasília"];
+fn reach(r: &Raw, home: &[&Country]) -> u32 {
     const BIG: [&str; 20] = ["united states", "china", "russia", "ukraine", "european union", "europe", "nato", "united nations", "world health organization", "world bank", "federal reserve", "white house", "worldwide", "global", "pandemic", "tariffs", "oil price", "world leaders", "climate summit", "nobel"];
     let said = format!(" {} {} ", r.title, r.key).to_lowercase().replace(|c: char| !c.is_alphanumeric(), " ");
     let has = |l: &[&str]| l.iter().any(|w| said.contains(&format!(" {w} ")));
-    if r.weight == 0 { 0 } else if has(&HOME) { r.weight + 100 } else if has(&BIG) { r.weight } else { 0 }
+    if r.weight == 0 { 0 } else if home.iter().any(|c| has(c.words)) { r.weight + 100 } else if has(&BIG) { r.weight } else { 0 }
 }
 
 // ---- Brazil ----
@@ -275,30 +276,37 @@ pub fn brazil() -> R<Vec<Raw>> {
     }).collect())
 }
 
-// ---- The UK ----
+// ---- The other countries ----
 
 /// A page of the BBC, also when Wikipedia names it as where its own line comes from.
 pub fn bbc(url: &str) -> bool { let h = net::host(url); h.ends_with("bbc.co.uk") || h.ends_with("bbc.com") }
 
-/// Whether a headline is about something that touches life here. None for sport, stars and a single crime.
-fn touches(title: &str) -> Option<bool> {
+/// Whether a headline is about something that touches life in this country. None for sport, stars and a single crime.
+fn touches(title: &str, c: &Country) -> Option<bool> {
     const SMALL: [&str; 31] = ["football", "cup", "league", "strictly", "celebrity", "actor", "actress", "singer", "royal", "king", "prince", "princess", "murder", "stabbing", "stabbed", "jailed", "guilty", "trial", "court", "arrested", "charged", "inquest", "tributes", "missing", "body", "crash", "cat", "dog", "photos", "quiz", "watch"];
     const BIG: [&str; 58] = ["government", "minister", "ministers", "parliament", "mps", "election", "budget", "tax", "taxes", "inflation", "prices", "price", "rates", "rate", "economy", "wages", "wage", "pay", "jobs", "unemployment", "bank", "energy", "bills", "nhs", "doctors", "nurses", "hospitals", "vaccine", "flu", "strike", "strikes", "trains", "rail", "flights", "airport", "airports", "roads", "storm", "flood", "floods", "snow", "heatwave", "warning", "visa", "visas", "immigration", "migration", "passport", "border", "eu", "brexit", "students", "universities", "schools", "rent", "housing", "law", "police"];
     let t = title.to_lowercase();
+    if !c.english {
+        // short words stand alone, long ones also inside another: "Gesundheitsreform"
+        let has = |l: &[&str]| l.iter().any(|w| if w.chars().count() < 5 { t.split(|c: char| !c.is_alphanumeric()).any(|x| x == *w) } else { t.contains(w) });
+        return if has(c.small) { None } else { Some(has(c.big)) };
+    }
+    if !deaths(title) && { let t = format!(" {} ", t.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ")); c.big.iter().any(|w| t.contains(&format!(" {w} "))) } { return Some(true); }
     let words: Vec<&str> = t.split(|c: char| !c.is_alphanumeric()).collect();
     let has = |l: &[&str]| l.iter().any(|w| words.contains(w));
     if has(&SMALL) || deaths(title) { None } else { Some(has(&BIG)) }
 }
 
-/// Two of the BBC at most: the first ones that touch life here, else its first one that is not small. The headline is a link, and its own short text is the only "more".
-/// `told` says whether a headline was on the page before.
-pub fn uk(told: &dyn Fn(&str) -> bool) -> R<Vec<(Story, Vec<String>)>> {
-    let all = entries(&get("bbc-uk.xml", "https://feeds.bbci.co.uk/news/uk/rss.xml", 4)?);
+/// Two of a country's newsroom at most: the first ones that touch life there, else its first one that is not small. The headline is a link, and its own
+/// short text is the only "more". `told` says whether a headline was on the page before.
+pub fn home(c: &Country, told: &dyn Fn(&str) -> bool) -> R<Vec<(Story, Vec<String>)>> {
+    let room = c.room.as_ref().ok_or("no newsroom")?;
+    let all = entries(&get(room.file, room.url, 4)?);
     if all.is_empty() { return Err("no stories".into()); }
     let news: Vec<(Option<bool>, (Story, Vec<String>))> = all.iter().filter_map(|e| {
-        let url = bare(&e.link).filter(|u| bbc(u) && u.contains("/news/"))?;
+        let url = bare(&e.link).filter(|u| { let h = net::host(u); room.hosts.iter().any(|x| h == *x || h.ends_with(&format!(".{x}"))) && room.paths.iter().any(|p| u.contains(p)) })?;
         let more = e.text(300);
-        Some((touches(&e.title), (Story { id: net::id("u", &url), line: e.title.clone(), topic: "UK".into(), url, source: "BBC News".into(), ..Story::default() }, if more.is_empty() || more == e.title { vec![] } else { vec![more] })))
+        Some((touches(&e.title, c), (Story { id: net::id("u", &url), line: e.title.clone(), topic: c.name.into(), url, source: room.name.into(), ..Story::default() }, if more.is_empty() || more == e.title { vec![] } else { vec![more] })))
     }).collect();
     let news: Vec<_> = news.into_iter().filter(|n| !told(&n.1.0.line)).collect();
     let some = |want: bool, n: usize| news.iter().filter(|x| x.0 == Some(want)).take(n).map(|x| x.1.clone()).collect::<Vec<_>>();
@@ -308,6 +316,7 @@ pub fn uk(told: &dyn Fn(&str) -> bool) -> R<Vec<(Story, Vec<String>)>> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::countries::{chosen, of};
     use super::*;
 
     #[test]
@@ -353,7 +362,7 @@ mod tests {
         let mut all = e(include_str!("samples/events-22.json"));
         all.extend(e(include_str!("samples/events-21.json")));
         let pages = read_intros(&serde_json::from_str(include_str!("samples/intros.json")).unwrap());
-        let s = join(in_the_news(&v), all, &pages);
+        let s = join(in_the_news(&v), all, &pages, &chosen(&Value::Null));
         assert_eq!(s.iter().filter(|r| r.key.contains("landslide")).count(), 1);
         assert_eq!(s[0].topic, "Disasters");
         assert!(s[0].text.contains("Rescue teams reach the second village"), "the newest fact is in the text for Claude");
@@ -368,19 +377,34 @@ mod tests {
         assert_eq!(b.iter().map(|r| r.topic.as_str()).collect::<Vec<_>>(), ["Money", "Health", "Society"], "no sport, no lottery, no other site");
         assert_eq!(b[1].title, "Vacinação contra a gripe começa em janeiro em todo o país");
         assert!(b[1].text.contains("40 milhões de doses") && !b[1].text.contains('<'));
-        let u = uk(&|_| false).unwrap();
+        let u = home(of("gb").unwrap(), &|_| false).unwrap();
         assert_eq!(u.iter().map(|s| s.0.line.as_str()).collect::<Vec<_>>(), ["Trains return on the Sample line after a week", "Schools & colleges get a new timetable"], "in the BBC's order");
         assert_eq!((u[0].0.url.as_str(), u[0].1.len(), u[0].0.picture.clone()), ("https://www.bbc.co.uk/news/articles/c0sample001o", 1, None));
-        assert_eq!(uk(&|t| t.starts_with("Trains")).unwrap()[0].0.line, "Schools & colleges get a new timetable", "what was told makes room for the next one");
+        assert_eq!(home(of("gb").unwrap(), &|t| t.starts_with("Trains")).unwrap()[0].0.line, "Schools & colleges get a new timetable", "what was told makes room for the next one");
+    }
+
+    #[test]
+    fn each_country_knows_its_own_big_words() {
+        let t = |c: &str, l: [&str; 3]| l.map(|x| touches(x, of(c).unwrap()));
+        assert_eq!(t("us", ["Supreme Court ends the tariffs", "Two die as a hurricane lands", "A lake is for sale"]), [Some(true), None, Some(false)]);
+        assert_eq!(t("de", ["Die Gesundheitsreform kommt 2027", "Mann bei Unfall verletzt", "Ein ruhiger See"]), [Some(true), None, Some(false)], "\"die\" is no death in German");
+        assert_eq!(t("fr", ["Le gouvernement présente le budget", "Un homme tué à Exempleville", "Un lac tranquille"]), [Some(true), None, Some(false)]);
+        assert_eq!(t("pt", ["Orçamento: o que muda nos impostos", "Dois mortos em colisão", "Um lago calmo"]), [Some(true), None, Some(false)]);
+        assert_eq!(t("es", ["El Gobierno sube las pensiones", "Un detenido por asesinato", "Un lago tranquilo"]), [Some(true), None, Some(false)]);
+        // the newsroom of another country: only the pages about home, as links with its own short text
+        let l = home(of("ie").unwrap(), &|_| false).unwrap();
+        assert_eq!(l.iter().map(|x| (x.0.line.as_str(), x.0.topic.as_str(), x.0.source.as_str())).collect::<Vec<_>>(), [("New sample hospital opens its doors", "Ireland", "RTÉ News")]);
+        assert!(l[0].1.len() == 1 && l[0].0.picture.is_none() && home(of("fr").unwrap(), &|_| false).is_err());
     }
 
     #[test]
     fn what_is_small_and_far_away_is_no_news() {
-        let r = |title: &str, weight: u32| reach(&Raw { title: title.into(), weight, ..Raw::default() });
+        let r = |title: &str, weight: u32| reach(&Raw { title: title.into(), weight, ..Raw::default() }, &chosen(&Value::Null));
         assert_eq!((r("A landslide in Sampleland destroys two villages.", 100), r("The Blue Party wins the election in Exampleland.", 40)), (0, 0));
         assert_eq!((r("The United Kingdom and Sampleland open their borders.", 40), r("A storm reaches São Paulo.", 70), r("Russia and Ukraine agree to a pause.", 60), r("A court in London closes.", 0)), (140, 170, 60, 0));
         assert_eq!(r("The Londoner newspaper ends.", 40), 0, "whole words only");
-        assert_eq!(["Rail strike in January is off", "Budget: what it means for you", "Man jailed for a theft", "Two die on the A1", "A quiet lake is for sale"].map(touches), [Some(true), Some(true), None, None, Some(false)]);
+        assert_eq!(["Rail strike in January is off", "Budget: what it means for you", "Man jailed for a theft", "Two die on the A1", "A quiet lake is for sale"].map(|t| touches(t, of("gb").unwrap())), [Some(true), Some(true), None, None, Some(false)]);
+        assert_eq!(reach(&Raw { title: "Schools close in Ireland.".into(), weight: 40, ..Raw::default() }, &chosen(&serde_json::json!(["ie"]))), 140, "home is what was chosen");
     }
 
     #[test]

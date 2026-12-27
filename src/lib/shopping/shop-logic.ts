@@ -32,7 +32,9 @@ export function badPrice(typed: string): string {
 }
 /** "https://" or "www." with nothing after it. */
 export const bareLink = (typed: string) => /^(?:https?:\/*|www\.)$/i.test(typed.trim());
-const show = (cur: string, n: number) => (/^[A-Z]{3}$/.test(cur) ? `${money(n, "").trim()} ${cur}` : money(n, cur));
+const show = (cur: string, n: number) => (/^[A-Z]{3}$/.test(cur) ? `${money(n).replace("£", "")} ${cur}` : money(n, cur));
+/** A price on the page: the file says "£1299.90", and beside a sum it reads "£1,299.90". */
+export const priced = (price: string) => { const a = amountOf(price); return a ? show(a.cur, a.n) : price; };
 
 export const wanted = (a: { things: Thing[] }) => a.things.filter((t) => !t.state);
 /** Bought and let go, the last one first. */

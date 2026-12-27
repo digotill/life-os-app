@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { moveOf, GROW, LEAVE, STILL } from "../src/lib/shell/moves.ts";
 
-const ALL = ["fade", "area", "slide", "morph", "stack", "breath", "circle", "ink", "still"];
+const ALL = ["fade", "area", "slide", "morph", "stack", "breath", "circle", "still"];
 const SIDE = 224; // the sidebar
 const WINDOWS = [[1294, 800], [2000, 1250], [3440, 1440], [900, 600], [390, 844]];
 /** Every move there is: each kind, on and back, with the top or phone bar and beside the sidebar, in small and wide windows. */
@@ -27,8 +27,8 @@ test("the new page comes to rest, and is seen from the start", () => every(({ fr
 
 test("the window is never empty: a page starts as pale as the old one got, or opens over it", () => every(({ frames: [first] }, _, name) => assert.ok(first.clipPath || first.opacity >= STILL, name)));
 
-test("beside the sidebar no page moves to the side", () => every(({ frames }, { side, fx }, name) => {
-  if (side && fx !== "ink") for (const f of frames) assert.doesNotMatch(f.transform ?? "", /translateX|rotateY/, name); // ink grows from the click by a twentieth, and its room cuts it
+test("beside the sidebar no page moves to the side", () => every(({ frames }, { side }, name) => {
+  if (side) for (const f of frames) assert.doesNotMatch(f.transform ?? "", /translateX|rotateY/, name);
 }));
 
 test("going back goes the other way", () => {
@@ -36,12 +36,6 @@ test("going back goes the other way", () => {
     const at = { side, box: { left: side ? SIDE : 0, top: 0, width: 1070, height: 800 }, x: 0, y: 0 };
     assert.notEqual(moveOf(fx, { ...at, back: true }).frames[0].transform, moveOf(fx, { ...at, back: false }).frames[0].transform, fx);
   }
-});
-
-test("the Journal grows from the click: that point stands still", () => {
-  const box = { left: 200, top: 0, width: 1000, height: 800 }, { transform } = moveOf("ink", { side: true, back: false, box, x: 300, y: 700 }).frames[0];
-  const [, x, y, by] = /translate\((-?[\d.]+)px, (-?[\d.]+)px\) scale\(([\d.]+)\)/.exec(transform).map(Number);
-  assert.deepEqual([500 + x + (100 - 500) * by, 400 + y + (700 - 400) * by].map(Math.round), [100, 700]);
 });
 
 test("Media changes in place: Watch, Read and Games have the same parts at the same places", () => every(({ frames }, { fx }, name) => {

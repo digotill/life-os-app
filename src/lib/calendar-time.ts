@@ -343,7 +343,7 @@ const SINGLE = new RegExp(String.raw`(?<![£$€])(?:\bat\s+|@\s*)?\b${T}(?![\w:
 const FOR = /\bfor\s+(\d+(?:\.\d+)?)\s*(h|hrs?|hours?|m|mins?|minutes?)\b/i;
 // A day with a name of its own is no day of this week, and neither is the one of "every Friday" and "Friday the 13th".
 const NAMED = String.raw`(?<!\b(?:every|each|every\s+other|every\s+second|black|good|holy|cyber|easter|palm|ash|maundy|shrove|pancake|super)\s+)`;
-const DAY = new RegExp(String.raw`\b${NAMED}(?:(next|on|by|this|for)\s+)?${NAMED}(today|tonight|tomorrow|tmrw|${DAYS.join("|")})\b(?!['’]|\s+the\s+\d)`, "gi");
+const DAY = new RegExp(String.raw`\b${NAMED}(?:(next|on|by|this|for)\s+)?${NAMED}((?:the\s+)?day\s+after\s+tomorrow|today|tonight|tomorrow|tmrw|${DAYS.join("|")})\b(?!['’]|\s+the\s+\d)`, "gi");
 const MONTH = "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
 const NTH = String.raw`\d{1,2}(?:st|nd|rd|th)?`, SLASH = String.raw`\d{1,2}/\d{1,2}(?:/(?:\d{4}|\d{2}))?`;
 const DATED = `(?:${NTH}\\s+(?:of\\s+)?${MONTH}|${MONTH}\\s+${NTH}|${SLASH})(?:,?\\s+\\d{4})?`;
@@ -424,6 +424,7 @@ export function quickParse(text: string, today: Date, off: string[] = []): Quick
     const word = d[2].toLowerCase();
     const base = midnight(today);
     if (word === "today" || word === "tonight") date = base;
+    else if (/^(?:the\s+)?day\s/.test(word)) date = addDays(base, 2);
     else if (word === "tomorrow" || word === "tmrw") date = addDays(base, 1);
     else {
       let n = (DAYS.indexOf(word) - base.getDay() + 7) % 7;
@@ -459,7 +460,7 @@ export function dayCount(from: Date, to: Date, day: Date, today: Date): { text: 
     return { text: daysBetween(today, day) === 0 ? "Today" : "All day", part: 0 };
   }
   // "Tomorrow" counts from today; on another day the card names the date.
-  if (daysBetween(today, day) !== 0) return { text: `Starts ${dm(from)}`, part: 0 };
+  if (daysBetween(today, day) !== 0) return { text: total > 1 ? `Starts ${dm(from)}` : dm(from), part: 0 };
   const ahead = 1 - n;
   return { text: ahead > 1 ? `In ${ahead} days` : total > 1 ? "Starts tomorrow" : "Tomorrow", part: 0 };
 }

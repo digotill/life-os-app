@@ -30,13 +30,13 @@ fn planned(games: &str) -> Vec<String> { crate::media::parse("games", games).unw
 
 /// Everything found, the most useful first, and the sources that did not answer. `known` says whether a name was shown before.
 pub fn all(t: &Titles, dir: &Path, country: &str, now: DateTime<Local>, known: &(dyn Fn(&str) -> bool + Sync)) -> (Vec<Item>, Vec<String>) {
-    let day = now.date_naive();
+    let (day, here) = (now.date_naive(), super::countries::shop(country).to_uppercase());
     let (mut by, mut fails): ([Vec<Item>; 4], Vec<String>) = Default::default();
     std::thread::scope(|s| {
         let jobs = [ // his planned games first
             ("Steam", s.spawn(|| if t.games.is_empty() { Ok(vec![]) } else { steam(&t.games, dir, country, day, known) })),
             ("Steam", s.spawn(|| shop(country, &t.have, day))),
-            ("Epic Games", s.spawn(|| { let l = free(&json(&get("epic.json", &with("https://store-site-backend-static.ak.epicgames.com/freeGamesPromotions", &[("locale", "en-US"), ("country", if country == "BR" { "BR" } else { "GB" }), ("allowCountries", if country == "BR" { "BR" } else { "GB" })]), 4)?)?, &t.have, now)?; famous(l) })),
+            ("Epic Games", s.spawn(|| { let l = free(&json(&get("epic.json", &with("https://store-site-backend-static.ak.epicgames.com/freeGamesPromotions", &[("locale", "en-US"), ("country", &here), ("allowCountries", &here)]), 4)?)?, &t.have, now)?; famous(l) })),
         ];
         for (name, h) in jobs {
             match h.join().unwrap_or(Err("stopped".into())) {
@@ -81,7 +81,7 @@ const HALF: u32 = 50;
 
 /// Steam's best sellers: which big game is new, whether the whole shop has a sale, and which big game is cheap.
 fn shop(country: &str, have: &[String], day: NaiveDate) -> R<Vec<Item>> {
-    let cc = if country == "BR" { "br" } else { "gb" };
+    let cc = super::countries::shop(country);
     let ask = |file: &str, more: &[(&str, &str)]| {
         let mut words = vec![("filter", "topsellers"), ("category1", "998"), ("cc", cc), ("l", "english"), ("start", "0"), ("count", "50"), ("infinite", "1")];
         words.extend(more);
@@ -159,7 +159,7 @@ fn steam(games: &[String], dir: &Path, country: &str, day: NaiveDate, known: &(d
     }
     let have: Vec<(&String, String)> = games.iter().filter_map(|g| Some((g, book.get(&norm(g)).filter(|b| !b.id.is_empty())?.id.clone()))).collect();
     if have.is_empty() { return if answered { let _ = keep(&file, &book); Ok(vec![]) } else { Err("no answer".into()) }; }
-    let cc = if country == "BR" { "br" } else { "gb" };
+    let cc = super::countries::shop(country);
     let mut out: Vec<Item> = vec![];
     // the games that were not out, and one by one those never looked at
     let mut look: Vec<&(&String, String)> = have.iter().filter(|(g, _)| book.get(&norm(g)).is_some_and(|b| b.soon || !b.seen)).collect();

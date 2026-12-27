@@ -65,7 +65,8 @@
   .hello { display: grid; grid-template: "h1 print" auto "sub print" auto / minmax(0, 1fr) auto; align-content: center; column-gap: 24px; min-height: 124px; margin-bottom: 14px; }
   h1 { grid-area: h1; margin: 0 0 4px; font-size: 44px; font-weight: 600; letter-spacing: -0.025em; line-height: 1.1; }
   h1 .serif-i { font-size: 52px; color: var(--accent); letter-spacing: 0; }
-  .hello:has(.word:not(.long)) { grid-template-areas: "h1 print" "sub sub"; } /* a short word leaves the line under it to the button at its end */
+  .hello:has(.word) { grid-template-areas: "h1 print" "sub sub"; } /* words leave the line under them to the button at its end */
+  h1 { align-self: center; }
   .sub { grid-area: sub; display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; min-height: 28px; color: var(--ink-soft); }
   .date { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; margin-left: -8px; padding: 2px 6px 2px 8px; border-radius: 9px; color: inherit; transition: background-color 150ms var(--ease-out); }
   .date svg { width: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; transition: transform 200ms var(--ease-out); }

@@ -8,7 +8,7 @@ use super::world::Raw;
 use super::AiStory;
 use chrono::{DateTime, Local, NaiveDate, TimeDelta};
 use serde_json::Value;
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::LazyLock};
 
 pub const TOPICS: [&str; 4] = ["New models", "Pictures and sound", "AI companies", "AI tools"];
 
@@ -19,10 +19,22 @@ pub struct Extra { pub kind: &'static str, pub size_gb: Option<f64>, pub fits: O
 #[derive(Default)]
 pub struct Ai { pub stories: Vec<Raw>, pub extra: BTreeMap<String, Extra>, pub fails: Vec<String> }
 
-/// The user's graphics card has 16 GB. A model also needs room to think, so its file may take this much. Not tried on the PC yet.
-const FITS: f64 = 13.5;
-/// Up to here a part sits in normal memory: slow, but it goes.
-const SLOW: f64 = 35.0;
+/// The graphics card of this PC. One of 16 GB when Windows does not say, and in a test.
+#[derive(Clone, Copy)]
+struct Card { gb: f64, nvidia: bool }
+impl Card {
+    fn here() -> Card {
+        static CARD: LazyLock<Card> = LazyLock::new(|| {
+            let found = if cfg!(test) || crate::apps::pretend() { None } else { crate::apps::win::graphics_card() };
+            found.map_or(Card { gb: 16.0, nvidia: false }, |(gb, name)| Card { gb, nvidia: name.to_lowercase().contains("nvidia") })
+        });
+        *CARD
+    }
+    /// A model also needs room to think, so its file may take this much: 13.5 of 16 GB. Not tried on the PC yet.
+    fn fits(self) -> f64 { self.gb * 27.0 / 32.0 }
+    /// Up to here a part sits in normal memory: slow, but it goes.
+    fn slow(self) -> f64 { self.gb + 19.0 }
+}
 const GB: f64 = 1e9;
 
 pub fn all(now: DateTime<Local>) -> Ai {
@@ -58,7 +70,7 @@ pub fn finish(stories: Vec<super::Story>, chosen: &[Chosen], extra: &BTreeMap<St
         // a model of these companies without a file to download is one in the cloud
         let closed = e.kind == "news" && c.kind == "model" && ["OpenAI", "Anthropic", "Google"].iter().any(|n| c.raw.source.contains(n)) && !open_words(&format!("{} {}", c.raw.title, c.raw.text));
         let kind = if e.kind == "news" && !c.kind.is_empty() { c.kind.clone() } else { e.kind.to_string() };
-        AiStory { story, kind: if kind.is_empty() { "news".into() } else { kind }, size_gb: e.size_gb, fits: e.fits, cloud: (e.cloud || closed).then_some(true) }
+        AiStory { story, kind: if kind.is_empty() { "news".into() } else { kind }, size_gb: e.size_gb, card_gb: e.size_gb.map(|_| Card::here().gb), fits: e.fits, cloud: (e.cloud || closed).then_some(true) }
     }).collect()
 }
 fn open_words(s: &str) -> bool { let s = s.to_lowercase(); ["open-weight", "open weight", "open model", "open source", "open-source", "hugging face", "gemma", "gpt-oss", "download the"].iter().any(|w| s.contains(w)) }
@@ -144,17 +156,19 @@ fn weights(v: &Value) -> (Vec<(String, f64)>, BTreeMap<String, f64>) {
 }
 
 /// The size to show, whether it should fit, and a sentence on it.
-fn size(own: &Value, small: Option<&Value>, page: &str) -> (Option<f64>, Option<bool>, Vec<String>) {
+fn size(own: &Value, small: Option<&Value>, page: &str) -> (Option<f64>, Option<bool>, Vec<String>) { size_on(Card::here(), own, small, page) }
+fn size_on(card: Card, own: &Value, small: Option<&Value>, page: &str) -> (Option<f64>, Option<bool>, Vec<String>) {
+    let (fits, has) = (card.fits(), card.gb);
     let round = |n: f64| (n * 10.0).round() / 10.0;
     let (mut gguf, mut plain) = weights(own);
     if gguf.is_empty() && let Some(s) = small { gguf = weights(s).0; }
     // under 3 bits a model forgets too much to be useful
     let useful: Vec<f64> = gguf.iter().filter(|(n, _)| !["q1_", "q2_", "iq1", "iq2", "1bit", "2bit"].iter().any(|b| n.contains(b))).map(|g| g.1).filter(|s| *s > 0.05).collect();
-    if let Some(best) = useful.iter().copied().filter(|s| *s <= FITS).max_by(f64::total_cmp) {
-        return (Some(round(best)), Some(true), vec![format!("The version of {} GB should fit on a graphics card with 16 GB.", round(best))]);
+    if let Some(best) = useful.iter().copied().filter(|s| *s <= fits).max_by(f64::total_cmp) {
+        return (Some(round(best)), Some(true), vec![format!("The version of {} GB should fit on a graphics card with {has} GB.", round(best))]);
     }
     if let Some(least) = useful.iter().copied().min_by(f64::total_cmp) {
-        let line = if least <= SLOW { format!("Its smallest good version has {} GB. A part would sit in normal memory, so it would be slow.", round(least)) } else { format!("Its smallest good version has {} GB, too much for one graphics card.", round(least)) };
+        let line = if least <= card.slow() { format!("Its smallest good version has {} GB. A part would sit in normal memory, so it would be slow.", round(least)) } else { format!("Its smallest good version has {} GB, too much for one graphics card.", round(least)) };
         return (Some(round(least)), Some(false), vec![line]);
     }
     // a folder for each part, and the same model once more as one file beside them: the parts count
@@ -164,10 +178,10 @@ fn size(own: &Value, small: Option<&Value>, page: &str) -> (Option<f64>, Option<
     let biggest = plain.values().copied().fold(0.0, f64::max);
     // `device="cuda"` in an example is no such wish: the software of AMD cards has the same name for it
     let nvidia = ["\"cuda", "'cuda", ".cuda"].iter().fold(page.to_lowercase(), |p, w| p.replace(w, "")).contains("cuda");
-    if total <= FITS && nvidia { return (Some(round(total)), Some(false), vec!["Its page asks for CUDA, the software of NVIDIA cards.".into()]); }
-    if total <= FITS { return (Some(round(total)), Some(true), vec![format!("Its files have {} GB and should fit on a graphics card with 16 GB.", round(total))]); }
+    if total <= fits && nvidia && !card.nvidia { return (Some(round(total)), Some(false), vec!["Its page asks for CUDA, the software of NVIDIA cards.".into()]); }
+    if total <= fits { return (Some(round(total)), Some(true), vec![format!("Its files have {} GB and should fit on a graphics card with {has} GB.", round(total))]); }
     // the parts load one after another, so nobody can say from the sizes alone
-    if biggest <= FITS { return (None, None, vec![format!("Its files have {} GB, and the biggest part {} GB. No small version is out yet.", round(total), round(biggest))]); }
+    if biggest <= fits { return (None, None, vec![format!("Its files have {} GB, and the biggest part {} GB. No small version is out yet.", round(total), round(biggest))]); }
     (Some(round(total)), Some(false), vec![format!("Its files have {} GB. No small version is out yet.", round(total))])
 }
 
@@ -290,6 +304,16 @@ mod tests {
         assert_eq!((s.0, s.1), (Some(29.0), Some(false)));
         assert!(s.2[0].contains("slow"));
         assert!(size(&files(&[("M-Q4_K_M.gguf", 80.0)]), None, "").2[0].contains("too much"));
+    }
+
+    #[test]
+    fn another_card_has_another_answer() {
+        let (g, big, small) = (files(&[("M-Q8_0.gguf", 20.0), ("M-Q4_K_M.gguf", 6.4)]), Card { gb: 24.0, nvidia: true }, Card { gb: 8.0, nvidia: false });
+        assert_eq!((size_on(big, &g, None, "").0, size_on(small, &g, None, "").0), (Some(20.0), Some(6.4)));
+        assert!(size_on(small, &g, None, "").2[0].ends_with("with 8 GB."));
+        let cuda = files(&[("model.safetensors", 4.0)]);
+        assert_eq!((size_on(big, &cuda, None, "You need CUDA 12.").1, size_on(small, &cuda, None, "You need CUDA 12.").1), (Some(true), Some(false)));
+        assert_eq!((Card { gb: 16.0, nvidia: false }).fits(), 13.5);
     }
 
     #[test]

@@ -4,6 +4,7 @@
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { blank, pageDay } from "./logic";
 import { FIRST, topic } from "./topics";
+import { FIRST_COUNTRIES, isCountry, labelOf, partOf } from "./countries";
 import type { AiStory, CityWeather, Edition, Line, Out, Story } from "./types";
 
 const DAY = 864e5, HOUR = 36e5;
@@ -133,18 +134,22 @@ function start() {
   if (!kind().includes(":")) PARTS.forEach((_, i) => setTimeout(() => { tell("updates-changed"); if (i === 1) tell("updates-weather"); }, EACH * (i + 1) + 30));
 }
 /** The topics with their own two stories: the first ones are there from the start, one that is turned on later takes a moment. */
-const since: Record<string, number> = Object.fromEntries(FIRST.map((id) => [id, 0]));
+const since: Record<string, number> = Object.fromEntries([...FIRST, ...FIRST_COUNTRIES].map((id) => [id, 0]));
 const SLOW = 2200;
+/** The news of a country that was chosen, but for the first two. */
+const homeOf = (id: string): Story[] => [["h1", `The trains of ${labelOf(id)} get new times in January`], ["h2", `${labelOf(id)} opens forty new libraries`]].map(([n, line]) => ({ id: `${id}-${n}`, line, topic: labelOf(id), url: link(`${id}/${n}`), source: "Sample Herald" }));
 function follow(on: string[]) {
-  const now = on.filter((id) => topic(id)?.own && since[id] === undefined);
+  const now = on.filter((id) => (topic(id)?.own || isCountry(id)) && since[id] === undefined);
   for (const id of now) since[id] = Date.now();
   if (now.length) setTimeout(() => tell("updates-changed"), SLOW + 30);
 }
-const withTopics = (e: Edition, on: string[]): Edition => {
+const withTopics = (e: Edition, on: string[], countries: string[]): Edition => {
+  const lands = countries.filter((c) => partOf(c) === c && since[c] !== undefined && !gone.has(labelOf(c)));
   const mine = on.filter((id) => topic(id)?.own && since[id] !== undefined), ready = (id: string) => Date.now() - since[id] >= SLOW && !(is("making") && steps() < 6);
   return {
     ...e, topics: mine.filter(ready).map((id) => ({ id, stories: is("quiet") ? [] : (TOLD[id]?.() ?? []).map((s, i) => (is("long") ? { ...longer(s, i), topic: "" } : s)) })),
-    waiting: [...e.waiting, ...mine.filter((id) => !ready(id))], made: ["one", "world", "brazil", "uk", "ai", "good", "out", "picture", ...Object.keys(since)],
+    home: lands.filter(ready).map((id) => ({ id, stories: homeOf(id) })),
+    waiting: [...e.waiting, ...[...mine, ...lands].filter((id) => !ready(id))], made: ["one", "world", "brazil", "uk", "ai", "good", "out", "picture", ...Object.keys(since)],
   };
 };
 const gone = new Set<string>(); // topics the user wants less of
@@ -153,7 +158,7 @@ const less = (e: Edition): Edition => {
   return { ...e, one: e.one && !gone.has(e.one.topic) ? e.one : undefined, world: some(e.world), brazil: some(e.brazil), uk: some(e.uk), ai: some(e.ai) };
 };
 
-export function today(on: string[]): Edition | null { const e = page(); return e && withTopics(e, on); }
+export function today(on: string[], countries: string[]): Edition | null { const e = page(); return e && withTopics(e, on, countries); }
 function page(): Edition | null {
   if (is("none")) return null;
   if (is("offline")) return less(yesterday());

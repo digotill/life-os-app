@@ -62,3 +62,27 @@ test("the place in a lesson: kept while reading, gone at the top or at the end, 
   assert.equal(Object.keys(next).length, 60);
   assert.ok(!("k0" in next) && next.new === 2);
 });
+
+import { linked, sectionsOf, sectionName, courseOf, numbered } from "../src/lib/life/learning-logic.ts";
+
+test("links in your own lessons: with words, alone, and not in code", () => {
+  assert.deepEqual(linked("see [the page](https://a.b/x_(y)), ok"), [{ k: "t", s: "see " }, { k: "a", s: "the page", href: "https://a.b/x_(y)" }, { k: "t", s: ", ok" }]);
+  assert.deepEqual(linked("(https://a.b/c?d=1)."), [{ k: "t", s: "(" }, { k: "a", s: "https://a.b/c?d=1", href: "https://a.b/c?d=1" }, { k: "t", s: ")." }]);
+  assert.deepEqual(linked("`https://a.b`"), [{ k: "c", s: "https://a.b" }]);
+  assert.deepEqual(linked("[x](javascript:alert)"), [{ k: "t", s: "[x](javascript:alert)" }]);
+  assert.deepEqual(linked("**a** https://a.b"), [{ k: "b", kids: [{ k: "t", s: "a" }] }, { k: "t", s: " " }, { k: "a", s: "https://a.b", href: "https://a.b" }]);
+});
+
+test("a typed section is one of its own, also when it is called All", () => {
+  const cs = ["Music", "work", "music", "All", ""].map((section, i) => ({ ...course, id: "c" + i, section }));
+  assert.deepEqual(sectionsOf(cs), [{ id: "work", name: "Work" }, { id: ":music", name: "Music" }, { id: ":all", name: "All" }]);
+  assert.deepEqual(inSection(cs, ":music").map((c) => c.id), ["c0", "c2"]);
+  assert.deepEqual([sectionName("uni"), sectionName("Music")], ["Uni", "Music"]);
+  assert.deepEqual([courseOf("client-1-01#3"), courseOf("my_algebra#t8x2k1")], ["client", "my_algebra"]);
+});
+
+test("your own words keep their line breaks, and a question its code", () => {
+  assert.deepEqual(mdBlocks("a\nb", true), [{ p: "a\nb" }]);
+  assert.deepEqual(numbered("Why\n```\nx\n```", 2), [{ p: "2. Why" }, { code: "x" }]);
+  assert.deepEqual(numbered("- a", 1), [{ p: "1." }, { ul: ["a"] }]);
+});

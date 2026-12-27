@@ -2,6 +2,7 @@
      Start opens a link in its app or in the browser. Your own songs and the stations play here (own.svelte.ts), also when the page is left.
      An album opens in place of the page; Back and Escape close it. -->
 <script lang="ts">
+  import { goto } from "$app/navigation";
   import { tick } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { leftAt, swap } from "$lib/motion";
@@ -11,9 +12,11 @@
   import { inner } from "./dialog";
   import { many } from "./channels-logic";
   import { url } from "./library";
+  import Line from "./Line.svelte";
   import MusicBox, { type Ask } from "./MusicBox.svelte";
   import { mine, type Link, type Lists } from "./mine.svelte";
   import NowBanner from "./NowBanner.svelte";
+  import { takes } from "./open.svelte";
   import { now } from "./now.svelte";
   import { player, type Album, type Station } from "./own.svelte";
   import PicMenu, { menuAt, type Menu } from "./PicMenu.svelte";
@@ -44,18 +47,29 @@
   let open = $state<string>(); // its id; "" is all songs
   const album = $derived(open === undefined ? undefined : open === "" ? mine.every : albums?.find((a) => a.id === open));
   let box = $state<HTMLElement>();
+  let from = ""; // the page that asked for this album: Back leads there
   const go = (to: string | undefined) => swap(async () => {
-    const from = open;
+    from = "";
+    const was = open;
     open = to;
     await tick();
-    if (to === undefined && from !== undefined) requestAnimationFrame(() => box?.querySelector<HTMLElement>(from ? `[data-album="${CSS.escape(from)}"] .open` : "[data-all]")?.focus({ preventScroll: true }));
+    if (to === undefined && was !== undefined) requestAnimationFrame(() => box?.querySelector<HTMLElement>(was ? `[data-album="${CSS.escape(was)}"] .open` : "[data-all]")?.focus({ preventScroll: true }));
   });
-  $effect(() => (open === undefined ? undefined : onBack(() => go(undefined))));
+  $effect(() => (open === undefined ? undefined : onBack(back)));
   closes(() => open !== undefined, () => go(undefined));
   function key(e: KeyboardEvent) {
     if (e.key !== "Escape" || e.defaultPrevented || open === undefined || document.querySelector("[role=dialog]:not([inert] *)")) return;
     e.preventDefault();
-    go(undefined);
+    back();
+  }
+
+  takes("/media/music", (id, of) => { if (!mine.shelf) return false; if (albums?.some((a) => a.id === id)) { open = id; from = of; } return true; });
+  async function back() {
+    if (!from) return void go(undefined);
+    const to = from;
+    from = "";
+    await goto(to);
+    open = undefined;
   }
 
   // ---- The tiles ----
@@ -85,19 +99,19 @@
 <h1 class="sr">Your music</h1>
 {#if album}
   <section class="whole" use:inner={{ was: leftAt(), grow: open && `album:${open}` }} aria-label={album.name} data-tell="The songs of one album, in order.">
-    <button class="btn sm back" onclick={() => go(undefined)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5L5.5 8l4.5 4.5" /></svg>Back</button>
+    <button class="btn sm back" onclick={back}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5L5.5 8l4.5 4.5" /></svg>Back</button>
     <Songs {album} />
   </section>
 {:else}
   <div bind:this={box}>
-    <NowBanner tall={!!had.plays} />
-    <div class="line" data-tell="Add a link, a radio station or a folder with songs.">
+    <Line tell="Add a link, a radio station or a folder with songs.">
       <button class="btn" onclick={() => start({ what: "link" })}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>Add a link</button>
       {#if laptop}
         <button class="btn" onclick={() => start({ what: "station" })}>Find a station</button>
         <a class="btn" href="/settings#music">{mine.shelf && !mine.shelf.folders ? "Choose a folder with songs" : "Folders with songs"}</a>
       {/if}
-    </div>
+    </Line>
+    <NowBanner tall={!!had.plays} />
     {#if problem || mine.problem}<p class="problem" role="alert">{problem || mine.problem}</p>{/if}
 
     {#snippet linked(l: Link)}
@@ -140,11 +154,8 @@
 
 <style>
   .sr { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
-  .line { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 26px; }
-  .line .btn { min-height: 42px; }
   .back { margin-bottom: 18px; }
   .problem { margin: 0 0 18px; color: var(--accent); overflow-wrap: anywhere; }
   .say { max-width: 70ch; margin: 0 0 26px; color: var(--ink-soft); overflow-wrap: anywhere; }
   .reads { font-size: 14px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
-  @media (max-width: 720px) { .line { gap: 8px; margin-bottom: 20px; } .line .btn { min-height: 44px; } }
 </style>

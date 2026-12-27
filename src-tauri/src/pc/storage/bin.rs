@@ -68,7 +68,7 @@ pub fn check(disk: &Disk, path: &str, known: &Known, apps: &[Installed]) -> Resu
         }
     }
     may_bin(&path, &real, git, known, apps)?;
-    a.cloud = std::iter::once(&known.onedrive).chain(&known.dropbox).any(|d| within(&low(&path), &low(d)));
+    a.cloud = std::iter::once(&known.onedrive).filter(|d| crate::homedir::synced(std::path::Path::new(d))).chain(&known.dropbox).any(|d| within(&low(&path), &low(d)));
     a.crowded = takes(&disk.on(&disk.id.clone()), a.size)?;
     Ok(a)
 }

@@ -1,5 +1,5 @@
-<!-- Learning: what do I read now? The next lesson leads, with what today needs when an exam comes; under it every course, in Coding, Work
-     and Uni. Study guides (JSON in 04_Learning) as lessons and tasks; progress in learning.md. -->
+<!-- Learning: what do I read now? The next lesson leads, with what today needs when an exam comes; under it every course, by section.
+     Study guides (JSON in 04_Learning) are only read. A course of your own (Markdown in learning\) is written here. Progress in learning.md. -->
 <script lang="ts">
   import Skeleton from "$lib/ui/Skeleton.svelte";
   import TabIcon from "$lib/icons/TabIcon.svelte";
@@ -17,11 +17,17 @@
   import Blocks from "$lib/life/Blocks.svelte";
   import ProblemBox from "$lib/life/ProblemBox.svelte";
   import Row from "$lib/life/Course.svelte";
+  import CourseSheet from "$lib/life/CourseSheet.svelte";
+  import LessonSheet from "$lib/life/LessonSheet.svelte";
+  import { Keeper } from "$lib/mind/keep.svelte";
+  import { isNew, lessonText } from "$lib/mind/kinds";
+  import { binned } from "$lib/undo.svelte";
+  import { saving } from "$lib/run";
   import { afterSwap } from "$lib/motion";
   import { onBack } from "$lib/ui/back";
   import { phone } from "$lib/phone";
-  import { index, lesson, mark, type Lesson } from "$lib/life/learning";
-  import { readCount, resume, inSection, setPlace, SECTIONS, type Course, type Progress, type Section } from "$lib/life/learning-logic";
+  import { index, lesson, mark, removeCourse, removeLesson, type Lesson, type Words } from "$lib/life/learning";
+  import { courseOf, readCount, resume, inSection, sectionsOf, setPlace, SECTIONS, type Course, type Progress } from "$lib/life/learning-logic";
   import { examOf, need, paceLine, type Exam } from "$lib/life/pace";
   import { entries } from "$lib/projects";
   import { days, kindOf } from "$lib/projects/logic";
@@ -33,13 +39,15 @@
   let all: Course[] = $state.raw(kept.all ?? []);
   let exams: Exam[] = $state.raw(kept.exams ?? []);
   let today = $state(ymd(new Date()));
-  let kind = $state<Section | "all">(SECTIONS.find((s) => s.id === localStorage.getItem("lo.study.kind"))?.id ?? "all");
-  const kinds = $derived(SECTIONS.filter((s) => all.some((c) => c.section === s.id)));
-  const courses = $derived(kind === "all" || !kinds.some((s) => s.id === kind) ? all : inSection(all, kind));
-  const pick = (k: Section | "all") => { kind = k; try { localStorage.setItem("lo.study.kind", k); } catch {} };
+  let chosen = $state(localStorage.getItem("lo.study.kind") ?? "all"); // a section by its id
+  const kinds = $derived(sectionsOf(all));
+  const kind = $derived(kinds.some((s) => s.id === chosen) ? chosen : "all");
+  const courses = $derived(kind === "all" ? all : inSection(all, kind));
+  const pick = (k: string) => { chosen = k; try { localStorage.setItem("lo.study.kind", k); } catch {} };
   let problems = $state<string[]>([]);
   let prog: Progress = $state(kept.prog ?? { read: [], answers: [], last: {} });
   let problem = $state("");
+  let lost = $state(""); // a mark that is not in the file: the next lesson does not hide it
   let loaded = $state(!!kept.all);
   let stands = $state(false); // the page has moved in: the courses further down are built then
   afterSwap().then(() => (stands = true));
@@ -52,20 +60,72 @@
   let article = $state<HTMLElement>();
 
   async function load() {
+    await text.ready;
     today = ymd(new Date());
     // The exams are the open "Exam:" tasks of Projects. Without them there is no pace, and the lessons still open.
     const tasks = Promise.all([entries("projects"), entries("work")]).then((l) => l.flat().flatMap((e) => e.items.filter((i) => !i.done && i.date && kindOf(i.text).kind === "Exam").map((i) => ({ text: `${e.title} ${i.text}`, date: i.date! }))), () => null);
     try {
       const r = await index(), ex = await tasks;
-      all = r.courses; problems = r.problems; prog = r.progress; problem = "";
+      all = r.courses; problems = r.problems; prog = r.progress; problem = lost = "";
       if (ex) exams = ex;
       dawn();
     } catch (e) { problem = String(e); }
     loaded = true;
   }
+  // ---- Your own courses ----
+  let words = $state<Words | null>(null); // the lesson that is open to write
+  const text = new Keeper<Words>(lessonText, () => words!, (v) => { words = { ...v, asks: v.asks.map((a) => ({ ...a })) }; });
+  let form = $state(""); // the course that is open to change, "new" for a new one
+  let draft = $state({ name: "", section: "" });
+  const mine = $derived(all.find((c) => c.id === form && c.own));
+  const names = $derived([...new Set([...SECTIONS.map((s) => s.name), ...kinds.map((s) => s.name)])]);
+  function newOne() { if (!draft.name && kind !== "all") draft.section = kinds.find((s) => s.id === kind)!.name; form = "new"; }
+  async function made(id: string) {
+    form = "";
+    await load();
+    const c = all.find((c) => c.id === id);
+    if (c && !courses.includes(c)) pick("all");
+    near = ""; courseId = id;
+    await tick();
+    document.querySelector(`[data-course="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }
+  /** Opens a lesson to write. `my_algebra#` is a new one of that course. */
+  async function write(k: string) {
+    if ((await text.flush()) === false) return;
+    try {
+      const now = isNew(k) ? { v: { title: "", video: "", text: "", asks: [] }, mtime: 0 } : await lessonText.read(k);
+      if (now) text.open(k, now); else problem = "That lesson is gone. Reload the page.";
+    } catch (e) { problem = String(e); }
+  }
+  /** Closes it, once it is in its file. The page behind shows what was written. */
+  async function shutLesson() {
+    if ((await text.flush()) === false) return false;
+    words = null;
+    text.close();
+    await load();
+    if (key) try { cur = await lesson(key); } catch (e) { problem = String(e); }
+  }
+  async function deleteLesson() {
+    if ((await text.flush()) === false || isNew(text.id)) return;
+    const k = text.id!, name = words!.title || "Lesson";
+    try { await saving(removeLesson(k).then(binned(name))); } catch (e) { text.problem = String(e); return; }
+    words = null;
+    text.close();
+    if (key === k) await back();
+    await load();
+  }
+  async function deleteCourse(c: Course) {
+    try { await saving(removeCourse(c.id).then(binned(c.name))); form = ""; problem = ""; } catch (e) { form = ""; problem = String(e); return; }
+    await load();
+  }
+  closes(() => form || words, async () => { if (words) await shutLesson(); else form = ""; });
+
   load();
   $effect(() => {
-    const f = () => !key && load(); // never swap a lesson under the reader
+    const f = async () => {
+      if (words && !isNew(text.id) && !(await text.look())) { words = null; text.close(); } // deleted elsewhere, and nothing typed in it
+      if (!key) load(); // never swap a lesson under the reader
+    };
     window.addEventListener("focus", f);
     return () => window.removeEventListener("focus", f);
   });
@@ -110,8 +170,13 @@
   async function save(kind: "read" | "unread" | "answer" | "last", k: string) {
     if (kind === "unread") prog.read = prog.read.filter((x) => x !== k);
     const list = kind === "read" ? prog.read : kind === "answer" ? prog.answers : null;
-    if (list) { if (!list.includes(k)) list.push(k); } else if (kind === "last") prog.last[k.split("-")[0]] = k;
-    try { await mark(kind, k); } catch (e) { problem = String(e); }
+    if (list) { if (!list.includes(k)) list.push(k); } else if (kind === "last") prog.last[courseOf(k)] = k;
+    try { await mark(kind, k); if (kind !== "last") lost = ""; }
+    catch (e) {
+      const l = all.flatMap((c) => c.lessons).find((x) => x.key === k);
+      lost = l && kind !== "last" ? `The mark of "${l.en || l.title}" is not saved: ${e}` : String(e);
+      if (kind === "read") prog.read = prog.read.filter((x) => x !== k); else if (kind === "unread") prog.read.push(k); // it shows what the file holds
+    }
   }
 
   let asked = 0; // the lesson pressed last is the one that shows
@@ -184,7 +249,7 @@
   <header class="page-head"><div><h1 class="page-title rise">Learning</h1></div>{#if !loaded || all.length}<HeadArt name="empty/learning" />{/if}</header>
 {/if}
 
-<Problem text={problem} />
+<Problem text={problem || lost} />
 {#if slow}<p class="soft" role="status">Opening the lesson</p>{/if}
 
 {#if !cur}
@@ -214,47 +279,53 @@
             <div class="seg" role="radiogroup" aria-label="Study section">
               <Glide />
               <button role="radio" aria-checked={kind === "all"} class:on={kind === "all"} onclick={() => pick("all")}>All</button>
-              {#each kinds as s (s.id)}<button role="radio" aria-checked={kind === s.id} class:on={kind === s.id} onclick={() => pick(s.id)}><TabIcon of="/learning#{s.id}" on={kind === s.id} />{s.name}</button>{/each}
+              {#each kinds as s (s.id)}<button role="radio" aria-checked={kind === s.id} class:on={kind === s.id} onclick={() => pick(s.id)}><TabIcon of={s.id.startsWith(":") ? "/learning" : `/learning#${s.id}`} on={kind === s.id} /><span>{s.name}</span></button>{/each}
             </div>
           {/if}
+          <button class="btn new" onclick={newOne}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>New course</button>
         </header>
         <ul>
           {#each stands ? courses : courses.slice(0, 4) as c (c.id)}
-            <Row {c} {prog} open={courseId === c.id} {near} pace={paces.get(c.id)?.today ? paces.get(c.id)!.line : ""} ontoggle={() => { near = ""; courseId = courseId === c.id ? "" : c.id; }} onlesson={(k) => show(c, k)} />
+            <Row {c} {prog} open={courseId === c.id} {near} pace={paces.get(c.id)?.today ? paces.get(c.id)!.line : ""} ontoggle={() => { near = ""; courseId = courseId === c.id ? "" : c.id; }} onlesson={(k) => show(c, k)} onnew={() => write(`${c.id}#`)} onedit={() => (form = c.id)} />
           {/each}
         </ul>
       </section>
     {:else if !problem}
       <div class="empty" data-tell="Your courses will stand here.">
         <Art name="empty/learning" width={250} />
-        <p>No courses yet.</p>
-        <p class="soft">Put one in the folder 04_Learning, and it stands here.</p>
+        <p>{problems.length ? "No course can be read now." : "No courses yet. Make the first one."}</p>
+        <button class="btn pri" onclick={newOne}>New course</button>
       </div>
     {/if}
   {/if}
   {#each problems as p}
-    {@const file = /^(.+?)\.json: /.exec(p)?.[1]}
-    <p class="soft">{file ? `The lessons of "${file}" could not be read, so they are missing here.` : p}</p>
+    {@const file = /^(.+?)\.(?:json|md): /.exec(p)?.[1]}
+    <p class="soft pane bare words">{file ? `The lessons of "${file}" could not be read, so they are missing here.` : p}</p>
   {/each}
 {:else}
   {#key key}
-    <article class="lesson" bind:this={article} tabindex="-1" data-tell="One lesson, with its tasks and problems." in:fade={{ duration: 160 }}>
-      <button class="btn" onclick={() => back()}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5L5.5 8l4.5 4.5" /></svg>All courses</button>
+    <div class="lesson"><article class="pane bare" bind:this={article} tabindex="-1" data-tell="One lesson, with its tasks and problems." in:fade={{ duration: 160 }}>
+      <div class="bar">
+        <button class="btn" onclick={() => back()}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5L5.5 8l4.5 4.5" /></svg>All courses</button>
+        {#if cur.own}<button class="btn" onclick={() => write(key)}>Edit lesson</button>{/if}
+      </div>
       {#if course}
         <div class="trail">{#if course.lessons.length <= 40}<Strip values={cells(course).v} titles={cells(course).t} today={at} label="Lesson {at + 1} of {course.lessons.length}" />{:else}<div class="line"><Meter value={(at + 1) / course.lessons.length} height={6} label="Lesson {at + 1} of {course.lessons.length}" /></div>{/if}<span class="meta">{course.name || course.id}, lesson {at + 1} of {course.lessons.length}</span></div>
       {/if}
-      <div class="meta">{cur.head.id}{cur.head.video ? ` · ${cur.head.video}` : ""}</div>
+      {#if !cur.own}<div class="meta">{cur.head.id}{cur.head.video ? ` · ${cur.head.video}` : ""}</div>{/if}
       <h1 class="lt serif-i" class:long={(cur.head.en || cur.head.title).length > 34} class:longer={(cur.head.en || cur.head.title).length > 90}>{cur.head.en || cur.head.title || `Lesson ${at + 1}`}</h1>
       {#if cur.head.en && cur.head.title && cur.head.title !== cur.head.en}<div class="meta">{cur.head.title}</div>{/if}
-      <Blocks blocks={cur.body} />
+      {#if cur.own?.video}<div class="video"><Blocks blocks={[{ p: cur.own.video }]} own /></div>{/if}
+      <Blocks blocks={cur.body} own={!!cur.own} />
+      {#if cur.own && !cur.own.text && !cur.tasks.length}<p class="soft">Nothing written yet.</p>{/if}
       {#if cur.tasks.length}
         <h2 class="th">Think it through <span class="meta">· {tasksShown} of {cur.tasks.length} answers seen</span></h2>
         {#each cur.tasks as t, j}
           <div class="task">
-            <div class="tq"><Blocks blocks={[{ p: `${j + 1}. ${t.q}` }]} /></div>
+            <div class="tq"><Blocks blocks={t.ask ?? [{ p: `${j + 1}. ${t.q}` }]} own={!!cur.own} /></div>
             {#if t.code !== undefined}<Blocks blocks={[{ code: t.code }]} />{/if}
             {#if open[j]}
-              <div class="ans"><Blocks blocks={t.answer} /></div>
+              <div class="ans"><Blocks blocks={t.answer} own={!!cur.own} /></div>
             {:else}
               <button class="btn sm" onclick={() => reveal(j)}>Show answer</button>
             {/if}
@@ -270,8 +341,15 @@
         <button class="btn" onclick={() => save(isRead(key) ? "unread" : "read", key)}>{isRead(key) ? "Mark as not read" : "Mark read"}</button>
         <button class="btn pri" onclick={() => step(1)}>{at >= (course?.lessons.length ?? 0) - 1 ? "Done" : "Done, next lesson"}</button>
       </div>
-    </article>
+    </article></div>
   {/key}
+{/if}
+
+{#if form}
+  {#key form}<CourseSheet c={mine} {draft} sections={names} onclose={() => (form = "")} onmade={made} onchange={load} ondelete={() => mine && deleteCourse(mine)} />{/key}
+{/if}
+{#if words}
+  <LessonSheet bind:words {text} course={all.find((c) => c.id === courseOf(text.id ?? ""))?.name ?? ""} onclose={shutLesson} ondelete={deleteLesson} />
 {/if}
 
 <style>
@@ -294,16 +372,20 @@
   .all header { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; }
   .all h2 { margin: 0; font-size: 21px; font-weight: 700; letter-spacing: -0.01em; }
   .all ul { margin: 4px 0 0; padding: 0; list-style: none; }
-  .seg { display: flex; gap: 2px; margin-left: auto; padding: 4px; border-radius: 999px; background: var(--hover); }
+  .seg { display: flex; flex-wrap: wrap; gap: 2px; margin-left: auto; padding: 4px; border-radius: 22px; background: var(--hover); }
   .seg button { min-height: 32px; padding: 4px 14px; border-radius: 999px; font-size: 14px; font-weight: 600; color: var(--ink-soft); transition: color 150ms var(--ease-out); }
+  .seg span { min-width: 0; overflow-wrap: anywhere; }
+  .all h2 ~ .new:nth-child(3) { margin-left: auto; }
   .seg .on { color: var(--ink); }
   .empty { display: grid; justify-items: center; gap: 8px; padding: 26px 0 40px; text-align: center; }
   .empty p { margin: 0; font-size: 18px; color: var(--ink-soft); }
-  .empty p.soft { font-size: 14px; }
+  .empty .btn { margin-top: 8px; }
 
   /* 60 to 80 letters on a line, by the font, and room between the lines, as a lesson can be very long. */
   .lesson { max-width: 660px; margin: 6px auto 30px; font-size: 16.5px; }
-  .lesson:focus-visible { outline: none; } /* it has the focus only so the keys scroll it */
+  article:focus-visible { outline: none; } /* it has the focus only so the keys scroll it */
+  .bar { display: flex; justify-content: space-between; gap: 10px; }
+  .video { margin-top: -4px; font-size: 15px; }
   .trail { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 20px 0 18px; }
   .trail :global(.strip), .line { flex: 1; max-width: 300px; }
   .trail .meta { min-width: 0; overflow-wrap: anywhere; }
@@ -326,6 +408,7 @@
     .lead-to-come { height: 220px; border-radius: 22px; }
     .pc { font-size: 22px; }
     .seg { width: 100%; margin: 0; }
+    .all header .new { width: 100%; }
     .seg button { flex: 1 1 auto; min-height: 44px; padding: 4px 6px; white-space: nowrap; }
     .lesson { font-size: 16px; }
     .lt { font-size: 38px; }

@@ -11,18 +11,21 @@ pub const SIZE: f32 = 10.0;
 /// One end is there after `LEAD`, the other when the drop splashes, and at `END` all is gone.
 const LEAD: f32 = 0.26;
 const SPLASH: f32 = 0.36;
-const END: f32 = 0.70;
+const END: f32 = 0.91;
 /// The words are gone after this. The height starts a little later than the width.
 const WORDS: f32 = 0.14;
 const SINK: f32 = 0.05;
-/// The drop itself is gone this long into the splash.
-const GONE: f32 = 0.06;
+/// The drop itself is gone this long into the splash, and runs flat by so much at each side.
+const GONE: f32 = 0.12;
+const FLAT: f32 = 11.0;
 /// The drop forms this far from the middle, on the side the level went to.
 const MEET: f32 = 24.0;
-/// How far the droplets fall in all.
-const FALL: f32 = 18.0;
-/// Where each droplet flies, and how big it starts. For a level that went up; mirrored after one that went down.
-const BEADS: [[f32; 3]; 7] = [[-50.0, -10.0, 2.6], [-31.0, -25.0, 4.0], [-17.0, -11.0, 2.0], [-4.0, -31.0, 3.0], [15.0, -21.0, 4.8], [33.0, -29.0, 2.4], [47.0, -8.0, 3.6]];
+/// How hard the droplets are pulled down, how the air slows them, and how long the ring runs.
+const FALL: f32 = 700.0;
+const SLOW: f32 = 3.0;
+const RING: f32 = 0.42;
+/// How fast each droplet leaves (right, down), how big it starts, and how long it lives. For a level that went up; mirrored after one that went down.
+const BEADS: [[f32; 4]; 10] = [[-175.0, -95.0, 2.2, 0.42], [-120.0, -175.0, 3.4, 0.52], [-85.0, -110.0, 1.8, 0.4], [-52.0, -205.0, 2.6, 0.55], [-18.0, -150.0, 4.2, 0.48], [14.0, -212.0, 2.0, 0.55], [46.0, -165.0, 4.6, 0.52], [84.0, -120.0, 2.2, 0.42], [118.0, -190.0, 3.0, 0.55], [168.0, -100.0, 3.2, 0.45]];
 /// The droplets are gone this soon when the pill comes back.
 const AWAY: f32 = 0.08;
 /// How hard a press against the wall pushes the end of the pill, and how far it gives.
@@ -44,7 +47,11 @@ impl Shape {
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub struct Bead { pub x: f32, pub y: f32, pub size: f32, pub shows: f32 }
+pub struct Bead { pub x: f32, pub y: f32, /** Half its length, along `turn`. */ pub long: f32, /** Half its thickness. */ pub size: f32, pub turn: f32, pub shows: f32 }
+
+/// The ring that runs out from where the drop fell: its middle and half its width.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Ring { pub x: f32, pub wide: f32, pub shows: f32 }
 
 /// The pill on its way out, from the shape it had.
 #[derive(Clone, Copy)]
@@ -57,25 +64,31 @@ impl Close {
         let (f, t) = (self.from, self.t);
         let (lead, trail) = (cubic(part(t / LEAD)), cubic(part(t / SPLASH)));
         let (pl, pr) = if self.toward > 0.0 { (lead, trail) } else { (trail, lead) };
+        let hit = part((t - SPLASH) / GONE);
+        let flat = 1.0 - (1.0 - hit).powi(2);
         Shape {
-            l: f.l + (self.meet() - SIZE / 2.0 - f.l) * pl,
-            r: f.r + (self.meet() + SIZE / 2.0 - f.r) * pr,
-            h: f.h + (SIZE - f.h) * sine(part((t - SINK) / (SPLASH - SINK))),
+            l: f.l + (self.meet() - SIZE / 2.0 - f.l) * pl - FLAT * flat,
+            r: f.r + (self.meet() + SIZE / 2.0 - f.r) * pr + FLAT * flat,
+            h: f.h + (SIZE - f.h) * sine(part((t - SINK) / (SPLASH - SINK))) - 0.7 * SIZE * flat,
             words: f.words * (1.0 - sine(part(t / WORDS))),
-            body: f.body * (1.0 - part((t - SPLASH) / GONE)),
+            body: f.body * (1.0 - hit),
         }
     }
 
     fn beads(&self) -> impl Iterator<Item = Bead> + use<> {
-        let (meet, toward) = (self.meet(), self.toward);
-        let lin = part((self.t - SPLASH) / (END - SPLASH));
-        let p = 1.0 - (1.0 - lin).powi(3);
-        BEADS.into_iter().filter(move |_| lin > 0.0 && lin < 1.0).map(move |[dx, dy, size]| Bead {
-            x: meet + toward * dx * p,
-            y: dy * p + FALL * lin * lin,
-            size: size * (1.0 - 0.6 * lin),
-            shows: 1.0 - lin * lin,
+        let (meet, toward, t) = (self.meet(), self.toward, self.t - SPLASH);
+        BEADS.into_iter().filter(move |b| t > 0.0 && t < b[3]).map(move |[vx, vy, size, life]| {
+            let slow = (-SLOW * t).exp();
+            // Its speed now: it lies along it, and is longer the faster it goes.
+            let (x, y) = (toward * vx * slow, vy + FALL * t);
+            let (now, long) = (size * (1.0 - 0.45 * t / life), 1.0 + (x.hypot(y) / 420.0).min(0.5));
+            Bead { x: meet + toward * vx * (1.0 - slow) / SLOW, y: vy * t + FALL * t * t / 2.0, long: now * long, size: now / long.sqrt(), turn: y.atan2(x), shows: 1.0 - (t / life).powi(3) }
         })
+    }
+
+    fn ring(&self) -> Option<Ring> {
+        let k = (self.t - SPLASH) / RING;
+        (k > 0.0 && k < 1.0).then(|| Ring { x: self.meet(), wide: 6.0 + 38.0 * (1.0 - (1.0 - k).powi(3)), shows: 0.55 * (1.0 - k).powf(1.5) })
     }
 }
 
@@ -131,8 +144,13 @@ impl Shell {
         self.back = Some(Back { at, t: 0.0 });
     }
 
+    /// How much of the splash shows: it dries at once when the pill comes back.
+    fn wet(&self) -> f32 { self.back.as_ref().map_or(1.0, |b| part(1.0 - b.t / AWAY)) }
+
+    pub fn ring(&self) -> Option<Ring> { self.close.as_ref()?.ring().map(|r| Ring { shows: r.shows * self.wet(), ..r }) }
+
     pub fn beads(&self) -> impl Iterator<Item = Bead> {
-        let more = self.back.as_ref().map_or(1.0, |b| part(1.0 - b.t / AWAY));
+        let more = self.wet();
         self.close.iter().flat_map(|c| c.beads()).map(move |b| Bead { shows: b.shows * more, ..b }).filter(|b| b.shows > 0.0)
     }
 
@@ -170,7 +188,7 @@ mod tests {
         while !s.gone() {
             s.step(FRAME, W);
             let now = s.shape(W);
-            assert!(now.r - now.l >= SIZE - 0.01 && now.h >= SIZE - 0.01, "never a sliver: {now:?}");
+            assert!(now.r - now.l >= SIZE - 0.01 && (now.h >= SIZE - 0.01 || now.body < 1.0), "never a sliver: {now:?}");
             assert!(now.r - now.l >= now.h - 0.5 || now.body == 0.0 || now.h < SIZE + 9.0, "a capsule lies, it never stands: {now:?}");
             assert!((now.l - last.l).abs() < 8.0 && (now.r - last.r).abs() < 8.0 && now.words <= last.words && now.body <= last.body && now.h <= last.h, "no jump");
             last = now;
@@ -195,20 +213,20 @@ mod tests {
                     s.step(FRAME, w);
                     for b in s.beads() {
                         seen += 1;
-                        assert!(b.y - b.size > -35.0 && b.y + b.size < 35.0 && b.x.abs() + b.size < 229.0, "{b:?}");
+                        assert!(b.y - b.long > -35.0 && b.y + b.long < 35.0 && b.x.abs() + b.long < 229.0, "{b:?}");
                     }
                 }
                 assert!(seen > 5 * 60);
             }
         }
         let far: Vec<Bead> = closing(1.0, SPLASH + 0.2).beads().collect();
-        assert!((5..=7).contains(&far.len()) && far.iter().filter(|b| b.y < 0.0).count() > far.len() / 2);
+        assert!(far.len() == BEADS.len() && far.iter().filter(|b| b.y < 0.0).count() > far.len() / 2);
         assert!(far.iter().map(|b| (b.size * 100.0) as i32).collect::<std::collections::HashSet<_>>().len() > 4, "of different sizes");
     }
 
     #[test]
     fn a_press_at_any_moment_brings_it_back_within_100_ms_and_with_no_jump() {
-        for i in 0..70 {
+        for i in 0..90 {
             let mut s = closing(1.0, i as f32 * 0.01);
             let before = s.shape(W);
             s.open(W);

@@ -318,9 +318,10 @@
   header { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; }
   header :global(.sw) { margin: 0 -4px 0 -7px; }
   h2 { margin: 0 8px 0 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 17px; font-weight: 700; }
+  h2:has(.calname) { overflow: visible; } /* a name to type over cuts itself, and its field is 8px wider than the title */
   header p, .said, .none { margin: 0; font-size: 13px; color: var(--ink-soft); }
   /* A name that can be typed over looks like a name until the mouse or the keyboard is on it. */
-  .calname { field-sizing: content; min-width: 60px; max-width: min(360px, 100%); margin-left: -8px; padding: 4px 8px; border: 0; border-radius: 10px; background: none; font: inherit; color: inherit; text-overflow: ellipsis; }
+  .calname { field-sizing: content; min-width: 60px; max-width: min(360px, 100% + 8px); margin-left: -8px; padding: 4px 8px; border: 0; border-radius: 10px; background: none; font: inherit; color: inherit; text-overflow: ellipsis; }
   .calname:hover, .calname:focus, .calname.box { background: var(--field); }
   .fresh { display: flex; gap: 6px; }
   .calname.box { field-sizing: fixed; width: 200px; margin: 0; padding: 0 14px; border-radius: 999px; font-size: 14px; }

@@ -76,6 +76,19 @@ test("speed and background keep to their choices", async () => {
   assert.equal(backgroundOf("lava"), "plain");
 });
 
+test("the font is Gaegu until one of the list is saved, and each has its files, its lines in the CSS and a place in settings.rs", async () => {
+  const { FONTS, fontOf, facesOf } = await import("../src/lib/look/font-logic.ts"), { existsSync, readFileSync } = await import("node:fs");
+  assert.deepEqual([undefined, "arial", "comic"].map(fontOf), ["gaegu", "gaegu", "comic"]);
+  assert.deepEqual(facesOf("comic"), ['400 16px "Life Comic"', '700 16px "Life Comic"']);
+  const at = (p) => new URL(`../${p}`, import.meta.url), css = readFileSync(at("src/lib/look/fonts.css"), "utf8"), rust = readFileSync(at("src-tauri/src/settings.rs"), "utf8").match(/const FONTS[^;]*;/)[0];
+  for (const f of FONTS) {
+    assert.ok(rust.includes(`"${f.id}"`), f.id);
+    if (!f.file) continue;
+    assert.ok(css.includes(`:root[data-font="${f.id}"] { --sans: "${f.family}"`), f.id);
+    for (const w of [400, 700]) assert.ok(existsSync(at(`src/lib/look/fonts/${f.file}-${w}.woff2`)), f.id);
+  }
+});
+
 test("the blur behind the pill is Auto until one of its names is saved", () => {
   for (const b of PILL_BLURS) assert.equal(blurOf(b.v), b.v);
   for (const v of [undefined, null, true, "glass", "Windows"]) assert.equal(blurOf(v), "auto");

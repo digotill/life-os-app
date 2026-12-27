@@ -49,7 +49,7 @@ fn turn(p: Pic, n: u16) -> Pic {
     Pic { b, w, h }
 }
 
-fn file(p: &Path) -> Option<Pic> {
+pub fn file(p: &Path) -> Option<Pic> {
     let mut head = vec![];
     fs::File::open(p).ok()?.take(256 << 10).read_to_end(&mut head).ok()?;
     Some(turn(wic(p, SIDE).ok()?, crate::cut::turned(&head)))

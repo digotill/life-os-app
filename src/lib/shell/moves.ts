@@ -39,10 +39,6 @@ export function moveOf(fx: Fx, { side, back, box, x, y, rect }: At): Move {
       const at = `${px(X)} ${px(Y)}`, r = Math.hypot(Math.max(X, w - X), Math.max(Y, h - Y));
       return { frames: [{ clipPath: `circle(${px(Math.max(0, -X))} at ${at})` }, { clipPath: `circle(${px(r)} at ${at})` }], ms: 320, ease: EASE };
     }
-    case "ink": { // Journal: the new page seeps in from the click. The way there is part of the transform: a moving origin would hold up the compositor
-      const by = 1.05, to = (at: number, size: number) => `${((1 - by) * (at - size / 2)).toFixed(1)}px`;
-      return { frames: [{ opacity: STILL, transform: `translate(${to(X, w)}, ${to(Y, h)}) scale(${by})` }, rest], ms: 300, ease: EASE };
-    }
     case "still": // Media: Watch, Read and Games have every part at the same place, so nothing moves, only what stands in it changes
       return { frames: [{ opacity: STILL }, { opacity: 1 }], ms: 200, ease: OUT };
     default: // a name with one page, Settings, and a page inside a page

@@ -11,7 +11,7 @@
   } = $props();
 </script>
 
-<section class="col" data-tell={tell} aria-label="{title} {it}">
+<section class="col card" data-tell={tell} aria-label="{title} {it}">
   <header>
     <h2 class="media-h">{title} {it}{#if n}<span class="n">{n}</span>{/if}</h2>
     <button class="btn sm" aria-label="Show all of {title.toLowerCase()} {it}" onclick={onall}>Show all</button>
@@ -35,7 +35,7 @@
 </section>
 
 <style>
-  .col { min-width: 0; }
+  .col { min-width: 0; height: 100%; padding: 18px 20px 20px; }
   header { display: flex; align-items: center; gap: 12px; min-height: 34px; margin-bottom: 8px; }
   h2 { flex: 1; min-width: 0; }
   .n { margin-left: 8px; font-size: 15px; font-weight: 400; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
@@ -52,5 +52,5 @@
   .pic { flex: none; width: 38px; height: 57px; }
   .text i { width: 46%; height: 15px; }
   .text .less { width: 30%; height: 12px; margin-top: 5px; }
-  @media (max-width: 720px) { .slim :is(b, :global(.cover)) { display: none; } .slim small { font-size: 15px; color: var(--ink); } }
+  @media (max-width: 720px) { .col { padding: 14px 14px 16px; } .slim :is(b, :global(.cover)) { display: none; } .slim small { font-size: 15px; color: var(--ink); } }
 </style>

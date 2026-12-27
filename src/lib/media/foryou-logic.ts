@@ -29,6 +29,9 @@ export function planAs(kind: string): { file: "games" | "watch" | "reading"; tag
   return { file: "watch", tag: kind === "series" ? "show" : kind };
 }
 
+/** The kind of a title in words, the same on every shelf. In the files a film is a `movie`, and a series in the plan a `show`. */
+export const kindWord = (tag: string) => ({ movie: "Film", show: "Series" } as Record<string, string>)[tag] ?? tag.replace(/^./, (c) => c.toUpperCase());
+
 /** What the third button says: where its link goes. */
 export const linkWord = (p: Pick) => (p.kind === "game" ? "Steam" : planAs(p.kind).file === "watch" ? "Trailer" : "Look it up");
 

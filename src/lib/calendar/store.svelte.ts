@@ -107,6 +107,8 @@ export class CalendarStore {
   /** Seconds since 1970 of the saved copy on screen while offline; 0 when the events are live. */
   cachedAt = $state(0);
   note = $state("");
+  /** The last look at the events failed: days that are empty on screen may not be free. Stays until a look works. */
+  unread = $state(false);
   #all = $state.raw<Cal[]>([]);
   /** Every calendar, also those that are switched off. */
   get all() { return this.#all; }
@@ -190,6 +192,7 @@ export class CalendarStore {
       remember(wide[0], wide[1], got);
       this.#list = this.#shown(got, cals);
       this.phase = "ready";
+      this.unread = false;
       // The backend answers from its saved copy when Google cannot be reached, and says when that copy was made.
       this.cachedAt = await invoke<number>("calendar_cached_at");
       this.offline = this.cachedAt > 0;
@@ -199,7 +202,7 @@ export class CalendarStore {
       if (err === "not set up" || err === "not signed in") { fresh = true; this.phase = err; } // a quick no: the days from memory must not cover it
       else {
         if (err === "offline") { this.offline = true; this.cachedAt = 0; }
-        else this.say(err);
+        else { this.unread = true; this.say(err); }
         if (this.phase === "loading") this.phase = "ready";
       }
     } finally {

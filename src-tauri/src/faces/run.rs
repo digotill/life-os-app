@@ -17,10 +17,10 @@ type R<T> = Result<T, String>;
 #[serde(default)]
 pub struct Now { /** get, look, wait or done */ pub step: String, pub done: usize, pub all: usize, /** minutes that are left, about */ pub left: u32, pub problem: String }
 
-pub fn now(dir: &Path) -> Now { fs::read(dir.join("now.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default() }
-fn tell(dir: &Path, n: &Now) { let _ = write_atomic(&dir.join("now.json"), &serde_json::to_string(n).unwrap_or_default()); }
+pub(crate) fn now(dir: &Path) -> Now { fs::read(dir.join("now.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default() }
+pub(crate) fn tell(dir: &Path, n: &Now) { let _ = write_atomic(&dir.join("now.json"), &serde_json::to_string(n).unwrap_or_default()); }
 
-pub fn on(dir: &Path) -> bool { dir.join("on").is_file() }
+pub(crate) fn on(dir: &Path) -> bool { dir.join("on").is_file() }
 
 /// So many photos between two looks at the groups, and so long at most.
 const SORT: (usize, Duration) = (400, Duration::from_secs(90));
@@ -100,7 +100,7 @@ pub fn sort(dir: &Path) -> R<()> {
     book::keep_groups(dir, &g).map(|_| ())
 }
 
-fn changed(p: &Path) -> Option<SystemTime> { fs::metadata(p).and_then(|m| m.modified()).ok() }
+pub(crate) fn changed(p: &Path) -> Option<SystemTime> { fs::metadata(p).and_then(|m| m.modified()).ok() }
 
 pub fn start() {
     let _ = std::thread::Builder::new().name("faces".into()).spawn(|| {
@@ -135,12 +135,21 @@ pub fn start() {
 /// The page says why nothing moves.
 fn wait(dir: &Path) { let n = now(dir); if n.step == "look" || n.step.is_empty() { tell(dir, &Now { step: "wait".into(), ..n }); } }
 
+/// The pause after a photo: short when nobody sits here, longer while he works, the longest on battery.
+pub(crate) fn rest(took: Duration) {
+    sleep(match (crate::apps::win::on_battery(), crate::apps::win::idle() > Duration::from_secs(60)) {
+        (true, _) => crate::previews::pause(took, false),
+        (false, true) => took / 5,
+        (false, false) => took,
+    });
+}
+
 fn look(dir: &Path, thumbs: &Path, finder: &mut Option<find::Finder>, again: bool) -> R<bool> {
     let to = models::dir();
-    if !models::there(&to) {
+    if !models::there(&to, models::BOTH) {
         let n = std::cell::Cell::new(usize::MAX);
-        models::get(&to, &|| on(dir), &|p| if n.replace(p) != p { tell(dir, &Now { step: "get".into(), done: p, all: 100, ..Now::default() }) }).or_else(|e| if e.is_empty() { Ok(()) } else { Err(e) })?;
-        if !models::there(&to) { return Ok(false); }
+        models::get(&to, models::BOTH, &|| on(dir), &|p| if n.replace(p) != p { tell(dir, &Now { step: "get".into(), done: p, all: 100, ..Now::default() }) }).or_else(|e| if e.is_empty() { Ok(()) } else { Err(e) })?;
+        if !models::there(&to, models::BOTH) { return Ok(false); }
     }
     if finder.is_none() { *finder = Some(find::Finder::load(&to, crate::review::calm)?); }
     let Some(f) = finder else { return Ok(false) };
@@ -151,11 +160,6 @@ fn look(dir: &Path, thumbs: &Path, finder: &mut Option<find::Finder>, again: boo
         if looked.get().elapsed() > Duration::from_secs(20) { looked.set(Instant::now()); return crate::previews::free() && crate::settings::page_on("/people"); }
         true
     };
-    let rest = |took: Duration| sleep(match (crate::apps::win::on_battery(), crate::apps::win::idle() > Duration::from_secs(60)) {
-        (true, _) => crate::previews::pause(took, false),
-        (false, true) => took / 5,
-        (false, false) => took,
-    });
     crate::review::with_com(|| Work { dir, thumbs, finder: &|p| f.faces(p), go: &go, rest: &rest }.all(&library))
 }
 

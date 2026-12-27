@@ -35,7 +35,7 @@
     {#if turns.length > shown.length}<button class="btn sm early" onclick={() => (all = true)}>Show the first {turns.length - shown.length}</button>{/if}
     {#each shown as v (v.n)}
       <p class="q">{v.wish}</p>
-      <div class="a">
+      <div class="a pane">
         {#if v.said}<p>{v.said}</p>{/if}
         {@render found(v.points, v.bad)}
         {#if !v.points.length && !v.bad.length}<p class="soft">Nobody looked at this version.</p>{/if}
@@ -43,7 +43,7 @@
     {/each}
     {#if wish || make.sending}
       {#if wish}<p class="q">{wish}</p>{/if}
-      <div class="a">
+      <div class="a pane">
         {#if job?.version && job.said}<p>{job.said}</p>{/if}
         {#if job?.step === "repairing" && job.bad.length}<div class="bad"><p>It found this:</p><ul>{#each job.bad as b (b)}<li>{b}</li>{/each}</ul></div>{/if}
         <p class="doing" role="status"><i aria-hidden="true"></i>{make.stopping ? "Stops" : job ? doing(job, Math.floor((now - make.since) / 1000)) : "Thinks"}{job?.step === "looking" && make.looks ? `: ${make.looks}` : ""}</p>
@@ -62,8 +62,9 @@
   .turns { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column-reverse; padding: 4px 2px; }
   .list { display: flex; flex-direction: column; gap: 10px; }
   p { margin: 0; overflow-wrap: anywhere; }
-  .q { align-self: flex-end; max-width: 88%; margin-top: 8px; padding: 10px 16px; border-radius: 20px 20px 6px 20px; background: var(--accent); color: var(--accent-ink); font-size: 16px; white-space: pre-wrap; }
+  .q { align-self: flex-end; max-width: 88%; margin-top: 8px; padding: 10px 16px; border-radius: 20px 20px 6px 20px; background: var(--accent); color: var(--accent-ink); font-size: 16px; white-space: pre-wrap; text-shadow: none; }
   .a { display: grid; gap: 6px; min-width: 0; padding: 0 2px; font-size: 16px; }
+  :global(html[data-bg="pic"]) .a { padding: 10px 14px 12px; border: 1px solid var(--glass-edge); border-radius: 18px; background: var(--glass); box-shadow: var(--glass-shine); } /* as in the chat */
   .points { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; font-size: 15px; color: var(--ink-soft); }
   .points li { position: relative; padding-left: 22px; }
   .points li::before { content: ""; position: absolute; left: 4px; top: 0.32em; width: 9px; height: 5px; border: solid var(--good); border-width: 0 0 2px 2px; rotate: -45deg; }

@@ -1,6 +1,7 @@
 // The texts of the app that save themselves, each with how it is read, written and put together (put.ts).
 import { journalRead, journalSave, notesList, notesMtime, notesSave, resetRead, resetSave } from "$lib/mind/mind";
 import { people, savePlan, trips } from "$lib/life/life";
+import { lesson, saveLesson, type Words } from "$lib/life/learning";
 import { saveNote } from "$lib/people/api";
 import { merge1, merge3 } from "./merge";
 import type { Kind } from "./put";
@@ -66,6 +67,27 @@ export const planText: Kind<PlanText> = {
   write: async (id, v, since) => ({ id, mtime: await savePlan(id, v.plan, since) }),
   merge: (base, mine, theirs) => texts(["plan"], base, mine, theirs),
   clean: (v) => ({ plan: trim(v.plan) }),
+};
+
+/** A new lesson has the key of its course and no id yet: "my_algebra#". */
+export const isNew = (id: string | undefined) => !!id?.endsWith("#");
+const block = (s: string) => s.replace(/\r\n?/g, "\n").replace(/^(?:[^\S\n]*\n)+/, "").trimEnd(); // a first line that is set in stays so
+export const lessonText: Kind<Words> = {
+  name: "lesson",
+  read: async (id) => {
+    if (isNew(id)) return;
+    try { const { mtime, ...v } = (await lesson(id)).own!; return { v, mtime }; } catch (e) { if (/is gone/.test(String(e))) return; throw e; }
+  },
+  write: async (id, v, since) => { const r = await saveLesson(id, v, isNew(id) ? null : since); return { id: r.key, mtime: r.mtime }; },
+  merge(base, mine, theirs) {
+    const m = texts(["text"], base, mine, theirs), at = (l: Words["asks"]) => l.map((a) => JSON.stringify(a));
+    const [b, t, own] = [at(base.asks), at(theirs.asks), at(mine.asks)], changed = own.join() !== b.join() && t.join() !== b.join() && own.join() !== t.join();
+    // Both changed the questions: mine, and those of the other one that are new to me.
+    const asks = !changed ? (own.join() === b.join() ? theirs.asks : mine.asks) : [...mine.asks, ...theirs.asks.filter((_, i) => !b.includes(t[i]) && !own.includes(t[i]))];
+    return { v: { ...m.v, title: line(mine.title) === base.title ? theirs.title : merge1(base.title, mine.title, theirs.title), video: line(mine.video) === base.video ? theirs.video : mine.video, asks }, both: m.both || changed };
+  },
+  peek: async (id) => (await lesson(id)).own!.mtime,
+  clean: (v) => ({ title: line(v.title), video: line(v.video), text: block(v.text), asks: v.asks.map((a) => ({ q: block(a.q), answer: block(a.answer) })).filter((a) => a.q || a.answer) }),
 };
 
 /** The note about a person. The gifts stand in the same file, and Rust keeps them. */

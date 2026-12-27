@@ -301,10 +301,11 @@ pub fn path_for(dir: &Path, name: &str) -> PathBuf {
 /// Whether he may start with an empty calendar: `Err` says why not. Files or a sign-in of before mean that he has events
 /// somewhere, and an empty calendar would cut the link to them on every computer. What cannot be looked at is an error too.
 pub fn may_be_empty() -> R<()> { empty_in(&root(), crate::calendar::google::used()?) }
+pub fn not_here(root: &Path) -> String { format!("Your Life OS folder is not here yet. {}", if crate::homedir::synced(root) { "Wait until OneDrive is done." } else { "Is its disk connected?" }) }
 pub fn empty_in(root: &Path, google: bool) -> R<()> {
     let dir = root.join("calendar");
     let there = |p: &Path| p.try_exists().map_err(|e| format!("Could not look for {}: {e}", p.display()));
-    if !there(root)? { return Err("Your Life OS folder is not here yet. Wait until OneDrive is done.".into()); }
+    if !there(root)? { return Err(not_here(root)); }
     if google { return Err("Google Calendar was used with Life OS. Bring those events in.".into()); }
     if there(&dir.join(MARK))? || there(&dir.join("_google.json"))? || !files_in(&dir)?.is_empty() { return Err("There are calendar files in Life OS already. Nothing was changed. Wait until OneDrive is done, then look here again.".into()); }
     Ok(())

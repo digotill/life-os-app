@@ -31,7 +31,7 @@ const cases = [
   ["photos", `__q('a[data-area="photos"]').click()`],
   ["photos clips", `__q('a[data-sub="/photos/clips"]').click()`],
   ["plan", `__q('a[data-area="plan"]').click()`],
-  ["journal", `__q('a[data-area="journal"]').click()`],
+  ["notes", `__q('a[data-area="notes"]').click()`],
   ["settings", `__q('a[href="/settings"]').click()`],
 ];
 for (const pass of [1, 2]) {

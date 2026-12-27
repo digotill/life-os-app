@@ -254,6 +254,7 @@ fn forget_previews(dir: &Path, keys: &[String]) {
     let keys: HashSet<&str> = keys.iter().map(String::as_str).collect();
     if keys.is_empty() { return; }
     crate::faces::forget(dir, &keys);
+    crate::things::forget(dir, &keys);
     for e in fs::read_dir(dir).into_iter().flatten().flatten() {
         if e.file_name().to_string_lossy().get(..16).is_some_and(|k| keys.contains(k)) { let _ = fs::remove_file(e.path()); }
     }

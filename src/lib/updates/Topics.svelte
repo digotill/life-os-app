@@ -1,6 +1,6 @@
 <!-- What Updates tells about: the last card of the page. Closed it says what is on; open, every topic is a chip. A press turns one on or
      off, and it goes to its place in the other group. The ones that are on are dragged into their order (a finger holds first), or moved
-     with Alt and an arrow. The list lives here while one is held and is saved once, when it is let go. -->
+     with Alt and an arrow. Under them stand the countries whose home news is shown, one to three, while News is on. The list lives here while one is held and is saved once, when it is let go. -->
 <script lang="ts">
   import { tick } from "svelte";
   import { flip as glide } from "svelte/animate";
@@ -8,19 +8,21 @@
   import TabIcon from "$lib/icons/TabIcon.svelte";
   import { move } from "$lib/prefs-logic";
   import { prefs } from "$lib/prefs.svelte";
-  import { follow, setTopics } from "./updates.svelte";
+  import { follow, followCountry, setTopics } from "./updates.svelte";
+  import { COUNTRIES, countriesSay, MOST_COUNTRIES } from "./countries";
   import { offOf, shortList, slotOf, topic } from "./topics";
   import { calm } from "./move";
   import Unfold from "$lib/ui/Unfold.svelte";
 
-  let { open = $bindable(false), coming = [] }: { open?: boolean; /** topics that are being made now */ coming?: string[] } = $props();
+  let { open = $bindable(false), coming = [] }: { open?: boolean; /** topics and countries that are being made now */ coming?: string[] } = $props();
   const ICON: Record<string, string> = { news: "/updates", picture: "/photos", games: "/media/games", films: "/media/watch", books: "/media/read", phones: "/settings#phone" };
   const iconOf = (id: string) => ICON[id] ?? `/updates#${id}`;
 
   let live = $state<string[] | null>(null); // while a chip is held
   const on = $derived(live ?? prefs.topics);
   const all = $derived([...on, "", ...offOf(on)]); // "" is the line between the two groups
-  const names = $derived(coming.map((id) => topic(id)?.name ?? "").filter(Boolean));
+  const lands = $derived(prefs.newsCountries);
+  const stuck = (id: string) => (lands.includes(id) ? lands.length === 1 : lands.length === MOST_COUNTRIES); // one at least, three at most
 
   let box = $state<HTMLElement>();
   let held = $state(""), dx = $state(0), dy = $state(0);
@@ -110,7 +112,19 @@
           </div>
         {/each}
       </div>
-      <p class="say" aria-live="polite">{names.length ? `${shortList(coming)} ${names.length > 1 ? "are" : "is"} being made now. It takes a minute or two.` : "Topics like Anime show two stories at most, and only big ones: something is out, a date, a prize or a record. Nothing comes twice."}</p>
+      {#if on.includes("news")}
+        <h3 id="up-lands">News from</h3>
+        <div class="chips lands" role="group" aria-labelledby="up-lands">
+          {#each COUNTRIES as c (c.id)}
+            {@const is = lands.includes(c.id)}
+            <button class="chip" aria-pressed={is} aria-disabled={stuck(c.id)} data-country={c.id} onclick={() => followCountry(c.id)}>
+              {c.label}<svg class="mark" viewBox="0 0 16 16" aria-hidden="true"><path d={is ? "M3.8 8.4l2.8 2.8 5.6-6" : "M8 3.6v8.8M3.6 8h8.8"} /></svg>
+            </button>
+          {/each}
+        </div>
+        <p class="hint lands-say" aria-live="polite">{countriesSay(lands)}</p>
+      {/if}
+      <p class="say" aria-live="polite">{coming.length ? `${shortList(coming)} ${coming.length > 1 ? "are" : "is"} being made now. It takes a minute or two.` : "Topics like Anime show two stories at most, and only big ones: something is out, a date, a prize or a record. Nothing comes twice."}</p>
     </div>
   </Unfold>
 </section>
@@ -131,6 +145,12 @@
   .slot { position: relative; }
   .slot.line { flex: 1 0 100%; }
   .slot.held { z-index: 2; }
+  #up-lands { margin-top: 24px; }
+  .chips.lands { margin-top: 10px; }
+  .lands .chip[aria-pressed="true"] { cursor: pointer; }
+  .lands .chip[aria-disabled="true"] { cursor: default; }
+  .lands .chip[aria-disabled="true"][aria-pressed="false"] { border-style: dashed; }
+  .lands-say { margin-top: 10px; }
   h3 { margin: 10px 0 0; font-size: 14.5px; font-weight: 700; color: var(--ink-soft); }
   .chip {
     --ic: 20px; --ic-m: 0; display: flex; align-items: center; gap: 9px; min-height: 40px; padding: 6px 12px 6px 14px; border-radius: 999px; font-size: 15px; font-weight: 600; white-space: nowrap;

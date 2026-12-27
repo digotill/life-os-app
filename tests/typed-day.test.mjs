@@ -10,6 +10,7 @@ test("the day and the time of a typed to-do go to their places", () => {
   assert.deepEqual(read("call mum friday 18:00"), ["call mum 18:00", "2026-12-25"]);
   assert.deepEqual(read("friday at 6pm call mum"), ["call mum 18:00", "2026-12-25"]);
   assert.deepEqual(read("send the report by tomorrow"), ["send the report", "2026-12-24"]);
+  assert.deepEqual(read("call mum the day after tomorrow 18:00"), ["call mum 18:00", "2026-12-25"]);
   assert.deepEqual(read("Exam: Final next wednesday"), ["Exam: Final", "2026-12-30"]);
   assert.deepEqual(read("post 9:30"), ["post 09:30", "2026-12-24"], "that time is over today");
   assert.deepEqual(read("post 11:30"), ["post 11:30", "2026-12-23"]);

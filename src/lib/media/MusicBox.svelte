@@ -122,7 +122,7 @@
   form { display: flex; gap: 10px; margin-top: 12px; }
   form.two { display: grid; gap: 14px; margin: 0; }
   label { display: grid; gap: 5px; font-size: 14px; font-weight: 600; }
-  input { flex: 1; width: 100%; min-height: 42px; padding: 6px 16px; border-radius: 999px; }
+  input { flex: 1; width: 100%; min-height: 42px; padding: 6px 16px; border-radius: 999px; font-weight: 400; }
   .end { display: flex; align-items: center; gap: 14px; }
   .end .btn { flex: none; min-height: 42px; }
   .say { flex: 1; min-height: 40px; margin: 0; padding: 10px 0; font-size: 14px; line-height: 1.4; color: var(--ink-soft); overflow-wrap: anywhere; }

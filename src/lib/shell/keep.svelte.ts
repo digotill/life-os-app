@@ -6,6 +6,7 @@
 //   - They hear nothing. What a page listens for on the window, and its timers, reach it only while it shows. What it missed, such as
 //     "look at your files again", it hears once when it is back.
 // A page behind the PIN is never kept (`shut` in nav.ts, `never` below).
+import { dropTip } from "$lib/viz/tip";
 import { untrack } from "svelte";
 import { afterSwap } from "$lib/motion";
 import { here } from "./here";
@@ -72,6 +73,7 @@ export class Kept {
   hide() {
     if (!this.on) return;
     this.on = false;
+    dropTip();
     this.#back = [...this.#ways].map((f) => f()).filter((f) => !!f);
     this.#box = this.el?.parentElement;
     this.el?.remove();

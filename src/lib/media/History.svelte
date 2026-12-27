@@ -1,21 +1,18 @@
 <!-- What the user has already watched, read or played, with a star rating: add, rate, edit, search, sort. One Markdown file per kind (history.rs).
      `short` is the row on the page: the newest as covers, with their stars. -->
 <script lang="ts">
-  import { attempt } from "$lib/run";
+  import { attempt, saving } from "$lib/run";
   import { Sure } from "$lib/sure.svelte";
-  import { ymd } from "$lib/plan-logic";
   import { flip } from "svelte/animate";
   import { afterSwap } from "$lib/motion";
   import { remember, sameOr } from "$lib/remember";
   import { fade, slide } from "svelte/transition";
-  import { list, add, edit, rate, remove, type Kind } from "./history-api";
+  import { list, edit, rate, remove, type Kind } from "./history-api";
   import { again, shown, summary, tally, type Item, type Sort, type Stars } from "./history-logic";
   import { ask } from "./history-ask.svelte";
-  import { list as planList, done as planDone } from "./api";
-  import { planAs } from "./foryou-logic";
-  import { prog } from "./progress.svelte";
-  import { slug } from "./cover-logic";
-  import { earlyList, firstRead, listsChanged, onLists } from "./lists";
+  import { finish } from "./finish";
+  import { kindWord } from "./foryou-logic";
+  import { earlyList, firstRead, onLists } from "./lists";
   import { near } from "./near";
   import StarPick from "./StarPick.svelte";
   import Segmented from "$lib/settings/Segmented.svelte";
@@ -48,7 +45,7 @@
   let title = $state("");
   let tag = $state("");
   let rating = $state(0);
-  let file = ""; // the film on this PC that "Mark watched" was pressed at
+  let files: string[] = []; // the film, or the episodes of the series, on this PC that "Mark watched" was pressed at
   let busy = $state(false);
   let input = $state<HTMLInputElement>();
   let top = $state<HTMLElement>();
@@ -72,6 +69,20 @@
 
   const run = (go: () => Promise<unknown>) => attempt(go, load, (m) => (problem = m));
   $effect(() => { if (short && problem) undo.problem = problem; }); // the row has no place for it
+  // The stars he pressed last stand at once. Their saves go one after another, each on the line as it is then: a quick second press was
+  // refused as "the file changed", and the first stars stayed.
+  let given = $state<Record<string, number>>({}), before: Promise<unknown> = Promise.resolve();
+  const starsOf = (e: Item) => given[id(e)] ?? e.rating;
+  function give(e: Item, n: number) {
+    const k = id(e);
+    given[k] = n;
+    before = saving(before.then(async () => {
+      if (given[k] !== n) return; // pressed again meanwhile
+      const ok = await run(() => rate(K, again(e, all), n));
+      if (given[k] === n) delete given[k];
+      return ok;
+    }));
+  }
   const sum = $derived(summary(all));
   const counts = $derived(tally(all));
   const rows = $derived(shown(all, q, stars, sort));
@@ -80,24 +91,15 @@
     e.preventDefault();
     if (!title.trim() || busy) return;
     busy = true;
-    // the day is kept for "Newest" without asking; there is no note to fill in
-    const date = ymd(new Date()), rel = file;
-    if (await run(async () => {
-      // Out of the plan first: its line goes along with what it says. Adding the title then only gives it the stars.
-      const { file: plan, tag: is } = planAs(K === "played" ? "game" : tag || (K === "read" ? "manga" : "movie")), secs = ["To watch", "To read", "Backlog"];
-      const mine = (await planList(plan)).find((e) => slug(e.title) === slug(title) && secs.includes(e.section) && (!tag || !e.tag || e.tag === is));
-      if (mine) await planDone(plan, mine, date);
-      await add(K, { title, tag, rating, date, note: "" });
-      if (rel) prog.set(rel, 0, true);
-      listsChanged(); // the banner looks again too
-    })) { title = file = ""; rating = 0; }
+    const rels = files;
+    if (await run(() => finish(K, title, tag, rating, rels))) { title = ""; files = []; rating = 0; }
     busy = false;
     input?.focus();
   }
   // "Mark as watched" in the library fills the form and moves to it, so the stars are one click away.
   $effect(() => {
     if (!short && ask.n && ask.kind === K) {
-      title = ask.title; tag = ask.tag; file = ask.rel; rating = 0;
+      title = ask.title; tag = ask.tag; files = ask.rels; rating = 0;
       ask.kind = ""; // taken once: a later visit opens at the top
       top?.scrollIntoView({ block: "center", behavior: "smooth" });
       queueMicrotask(() => input?.focus());
@@ -108,20 +110,22 @@
   async function save(e: SubmitEvent) {
     e.preventDefault();
     const it = editing;
-    if (!it || !ed.title.trim()) return;
+    if (!it || busy || !ed.title.trim()) return;
+    busy = true; // a second Enter would find another line than it saw, and say so
     if (await run(() => edit(K, it, { title: ed.title, tag: ed.tag, rating: it.rating, date: it.date ?? "", note: it.note }))) editing = undefined;
+    busy = false;
   }
   const sure = new Sure();
   const id = (e: Item) => `${e.title}:${e.line}`;
   const tags = $derived(T.types);
-  const picks = $derived(tags.map((v) => ({ v, label: v[0].toUpperCase() + v.slice(1) })));
+  const picks = $derived(tags.map((v) => ({ v, label: kindWord(v) })));
   const kindFor = (e: Item) => (K === "played" ? "game" : e.tag || (K === "read" ? "read" : "watch"));
   const open = (e: Item) => run(async () => { await openTitle(e.title, kindFor(e)); });
 </script>
 
 {#snippet last(e: Item)}
   <Tile title={e.title} kind={kindFor(e)} still label="Open {e.title}" onopen={() => open(e)}>
-    {#snippet foot()}{#if phone.current}<span class="got" role="img" aria-label="{e.rating} stars of 5">{"★".repeat(e.rating)}<i>{"☆".repeat(5 - e.rating)}</i></span>{:else}<span class="give"><StarPick value={e.rating} label="Rating for {e.title}" size={17} onchange={(n) => run(() => rate(K, e, n))} /></span>{/if}{/snippet}
+    {#snippet foot()}{#if phone.current}<span class="got" role="img" aria-label="{e.rating} stars of 5">{"★".repeat(e.rating)}<i>{"☆".repeat(5 - e.rating)}</i></span>{:else}<span class="give"><StarPick value={starsOf(e)} label="Rating for {e.title}" size={17} onchange={(n) => give(e, n)} /></span>{/if}{/snippet}
   </Tile>
 {/snippet}
 
@@ -147,7 +151,7 @@
   </div>
 
   <form class="add" onsubmit={submit}>
-    <input class="field ti" bind:this={input} bind:value={title} oninput={() => { if (!title) file = ""; }} placeholder={T.ph} aria-label="Add to {T.h.toLowerCase()} history" />
+    <input class="field ti" bind:this={input} bind:value={title} oninput={() => { if (!title) files = []; }} placeholder={T.ph} aria-label="Add to {T.h.toLowerCase()} history" />
     {#if tags.length}
       <Segmented label="Type" value={tag} options={picks} onchange={(v) => (tag = tag === v ? "" : v)} />
     {/if}
@@ -192,9 +196,9 @@
           <Cover title={e.title} w={38} kind={kindFor(e)} onopen={() => open(e)} />
           <div class="txt">
             <span class="name">{e.title}</span>
-            <span class="meta">{e.tag && e.tag[0].toUpperCase() + e.tag.slice(1)}</span>
+            <span class="meta">{kindWord(e.tag)}</span>
           </div>
-          <StarPick value={e.rating} label="Rating for {e.title}" size={18} onchange={(n) => run(() => rate(K, e, n))} />
+          <StarPick value={starsOf(e)} label="Rating for {e.title}" size={18} onchange={(n) => give(e, n)} />
           <button class="ic" aria-label="Edit {e.title}" onclick={() => startEdit(e)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13l.6-2.6L10.8 3.2a1.4 1.4 0 012 2L5.6 12.4z" /></svg></button>
           <button class="ic" class:ask={sure.key === id(e)} aria-label={sure.key === id(e) ? `Confirm: delete ${e.title}` : `Delete ${e.title}`} onclick={() => sure.hit(id(e), () => run(() => remove(K, e)))} onblur={() => sure.key === id(e) && (sure.key = "")}>
             {#if sure.key === id(e)}Delete?{:else}<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 5l6 6M11 5l-6 6" /></svg>{/if}

@@ -10,6 +10,7 @@
   const list = $derived(lows.shown[today] ?? []);
   // An appointment is no thing to do, but to miss one makes the day worse.
   const next = $derived(comingUp(events.list, +clock()).find((e) => !e.all_day && !isTomorrow(e, clock())));
+  const when = $derived.by(() => { const t = next ? timeOf(next, clock()) : ""; return Number(t[0]) >= 0 ? `at ${t}` : t.toLowerCase(); }); // "at 18:00", or "until 06:00" for a night that began yesterday
 </script>
 
 <section class="card lowday" data-tell="Three small things, and they are enough today.">
@@ -18,7 +19,7 @@
   {#each list as t (t.text)}
     <TaskRow full it={{ line: 0, raw: "", text: t.text, done: t.done, date: null }} {today} ontoggle={() => lows.tick(today, t.text, !t.done)} />
   {/each}
-  {#if next}<p class="next">Today at {timeOf(next, clock())}: {next.title}</p>{/if}
+  {#if next}<p class="next">Today {when}: {next.title}</p>{/if}
   <button class="btn sm" onclick={() => lows.set(today, false)}>Show the whole day again</button>
 </section>
 

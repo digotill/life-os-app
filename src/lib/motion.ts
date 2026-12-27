@@ -9,7 +9,7 @@ import { moveOf, GROW, LEAVE, STILL } from "./shell/moves";
 /** How the main pane changes. The moves are in shell/moves.ts, one for each menu mode.
     fade: plain. area: the accent spills from the clicked tab. The rest are each area's sub-page move.
     A pressed card with data-grow grows into the page instead (shell/grow.ts). */
-export type Fx = "fade" | "area" | "slide" | "morph" | "stack" | "breath" | "circle" | "ink" | "still";
+export type Fx = "fade" | "area" | "slide" | "morph" | "stack" | "breath" | "circle" | "still";
 export type From = { back?: boolean; x?: number; y?: number; rect?: DOMRect; /** false: this swap never folds back into a card, a tab press for one */ fold?: boolean; /** the new page starts to move after this, such as its pictures */ ready?: Promise<unknown> };
 
 let n = 0;

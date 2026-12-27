@@ -190,7 +190,7 @@
 {/if}
 
 {#snippet cookNow()}
-  <section class="now rise" style="--d: 80ms">
+  <section class="now pane bare rise" style="--d: 80ms">
     {#if best.length}
       <div class="best">
         {#each best as { recipe: r, needs }, i (r.file)}
@@ -246,7 +246,7 @@
 {/snippet}
 
 {@render cookNow()}
-<a class="buy rise" style="--d: 100ms" href="/shopping?album=Groceries" data-tell="Opens your groceries in Shopping.">
+<a class="buy pane bare rise" style="--d: 100ms" href="/shopping?album=Groceries" data-tell="Opens your groceries in Shopping.">
   <span class="ic"><TabIcon of="/shopping" /></span>
   <b>{!loaded ? "To buy" : toGet ? `${toGet} ${toGet === 1 ? "thing" : "things"} to buy` : "Nothing to buy"}</b>
   <span class="few">{list.filter((g) => !g.done).slice(0, 6).map((g) => g.text).join(", ")}</span>
