@@ -383,7 +383,7 @@ pub fn run<G>(ask: Ask, to: &To, backup: impl FnOnce() -> R<()>, hold: impl FnOn
 fn note() -> PathBuf { google::dir().join("calendar-copy.json") }
 pub fn tried() -> Tried { std::fs::read_to_string(note()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default() }
 
-fn lock(name: &str, ms: u32) -> Option<crate::notes::Saving> { crate::notes::take(crate::notes::lock_here(&format!("LifeOS-calendar-{name}")), ms) }
+fn lock(name: &str, ms: u32) -> Option<crate::notes::Saving> { crate::notes::take(crate::notes::lock_here(&format!("LifeOSDesktop-calendar-{name}")), ms) }
 
 /// Keeps every other change to Google waiting, in all windows and in the background. Each change takes it too, so none falls
 /// between the last look at Google and `copied.md`.

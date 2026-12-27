@@ -75,7 +75,7 @@ pub(crate) fn tool(name: &str) -> Option<PathBuf> {
 /// `jpeg_mpf` is a phone's HDR photo, a JPEG with a second picture inside.
 pub(crate) const ONE_FILE: [&str; 4] = ["-protocol_whitelist", "file", "-format_whitelist", "mov,matroska,avi,ogg,gif,image2,jpeg_pipe,jpeg_mpf,mjpeg,png_pipe,apng,webp_pipe,webp_anim,bmp_pipe,mpegts,mpeg,flv,asf"];
 
-fn probe_dir() -> PathBuf { PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join(r"LifeOS\probe") }
+fn probe_dir() -> PathBuf { PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join(r"LifeOSDesktop\probe") }
 
 /// What a program printed, None when it failed. After `limit` it is ended: `Err`.
 fn within(mut c: Command, limit: Duration) -> Result<Option<Vec<u8>>, ()> {
@@ -222,7 +222,7 @@ fn worker() {
 
 // ---- What is not done yet, for the next start ----
 
-fn waiting_file() -> PathBuf { PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join(r"LifeOS\convert.json") }
+fn waiting_file() -> PathBuf { PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join(r"LifeOSDesktop\convert.json") }
 
 fn keep(g: &Q) {
     let all: Vec<String> = g.cur.iter().map(|c| c.0.clone()).chain(g.queue.iter().map(|p| text(p))).collect();

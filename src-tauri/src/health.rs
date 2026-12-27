@@ -80,7 +80,7 @@ pub fn last_in(dir: &Path) -> Option<Backup> {
 }
 
 /// Where backups go until you pick a folder: next to OneDrive, not in it, so one sync slip can't take both.
-fn default_dir() -> PathBuf { PathBuf::from(std::env::var("USERPROFILE").unwrap_or_default()).join("Life OS backups") }
+fn default_dir() -> PathBuf { PathBuf::from(std::env::var("USERPROFILE").unwrap_or_default()).join("Life OS Desktop backups") }
 
 fn dir_or_default(dir: Option<String>) -> PathBuf { dir.filter(|d| !d.trim().is_empty()).map(PathBuf::from).unwrap_or_else(default_dir) }
 

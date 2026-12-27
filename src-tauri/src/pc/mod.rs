@@ -1,5 +1,5 @@
 //! The PC section. Capture: the background process holds the screenshot, clip and record keys, so they work with the
-//! window closed. The window only reads `%LOCALAPPDATA%\LifeOS\capture.json` (what the background says) and saves the
+//! window closed. The window only reads `%LOCALAPPDATA%\LifeOSDesktop\capture.json` (what the background says) and saves the
 //! `capture` setting, which the background watches.
 
 pub(crate) mod activity;
@@ -89,7 +89,7 @@ fn from_text(t: &str) -> Option<Cfg> {
     Some(cfg(all.get("capture").filter(|v| valid_settings(v))))
 }
 
-fn home() -> PathBuf { PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join("LifeOS") }
+fn home() -> PathBuf { PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join("LifeOSDesktop") }
 fn state_path() -> PathBuf { home().join("capture.json") }
 /// Recordings and clips are made here, then moved: OneDrive never syncs a half-written video.
 fn temp_dir() -> PathBuf { home().join("capture") }
@@ -508,7 +508,7 @@ fn engine() {
 
 /// Older versions kept what was copied in a folder of their own. That shelf is gone, so what it kept goes too.
 fn empty_shelf(local: &Path) {
-    let dir = local.join(r"LifeOS\clipboard");
+    let dir = local.join(r"LifeOSDesktop\clipboard");
     if dir.is_dir() { let _ = std::fs::remove_dir_all(dir); }
 }
 
@@ -625,13 +625,13 @@ mod tests {
     #[test]
     fn what_the_old_shelf_kept_goes_and_nothing_beside_it() {
         let local = std::env::temp_dir().join(format!("life-os-old-shelf-{}", std::process::id()));
-        let (kept, beside) = (local.join(r"LifeOS\clipboard\pictures"), local.join(r"LifeOS\private.key"));
+        let (kept, beside) = (local.join(r"LifeOSDesktop\clipboard\pictures"), local.join(r"LifeOSDesktop\private.key"));
         std::fs::create_dir_all(&kept).unwrap();
         std::fs::write(kept.join("1.bin"), "x").unwrap();
         std::fs::write(&beside, "x").unwrap();
         super::empty_shelf(&local);
         super::empty_shelf(&local); // the next start finds nothing to do
-        assert!(!local.join(r"LifeOS\clipboard").exists() && beside.exists());
+        assert!(!local.join(r"LifeOSDesktop\clipboard").exists() && beside.exists());
         let _ = std::fs::remove_dir_all(&local);
     }
 

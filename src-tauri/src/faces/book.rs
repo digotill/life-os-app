@@ -1,4 +1,4 @@
-//! What was found and what he said about it, in `%LOCALAPPDATA%\LifeOS\faces`: on this computer only, never in OneDrive.
+//! What was found and what he said about it, in `%LOCALAPPDATA%\LifeOSDesktop\faces`: on this computer only, never in OneDrive.
 //!   seen.jsonl    one line for each photo that was looked at: `{"k":"<key>","f":[...]}`, its faces with their numbers
 //!   groups.json   which face belongs to which group, made anew by the program in the background (run.rs)
 //!   said.json     the names, who is hidden, "not this person" and "the same person". Only the window writes it
@@ -20,7 +20,7 @@ type R<T> = Result<T, String>;
 /// The lock of a folder, opened once: nothing closes it before the program ends.
 fn opened(dir: &Path) -> usize {
     static OPEN: Mutex<BTreeMap<String, usize>> = Mutex::new(BTreeMap::new());
-    let name = format!("Local\\LifeOS-faces-{}", dir.to_string_lossy().replace('\\', "/").to_lowercase());
+    let name = format!("Local\\LifeOSDesktop-faces-{}", dir.to_string_lossy().replace('\\', "/").to_lowercase());
     *OPEN.lock().unwrap_or_else(|e| e.into_inner()).entry(name).or_insert_with_key(|n| lock_named(n) as usize)
 }
 

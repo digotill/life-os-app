@@ -803,9 +803,9 @@ addIn(PICKS, "/media/games", "for you: fresh picks, plan one, refuse one", "", (
     const line = await c.ev(`document.querySelector("section.foryou .say").textContent`);
     if (!line.startsWith("Done.")) throw new Error("the done line is gone after opening again: " + line);
     // the run fetched the pictures before it showed the shelves
-    if (!fs.existsSync(path.join(process.argv[2], "local", "LifeOS", "for-you-covers", "e2e-new-1.own.jpg"))) throw new Error("no picture fetched by the run");
+    if (!fs.existsSync(path.join(process.argv[2], "local", "LifeOSDesktop", "for-you-covers", "e2e-new-1.own.jpg"))) throw new Error("no picture fetched by the run");
     // a game with a Steam page never shows a picture that was found by name
-    const cache = path.join(process.argv[2], "local", "LifeOS", "for-you-covers"), jpg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 74, 70, 73, 70]);
+    const cache = path.join(process.argv[2], "local", "LifeOSDesktop", "for-you-covers"), jpg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, 74, 70, 73, 70]);
     fs.mkdirSync(cache, { recursive: true }); fs.writeFileSync(path.join(cache, "e2e-new-2.jpg"), jpg); fs.writeFileSync(path.join(cache, "e2e-new-3.own.jpg"), jpg);
     const art = await c.ev(`window.__TAURI_INTERNALS__.invoke("covers_list")`);
     if (art["e2e-new-2"]?.poster || !art["e2e-new-3"]?.poster) throw new Error("Steam pictures: " + JSON.stringify([art["e2e-new-2"], art["e2e-new-3"]]));
@@ -1271,7 +1271,7 @@ add("/media/watch", "find a title on no list, add it, and say yes to the episode
       await T.until(() => { const n = [...document.querySelectorAll("section[aria-label='Plan to watch'] .tile")].find((t) => /The Lantern Road/.test(t.innerText)); if (!/Next: episode 6/.test(n?.innerText ?? "")) throw new Error("the plan does not say the next one: " + n?.innerText); }, 6000); })()`);
     if (!/^- The Lantern Road · anime · episode 5 · Crunchyroll · \d{4}-\d\d-\d\d$/m.test(f("media/places.md"))) throw new Error("place not saved: " + f("media/places.md"));
     if (!/^- The Lantern Road · anime$/m.test(f("media/watch.md"))) throw new Error("not on the plan: " + f("media/watch.md"));
-    const cache = path.join(process.argv[2], "local", "LifeOS", "services.json"), saved = fs.existsSync(cache) ? fs.readFileSync(cache, "utf8") : "";
+    const cache = path.join(process.argv[2], "local", "LifeOSDesktop", "services.json"), saved = fs.existsSync(cache) ? fs.readFileSync(cache, "utf8") : "";
     if (!/The Lantern Road/.test(saved) || /evil|javascript:/.test(saved)) throw new Error("saved answer: " + saved.slice(0, 400));
   } finally {
     await c.ev(`(async () => { const inv = window.__TAURI_INTERNALS__.invoke; localStorage.removeItem("watchon.asked"); await inv("services_place_set", { title: "The Lantern Road", kind: "anime", season: 0, number: 0, service: "", date: "2026-01-01" }); await inv("settings_set", { key: "services", value: [] });
@@ -1397,7 +1397,7 @@ add("/media/watch", "a wrong link is refused, and a channel's link does not fit 
    if (document.querySelector("progress[aria-label='Download progress']")) throw new Error("a download started");
    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", cancelable: true })); await T.sleep(400); if (document.querySelector("[role=dialog]")) throw new Error("Escape did not close it"); if (document.activeElement !== document.querySelector(".more > .btn")) throw new Error("the focus is not on Add"); if (T.all("input").some((i) => i.getAttribute("aria-label") === "YouTube link")) throw new Error("a link field stands on the page")`);
 // Channels and playlists, on made-up feeds: a stand-in plays yt-dlp (scripts/dev/fake-yt-dlp.rs), nothing goes to the web. In a test the window does the work itself.
-const TUBE = path.join(process.argv[2], "local", "youtube-fake"), TUBES = path.join(process.argv[2], "local", "LifeOS", "youtube");
+const TUBE = path.join(process.argv[2], "local", "youtube-fake"), TUBES = path.join(process.argv[2], "local", "LifeOSDesktop", "youtube");
 const UC = "UCe2enight00000000000000", PL = "PLe2estudy0000000000000";
 const tube = (id) => fs.existsSync(path.join(TUBES, `${id}.mp4`));
 add("/media/watch", "follow a channel: its newest three videos come by themselves", "", () => {
@@ -1456,16 +1456,16 @@ const JROWS = `await T.move(3, 3); const g = document.querySelector(".jg"); if (
   g.style.width = "";`;
 const jrows = (w, t) => JROWS.replace("MM", w).replace("TT", t);
 // The Capture part of Settings. The test window has no background process, so no key is ever taken; the page saves the setting.
-const captured = (re) => () => re.test(fs.readFileSync(path.join(process.argv[2], "local", "LifeOS", "settings.json"), "utf8")) || `settings.json lacks ${re}`;
+const captured = (re) => () => re.test(fs.readFileSync(path.join(process.argv[2], "local", "LifeOSDesktop", "settings.json"), "utf8")) || `settings.json lacks ${re}`;
 add("/settings/pc", "capture: loads, everything off", `await T.sleep(600); for (const n of ["Screenshot", "Clip", "Record"]) if (T.find("#s-capture [role=switch]", n).getAttribute("aria-checked") !== "false") throw new Error(n + " starts on")`);
 add("/settings/pc", "capture: a switch saves", `await T.click(T.find("#s-capture [role=switch]", "Clip")); await T.sleep(900)`, captured(/"clip": true/));
 add("/settings/pc", "capture: the clip length saves", `await T.click(T.find("#s-capture [role=radio]", "60 s")); await T.sleep(900)`, captured(/"seconds": 60/));
-add("/settings/pc", "capture: two features cannot share a key", `await T.pick("Screenshot key", "F8"); await T.sleep(300); if (!/F8 is already the clip key/.test(document.body.innerText)) throw new Error("no message"); if (/F8/.test(document.querySelector("[aria-label^='Screenshot key']").textContent)) throw new Error("the button shows the refused key"); await T.click(T.find("#s-capture [role=radio]", "30 s")); await T.sleep(900); if (T.problem()) throw new Error("the message stays after a good change")`, () => !/"shot_key": "F8"/.test(fs.readFileSync(path.join(process.argv[2], "local", "LifeOS", "settings.json"), "utf8")) || "the clash was saved");
+add("/settings/pc", "capture: two features cannot share a key", `await T.pick("Screenshot key", "F8"); await T.sleep(300); if (!/F8 is already the clip key/.test(document.body.innerText)) throw new Error("no message"); if (/F8/.test(document.querySelector("[aria-label^='Screenshot key']").textContent)) throw new Error("the button shows the refused key"); await T.click(T.find("#s-capture [role=radio]", "30 s")); await T.sleep(900); if (T.problem()) throw new Error("the message stays after a good change")`, () => !/"shot_key": "F8"/.test(fs.readFileSync(path.join(process.argv[2], "local", "LifeOSDesktop", "settings.json"), "utf8")) || "the clash was saved");
 add("/settings/pc", "capture: two changes one after the other are both kept", `await T.click(T.find("[role=switch]", "Record the microphone")); await T.click(T.find("#s-capture [aria-label='Frames a second'] [role=radio]", "60")); await T.sleep(1500); if (T.find("[role=switch]", "Record the microphone").getAttribute("aria-checked") !== "true") throw new Error("the first one went back"); await T.click(T.find("[role=switch]", "Record the microphone")); await T.click(T.find("#s-capture [aria-label='Frames a second'] [role=radio]", "30")); await T.sleep(900)`, captured(/"fps": 30/));
 add("/settings/pc", "capture: the folders say where new files go and what shows too", `await T.click(T.find("#s-capture summary", /^Folders/)); await T.sleep(600); const says = document.querySelector("#s-capture").innerText; for (const re of [/New ones go to .*03_Gaming.Screenshots/, /New ones go to .*03_Gaming.Clips/]) if (!re.test(says)) throw new Error("it does not say " + re); for (const n of ["screenshots", "clips"]) T.find("#s-capture button", "Change the folder of " + n); await T.click(T.find("#s-capture summary", /^Folders/)); await T.sleep(400)`);
 add("/settings/pc", "capture: the switch goes off again", `await T.click(T.find("#s-capture [role=switch]", "Clip")); await T.sleep(900)`, captured(/"clip": false/));
 const LAST = fs.readdirSync(path.join(process.argv[2], "03_Gaming", "Screenshots")).find((n) => /^Tiny Game .* 20-00-00\.png$/.test(n)); // its date moves each day
-prep(["/settings/pc"], () => { fs.mkdirSync(path.join(process.argv[2], "local", "LifeOS"), { recursive: true }); fs.writeFileSync(path.join(process.argv[2], "local", "LifeOS", "capture.json"), JSON.stringify({ taken: [], buffer: "off", recording: null, problem: "", last: { path: path.join(process.argv[2], "03_Gaming", "Screenshots", LAST), kind: "shot", at: 1 }, cpu: null, mb: null })); });
+prep(["/settings/pc"], () => { fs.mkdirSync(path.join(process.argv[2], "local", "LifeOSDesktop"), { recursive: true }); fs.writeFileSync(path.join(process.argv[2], "local", "LifeOSDesktop", "capture.json"), JSON.stringify({ taken: [], buffer: "off", recording: null, problem: "", last: { path: path.join(process.argv[2], "03_Gaming", "Screenshots", LAST), kind: "shot", at: 1 }, cpu: null, mb: null })); });
 add("/settings/pc", "capture: the last file stands on top, with its picture and what to do with it", `const box = () => document.querySelector("#s-capture .last"); await T.until(() => { if (!box()) throw new Error("no last file"); }, 9000); box().scrollIntoView({ block: "center" }); await T.until(() => { if (!box()?.querySelector("img")?.naturalWidth) throw new Error("no picture: " + box()?.innerText); }, 9000); if (!/Tiny Game/.test(box().innerText) || !/Screenshot/.test(box().innerText)) throw new Error(box().innerText); for (const b of ["Copy", "Show in folder", "Open"]) T.find("#s-capture .last button", b)`);
 add("/settings/pc", "capture: the last saved file waits for the Clips page, one time, and no other file does", `const inv = window.__TAURI_INTERNALS__.invoke; await inv("capture_open", { what: "last" }); const p = await inv("clip_to_open"); if (!p?.endsWith("/Screenshots/${LAST}")) throw new Error("got " + p); if (await inv("clip_to_open") !== null) throw new Error("given twice"); let bad = false; try { await inv("capture_open", { what: "C:\\\\x.exe" }); } catch { bad = true; } if (!bad) throw new Error("another file was taken")`);
 
@@ -1492,7 +1492,7 @@ prep(["/pc/apps"], () => {
   // "Gone" and "Console" in a made-up path: its files are gone, it has no window (find.rs).
   app(String.raw`\Machine\Uninstall\E2EHub`, [["DisplayName", "E2E Hub"], ["InstallLocation", String.raw`C:\E2E\Gone\Hub`], ["UninstallString", String.raw`C:\E2E\Gone\Hub\unins000.exe`]]);
   app(String.raw`\Machine\Uninstall\E2ETool`, [["DisplayName", "E2E Tool"], ["DisplayIcon", String.raw`C:\E2E\Console\tool.exe`], ["UninstallString", String.raw`C:\E2E\unins001.exe`]]);
-  const lists = path.join(process.argv[2], "local", "LifeOS", "apps-test");
+  const lists = path.join(process.argv[2], "local", "LifeOSDesktop", "apps-test");
   fs.mkdirSync(path.join(lists, "winget"), { recursive: true });
   const table = (...rows) => rows.map((r) => r.map((c, i) => c.padEnd([12, 16, 10, 10][i])).join("").trimEnd() + "\r\n");
   const saved = (name, head, rows) => fs.writeFileSync(path.join(lists, "winget", name), table(head).concat("-".repeat(48) + "\r\n", table(...rows)).join(""));
@@ -1503,7 +1503,7 @@ prep(["/pc/apps"], () => {
   process.on("exit", () => { fs.rmSync(STARTED, { recursive: true, force: true }); try { reg("delete", MINE, "/f"); if (!reg("query", STARTUP).trim()) reg("delete", STARTUP, "/f"); } catch { /* already gone */ } });
 });
 prep(["/media/games"], () => {
-  const dir = path.join(process.argv[2], "local", "LifeOS", "apps-test");
+  const dir = path.join(process.argv[2], "local", "LifeOSDesktop", "apps-test");
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, "playtime.txt"), "2026-01-05\t3600\tE2E Timed\n2026-01-06\t2400\tE2E Timed\n");
 });
@@ -1542,7 +1542,7 @@ add("/pc/apps", "the old address of Start-up leads to what starts with Windows, 
 
 // Apps, updates and playtime: launch.sh gives the app the made-up entries above and winget's saved text. Nothing starts:
 // each start is one line in started.txt.
-const started = (re, not) => () => { const f = path.join(process.argv[2], "local", "LifeOS", "apps-test", "started.txt"), t = fs.existsSync(f) ? fs.readFileSync(f, "utf8") : ""; return (re.test(t) && !(not && not.test(t))) || `started.txt: ${t}`; };
+const started = (re, not) => () => { const f = path.join(process.argv[2], "local", "LifeOSDesktop", "apps-test", "started.txt"), t = fs.existsSync(f) ? fs.readFileSync(f, "utf8") : ""; return (re.test(t) && !(not && not.test(t))) || `started.txt: ${t}`; };
 // The choices of the app list, by name, in the test data.
 const chosen = (re, not) => () => { const f = path.join(process.argv[2], "01_Personal", "Life OS", "pc", "apps.md"), t = fs.existsSync(f) ? fs.readFileSync(f, "utf8") : ""; return (re.test(t) && !(not && not.test(t))) || `apps.md: ${t}`; };
 // A row opens the pop-up with what one app can do. The press goes on the row again when it is open, so close it first.
@@ -1632,7 +1632,7 @@ add("/pc/activity", "End asks the app to close, then offers to force it, and the
 };
 
 // Storage: in a test the only disk is a folder of this test, "T:". What goes to the Recycle Bin of Windows is a file that is made here.
-const DISK = path.join(process.argv[2], "local", "LifeOS", "apps-test", "disk"), HOME = path.join(DISK, "Users", "test");
+const DISK = path.join(process.argv[2], "local", "LifeOSDesktop", "apps-test", "disk"), HOME = path.join(DISK, "Users", "test");
 prep(["/pc/storage"], () => {
   const put = (kb, ...p) => { const f = path.join(...p); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, Buffer.alloc(kb * 1024, 1)); };
   put(4096, HOME, "Downloads", "e2e large.bin"); put(900, HOME, "Downloads", "e2e goes.bin"); put(700, HOME, "Downloads", "E2E Folder", "in it.bin"); put(500, HOME, "Documents", "E2E Project", "main.bin"); put(4, HOME, "Documents", "E2E Project", ".git", "config");
@@ -1644,7 +1644,7 @@ const cells = `const cell = (n) => { const all = [...document.querySelectorAll("
   const into = async (n, then) => { await T.click(cell(n)); await T.until(() => cell(then), 4000); await T.sleep(700); };
   const right = async (e) => { const m = T.middle(e); await T.move(m.x, m.y); for (const [t, buttons] of [["mousePressed", 2], ["mouseReleased", 0]]) await T.hand(t, { button: "right", buttons, clickCount: 1 }); await T.sleep(400); };`;
 add("/pc/storage", "a disk without a look: the card has the only Look now", `await T.sleep(600); if (!document.querySelector(".first")) return; /* on the charger it looks by itself */ const b = T.all("button").filter((b) => T.label(b) === "Look now"); if (b.length !== 1 || !b[0].closest(".first")) throw new Error(b.length + " times Look now, in the card: " + !!b[0]?.closest(".first")); await T.btn("Look now"); await T.until(() => { if (document.querySelector(".first")) throw new Error("the card stays"); }, 5000);`);
-add("/pc/storage", "a look fills the blocks, and is kept", `${cells} await T.until(() => { T.find("button", "Look again"); cell("Downloads"); cell("Windows"); cell("Photos"); }, 20000); if (/The largest/.test(document.querySelector("main").innerText)) throw new Error("the list of the largest is back");`, () => fs.existsSync(path.join(process.argv[2], "local", "LifeOS", "storage", "T.json")) || "no T.json");
+add("/pc/storage", "a look fills the blocks, and is kept", `${cells} await T.until(() => { T.find("button", "Look again"); cell("Downloads"); cell("Windows"); cell("Photos"); }, 20000); if (/The largest/.test(document.querySelector("main").innerText)) throw new Error("the list of the largest is back");`, () => fs.existsSync(path.join(process.argv[2], "local", "LifeOSDesktop", "storage", "T.json")) || "no T.json");
 add("/pc/storage", "a block opens into what is in it, Back closes it, and a second press halfway turns it round", `${cells} await top(); await T.click(cell("Downloads")); await T.until(() => cell("e2e large.bin"), 4000); if (way() !== "Disk T: > Downloads") throw new Error(way()); await T.sleep(500);
   history.back(); await T.until(() => cell("Windows"), 4000); await T.sleep(700); if (document.querySelectorAll(".layer").length !== 1) throw new Error("two pictures are left");
   await T.click(cell("Downloads")); await T.sleep(120); await T.click(document.querySelector(".up")); await T.sleep(1200); if (way() !== "Disk T:" || document.querySelectorAll(".layer").length !== 1) throw new Error(way());`);
@@ -1695,7 +1695,7 @@ binPress("the order: newest, largest, name", [["", `${BIN("E2E")} ${firsts("E2E 
 binPress("a press opens a thing large: the words of a text, what is in a folder, the facts of a program, and Escape goes back", [["", `${BIN("E2E words")}`], [openOf("E2E words.txt"), `await T.until(() => { if (!/E2E first line/.test(document.querySelector("[role=dialog] pre")?.textContent ?? "")) throw new Error("no words"); }, 6000); document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); await T.until(() => { if (document.querySelector("[role=dialog]")) throw new Error("still open"); }, 3000); await T.until(() => { if (document.activeElement !== ${openOf("E2E words.txt")}) throw new Error("the keyboard is on " + document.activeElement.outerHTML.slice(0, 80)); }, 3000); ${BIN("E2E box")}`],
   [openOf("E2E box"), `await T.until(() => { if (!/in the box.txt/.test(document.querySelector("[role=dialog]").innerText)) throw new Error("not what is in it: " + document.querySelector("[role=dialog]").innerText); }, 6000);`], [`document.querySelector("[role=dialog] [aria-label=Close]")`, `${BIN("E2E tool")}`],
   [openOf("E2E tool.exe"), `await T.until(() => { if (!/Downloads/.test(document.querySelector("[role=dialog]").innerText)) throw new Error("no facts"); }, 6000); if (T.all("[role=dialog] button").some((b) => /open|run|start/i.test(T.label(b)))) throw new Error("it offers to start it");`], [`document.querySelector("[role=dialog] [aria-label=Close]")`, ""]],
-  () => { const f = path.join(process.argv[2], "local", "LifeOS", "apps-test", "started.txt"); return !fs.existsSync(f) || !/E2E tool|E2TOOL/.test(fs.readFileSync(f, "utf8")) || "a program from the bin was started"; });
+  () => { const f = path.join(process.argv[2], "local", "LifeOSDesktop", "apps-test", "started.txt"); return !fs.existsSync(f) || !/E2E tool|E2TOOL/.test(fs.readFileSync(f, "utf8")) || "a program from the bin was started"; });
 binPress("Put back brings one thing to its old place, and a folder that is gone is made again", [["", BIN("E2E road")], [backOf("E2E road.png"), `${said("/“E2E road.png” is back in Pictures\\/Old trip/")} ${shows("E2E road.png", false)}`]], () => (fs.existsSync(inDisk("Pictures", "Old trip", "E2E road.png")) ? binned("E2ROAD.png")() : "not in its folder"));
 binPress("a thing whose place is taken gets a free name, and the other file stays as it is", [["", BIN("E2E taken")], [backOf("E2E taken.txt"), said("/is back in Documents as “E2E taken \\(2\\).txt”, because its old name is taken/")]],
   () => { const r = (n) => { try { return fs.readFileSync(inDisk("Documents", n), "utf8"); } catch { return "not there"; } }; return (r("E2E taken.txt") === "the one that is there" && r("E2E taken (2).txt") === "the one from the bin") || `${r("E2E taken.txt")} | ${r("E2E taken (2).txt")}`; });
@@ -2359,7 +2359,7 @@ add("/settings/pc", "Let Claude understand you is off at first, saves, and goes 
 const SETUP = `T.go("/settings#s-key"); await T.until(() => { if (location.pathname !== "/jarvis" || !document.querySelector("#s-key")) throw new Error("the key is not there: " + location.href); }, 6000); await T.sleep(300);`;
 add("/jarvis", "set up: the five more are off at first, each saves, and each goes off again", `const inv = window.__TAURI_INTERNALS__.invoke, get = () => inv("settings_get"); ${SETUP} for (const [name, key] of [["Jarvis sees your calendar", "jarvis_calendar"], ["Jarvis looks at a picture", "jarvis_picture"], ["Jarvis remembers", "jarvis_memory"], ["What now?", "jarvis_now"], ["Plan my day", "jarvis_plan"]]) { if ((await get())[key] === true) throw new Error(key + " is on before a yes"); await T.click(T.find("[role=switch]", name)); await T.sleep(300); if ((await get())[key] !== true) throw new Error(key + " not saved on"); await T.click(T.find("[role=switch]", name)); await T.sleep(300); if ((await get())[key] !== false) throw new Error(key + " not saved off"); }`);
 // The key for Claude. This window never asks the real Claude: with a key it only looks for a made-up one on this laptop, and there is none.
-const KEYFILE = path.join(process.argv[2], "local", "LifeOS", "claude-key.bin"), OPENKEY = `const row = () => document.querySelector("#s-key"); ${SETUP} await T.until(() => { if (!row()) throw new Error("no row for the key"); }); const put = async (k) => { T.input("Key for Claude", k); await T.submit("Key for Claude"); await T.sleep(700); };`;
+const KEYFILE = path.join(process.argv[2], "local", "LifeOSDesktop", "claude-key.bin"), OPENKEY = `const row = () => document.querySelector("#s-key"); ${SETUP} await T.until(() => { if (!row()) throw new Error("no row for the key"); }); const put = async (k) => { T.input("Key for Claude", k); await T.submit("Key for Claude"); await T.sleep(700); };`;
 add("/jarvis", "key for Claude: a wrong one is refused, a kept one is sealed and never shown", `${OPENKEY} if (!/platform\\.claude\\.com/.test(row().innerText)) throw new Error("no word on how to get one"); await put("not a key"); if (!/not a key for Claude/.test(row().querySelector("[role=alert]")?.innerText)) throw new Error("no word about a wrong key"); const inv = window.__TAURI_INTERNALS__.invoke; if ((await inv("claude_key")).on) throw new Error("a wrong key was saved"); const made = "sk-ant-" + "e2e-".repeat(8); await put(made); await T.until(() => { if (!/cannot be reached/.test(row().innerText)) throw new Error("it did not try the key: " + row().innerText); }, 8000); if (row().querySelector("input") || document.documentElement.innerHTML.includes(made) || JSON.stringify([await inv("claude_key"), await inv("settings_get")]).includes("sk-ant")) throw new Error("the key came back"); T.go("/settings/start"); await T.sleep(700)`,
   () => { const d = path.dirname(KEYFILE); if (!fs.existsSync(KEYFILE)) return "no file for the key"; const open = fs.readdirSync(d, { recursive: true }).map((n) => path.join(d, String(n))).filter((n) => fs.statSync(n).isFile() && fs.readFileSync(n).includes("sk-ant-")); return !open.length || `the key stands open in ${open}`; });
 add("/jarvis", "key for Claude: Take out removes it", `${OPENKEY} T.all("#s-key button").find((b) => b.innerText === "Take out").click(); await T.until(() => { if (!row().querySelector("input")) throw new Error("no field again"); }, 4000)`, () => !fs.existsSync(KEYFILE) || "the file is still there");
@@ -2505,7 +2505,7 @@ add("/", "schedule header does not overlap", WHOLE + `await T.sleep(600); const 
 add("/", "overview after edits", "");
 
 // ---- Round 4: closet, lists, learning, settings, New menu, calendar layout.
-const SJ = () => { try { return JSON.parse(fs.readFileSync(path.join(process.argv[2], "local", "LifeOS", "settings.json"), "utf8")); } catch { return {}; } };
+const SJ = () => { try { return JSON.parse(fs.readFileSync(path.join(process.argv[2], "local", "LifeOSDesktop", "settings.json"), "utf8")); } catch { return {}; } };
 const sj = (test, msg) => () => test(SJ()) || msg + ": " + JSON.stringify(SJ());
 const searchFor = (q) => `document.dispatchEvent(new KeyboardEvent("keydown", { key: "k", ctrlKey: true, bubbles: true })); await T.sleep(300); T.input("Search", ${JSON.stringify(q)}); await T.sleep(900); const o = T.all("#hits [role=option] button").map((b) => [b.querySelector(".label")?.textContent.trim(), b.querySelector(".where")?.textContent.trim()]); const page = o.some(([a, w]) => a === ${JSON.stringify(q)} && w === "Page"); `;
 
@@ -2714,7 +2714,7 @@ add("/notes/lists", "list put away", `${SHUT}; await T.btn("Open E2E list"); awa
 // Jarvis: no check here sends a question, as this window has no key. The chat itself is tested in jarvis.rs.
 add("/jarvis", "an empty chat greets, with one to four short questions under the box in the middle", `await T.until(() => { if (!T.all(".try button").length) throw new Error("no questions"); }); const all = T.all(".try button").map((b) => T.label(b)); if (all.length > 4 || all.some((q) => q.length > 48)) throw new Error("questions: " + all.join(" | ")); const said = document.querySelector(".hello").innerText; if (!/^Hello \\S/.test(said) || !/What can I help with today\\?$/.test(said.trim())) throw new Error("greeting: " + said); if (!/sent to Claude/.test(document.querySelector(".jarvis").innerText)) throw new Error("no privacy line"); if (!T.find("textarea", "Your message")) throw new Error("no box"); const r = document.querySelector("form.say").getBoundingClientRect(); if (r.bottom > innerHeight * 0.75) throw new Error("the box is not in the middle: " + r.bottom + " of " + innerHeight)`);
 // Chats of an earlier day, all made up. The third was deleted, and the app closed before the Undo was over.
-const CHATS = path.join(process.argv[2], "local", "LifeOS", "jarvis"), chatFile = (id, end = "json") => path.join(CHATS, "chats", `${id}.${end}`), talkFile = (id) => path.join(CHATS, "talks", `${id}.json`);
+const CHATS = path.join(process.argv[2], "local", "LifeOSDesktop", "jarvis"), chatFile = (id, end = "json") => path.join(CHATS, "chats", `${id}.${end}`), talkFile = (id) => path.join(CHATS, "talks", `${id}.json`);
 prep(["/jarvis"], () => {
   for (const d of ["chats", "talks"]) fs.mkdirSync(path.join(CHATS, d), { recursive: true });
   for (const [id, q] of [["1766000000001", "E2E what is in the garden?"], ["1766000000002", "E2E where is the ladder?"], ["1766000000003", "E2E gone long ago"]]) {
@@ -3027,7 +3027,7 @@ add("/", "no loading bars left, and a second visit shows its cards at once", `aw
 add("/", "one event in two calendars does not break the page", `const I = window.__TAURI_INTERNALS__, inv = I.invoke, bad = []; const no = (e) => bad.push(e.message ?? String(e.reason)); addEventListener("error", no); addEventListener("unhandledrejection", no); try { I.invoke = async (c, a, o) => { const r = await inv.call(I, c, a, o); return c === "calendar_events" ? [...r, ...r] : r; }; window.dispatchEvent(new Event("focus")); await T.sleep(1500); } finally { I.invoke = inv; removeEventListener("error", no); removeEventListener("unhandledrejection", no); } if (bad.length) throw new Error(bad[0]); window.dispatchEvent(new Event("focus")); await T.sleep(800)`);
 // The pill: its switches, what it said, and the page a click asks for. No pill runs in a test, so nothing shows on the screen.
 {
-  const local = path.join(process.argv[2], "local", "LifeOS"), saved = () => { try { return JSON.parse(fs.readFileSync(path.join(local, "settings.json"), "utf8")).pill_says; } catch { return undefined; } };
+  const local = path.join(process.argv[2], "local", "LifeOSDesktop"), saved = () => { try { return JSON.parse(fs.readFileSync(path.join(local, "settings.json"), "utf8")).pill_says; } catch { return undefined; } };
   add("/settings/pc", "pill: a switch for each kind, and off is saved", `const box = document.querySelector("#s-pill"); const n = box.querySelectorAll("[role=switch]").length; if (n !== 11) throw new Error("switches: " + n); await T.click(T.find("#s-pill [role=switch]", "Birthdays")); await T.sleep(400)`, () => saved()?.birthday === false || `pill_says is ${JSON.stringify(saved())}`);
   add("/settings/pc", "pill: on again", `await T.click(T.find("#s-pill [role=switch]", "Birthdays")); await T.sleep(400)`, () => saved()?.birthday === true || `pill_says is ${JSON.stringify(saved())}`);
   const blur = () => { try { return JSON.parse(fs.readFileSync(path.join(local, "settings.json"), "utf8")).pill_blur; } catch { return undefined; } };
@@ -3574,7 +3574,7 @@ add("/updates", "no motion without an end: no style asks for one, and the page c
 add("/updates", "a story opens in its place and closes again", `const b = document.querySelector(".paper li [aria-expanded=false]"); if (!b) return; const id = b.getAttribute("aria-controls"); b.scrollIntoView({ block: "center" }); await T.sleep(200); b.click(); await T.sleep(900); if (!document.getElementById(id)?.querySelector("p, .btn")) throw new Error("nothing opened"); const y = b.getBoundingClientRect().top; if (y < 0 || y > innerHeight - 40) throw new Error("its first line left the window: " + y); b.click(); await T.sleep(160); b.click(); await T.sleep(100); b.click(); await T.sleep(900); if (document.getElementById(id)) throw new Error("still open after quick presses")`);
 // A page of today with made-up stories: the background asks no source in a test window.
 prep(["/updates"], () => {
-  const now = new Date(Date.now() - 5 * 36e5), day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`, dir = path.join(process.argv[2], "local", "LifeOS", "updates");
+  const now = new Date(Date.now() - 5 * 36e5), day = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`, dir = path.join(process.argv[2], "local", "LifeOSDesktop", "updates");
   const story = (id, line) => ({ id, line, topic: "Society", url: `https://a.example/${id}`, source: "Sample Herald" });
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, `${day}.json`), JSON.stringify({ edition: { date: day, madeAt: `${day}T07:02:00`, minutes: 2, one: story("one", "The biggest thing of the day."), world: ["w1", "w2", "w3", "w4"].map((i) => story(i, `A world story, ${i}.`)), brazil: [story("b1", "A story of Brazil.")], uk: [story("u1", "A story of the UK.")], ai: [{ ...story("a1", "A new model."), kind: "model" }],
@@ -3633,7 +3633,7 @@ prep(["/media/music", "/plan/focus", "/settings"], () => {
     { name: "E2E Silent <b>FM</b>", url_resolved: "https://e2e.invalid/live", country: "Portugal", tags: "jazz,soul", bitrate: 128, lastcheckok: 1, hls: 0 },
     { name: "E2E No lock", url_resolved: "http://e2e.invalid/live", country: "Portugal", tags: "", bitrate: 64, lastcheckok: 1, hls: 0 }]));
   players(player("Chrome", { playing: true }), player("Spotify"));
-  const file = path.join(process.argv[2], "local", "LifeOS", "settings.json"), old = (() => { try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return {}; } })();
+  const file = path.join(process.argv[2], "local", "LifeOSDesktop", "settings.json"), old = (() => { try { return JSON.parse(fs.readFileSync(file, "utf8")); } catch { return {}; } })();
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, JSON.stringify({ ...old, music_folders: [winPath(TONES)] }, null, 2));
 });
@@ -3747,7 +3747,7 @@ add(M, "a station that rests is not read, and keeps a sound of its own: without 
 };
 add("/settings", "folders with songs: one is added with the picker and taken off, its songs stay", "", () => true); S.at(-1).run = async (c) => {
   if (!(await laptop(c))) return;
-  const pick = path.join(TEMP, "lifeos-e2e-pick.txt"), kept = () => JSON.parse(fs.readFileSync(path.join(process.argv[2], "local", "LifeOS", "settings.json"), "utf8")).music_folders.length;
+  const pick = path.join(TEMP, "lifeos-e2e-pick.txt"), kept = () => JSON.parse(fs.readFileSync(path.join(process.argv[2], "local", "LifeOSDesktop", "settings.json"), "utf8")).music_folders.length;
   fs.writeFileSync(pick, winPath(TONES2));
   try {
     await REAL(c, `T.all("#music button").find((b) => /^(Add a folder|Another folder)$/.test(b.textContent))`); await must(c, `document.querySelectorAll("#music li").length === 2`, "not two folders"); if (kept() !== 2) throw new Error("the settings have " + kept());
@@ -3908,7 +3908,7 @@ const FLY = `const inner = (e) => e.querySelector("img.in, .pic img, .th img, im
   const has = (sel = ":is(img, canvas)") => T.all("[data-flies] " + sel).some((i) => (i.tagName === "CANVAS" ? i.width : i.naturalWidth) && +getComputedStyle(i).opacity > 0.99);
   /** A row of a wall gets its shape as its pictures come: until all are here and stand still. */
   const settled = async () => { for (let was = "", n = 0, i = 0; n < 5 && i < 100; i++, await T.sleep(100)) { const l = T.all(".jw").filter((e) => { const b = T.box(e); return b.bottom > 0 && b.top < innerHeight; }), now = l.map((e) => says(T.box(e))).join(); n = now === was && l.every((e) => inner(e).naturalWidth) ? n + 1 : 0; was = now; } };`;
-const WALLED = path.join(PHOTOS, "2022"), THUMBS = path.join(process.argv[2], "local", "LifeOS", "thumbs");
+const WALLED = path.join(PHOTOS, "2022"), THUMBS = path.join(process.argv[2], "local", "LifeOSDesktop", "thumbs");
 /** Gives the files that `ours` finds their small pictures, as the app makes them. It has no ffmpeg in every test. */
 const thumbs = async (c, cmd, args, ours, pic = png(400, 300, [60, 120, 160])) => {
   fs.mkdirSync(THUMBS, { recursive: true });
@@ -4128,7 +4128,7 @@ fly("/plan", "a to-do that is taken out, and its Undo, show no signs", `${SIGNS}
 // Photos, Review: from made-up zips of Google to an empty review, on real files (src-tauri/src/review). The window of a test looks for them in
 // the `home` of its own copy, never in the real Downloads. These need each other, in this order (CHAINS in parts.mjs).
 {
-const HOME = path.join(process.argv[2], "home"), LOADS = path.join(HOME, "Downloads"), WAITS = path.join(HOME, "Life OS review");
+const HOME = path.join(process.argv[2], "home"), LOADS = path.join(HOME, "Downloads"), WAITS = path.join(HOME, "Life OS Desktop review");
 const waits = (rel) => fs.existsSync(path.join(WAITS, rel)), kept = (rel) => fs.existsSync(path.join(PHOTOS, rel));
 const under = (d, base = d) => fs.existsSync(d) ? fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => e.isDirectory() ? under(path.join(d, e.name), base) : [path.relative(base, path.join(d, e.name)).replaceAll("\\", "/")]) : [];
 /** What lies in the bin of the review, by name. It is on this computer and not in OneDrive. */
@@ -4145,7 +4145,7 @@ const REV = (name, js, check, wait) => add("/photos/review", name, RV + js, chec
 const OWN = [["2024/2024-08/E2E same.png", 21, 640, 480, "2024-08-09 09:00:00"], ["2024/2024-08/pxl_0201.png", 20, 400, 300, "2024-08-10 10:00:00"], ["2024/2024-08/pxl_0202.png", 22, 1280, 960, "2024-08-11 12:00:00"], ["2015/2015-05/E2E old.png", 23, 400, 300, "2015-05-05 05:05:05"]];
 REV("one line in Photos, one press reads the zips, and the tab comes with its number", "", () => {
   const all = allWait(); if (all !== true) return all;
-  if (under(process.argv[2]).some((x) => /evil/.test(x) && !x.startsWith("home/Life OS review/"))) return "a file of a zip lies outside of the waiting folder";
+  if (under(process.argv[2]).some((x) => /evil/.test(x) && !x.startsWith("home/Life OS Desktop review/"))) return "a file of a zip lies outside of the waiting folder";
   const day = (rel, want) => { const d = fs.statSync(path.join(WAITS, rel)).mtime, is = d.toLocaleDateString("en-CA") + " " + d.toTimeString().slice(0, 8); return is === want ? "" : `${rel} has the time ${is}, not ${want}; `; };
   const bad = day("2024/2024-08/PXL_0102.png", "2024-08-17 18:40:02") + day("2024/2024-08/PXL_0102.mp4", "2024-08-17 18:40:02") + day("2024/2024-08/PXL_0102(1).png", "2024-08-16 09:00:00") + day("2024/2024-07/PXL_0120.png", "2024-07-03 12:00:00") + day("2023/2023-12/a very long name of a picture that my dad typed.png", "2023-12-25 17:45:20");
   if (bad) return bad;
@@ -4266,7 +4266,7 @@ S.at(-1).run = async (c) => {
 };
 REV("what you have already: larger ones first, then those of your photos", `await T.btn("3 you have already"); await T.until(() => { const h = T.all(".gh").map((h) => h.innerText.replace(/\\s+/g, " ")); if (!/^Larger than yours 1/.test(h[0]) || h.length !== 2 || !/^August 2024 2/.test(h[1])) throw new Error("heads: " + h.join("|")); }, 8000);
   await T.click(tile("2024/2024-08/PXL_0201.png")); await says(/You have this one, smaller\\./); await T.until(() => { if (document.querySelectorAll(".view .bp .big.in").length !== 2) throw new Error("not both pictures are there"); }, 8000); if (document.querySelector(".view .no")) throw new Error("it says that one cannot be shown"); T.find(".view button", "Replace mine"); T.find(".view button", "Keep both"); key("Escape"); await T.sleep(400); await T.btn("Review"); await is("13 to look at");`, () => allWait());
-REV("what waits is nowhere else: not in Photos, not in Search, and no name of it in any file", `const said = JSON.stringify([await window.__TAURI_INTERNALS__.invoke("photos_scan"), await window.__TAURI_INTERNALS__.invoke("albums_list")]); if (/PXL_|Life OS review/.test(said)) throw new Error("Photos lists it");
+REV("what waits is nowhere else: not in Photos, not in Search, and no name of it in any file", `const said = JSON.stringify([await window.__TAURI_INTERNALS__.invoke("photos_scan"), await window.__TAURI_INTERNALS__.invoke("albums_list")]); if (/PXL_|Life OS Desktop review/.test(said)) throw new Error("Photos lists it");
   key("k", { ctrlKey: true }); await T.sleep(700); const i = T.all("[role=dialog] input, .palette input")[0]; if (!i) throw new Error("no Search"); T.fill(i, null, "PXL_0101"); await T.sleep(1500); if (/PXL_0101\\.png/.test(document.body.innerText)) throw new Error("Search finds it"); key("Escape"); i.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); await T.sleep(500);`, () => {
   const all = allWait(); if (all !== true) return all;
   const bad = under(process.argv[2]).filter((x) => !x.startsWith("home/") && /\.(md|jsonl?|log|txt)$/.test(x)).filter((x) => /PXL_01|holiday\.mp4/.test(fs.readFileSync(path.join(process.argv[2], x), "utf8")));

@@ -1,4 +1,4 @@
-//! What this computer knows about its own videos, in `%LOCALAPPDATA%\LifeOS\youtube\list.json`: what waits, what is here
+//! What this computer knows about its own videos, in `%LOCALAPPDATA%\LifeOSDesktop\youtube\list.json`: what waits, what is here
 //! and why, and when each channel was looked at. It is never in OneDrive: every computer has its own. This file has the
 //! choices: which videos come by themselves, which one is next, and what stops them. No Windows and no clock in here.
 

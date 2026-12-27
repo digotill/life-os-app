@@ -2,7 +2,7 @@
 # Runs every command of the app list and the updates on made-up apps. Nothing real is read, started, updated or uninstalled.
 # Usage: scripts/dev/apps-dry-run.sh   (CARGO_TARGET_DIR as for the other Rust tests)
 export MSYS_NO_PATHCONV=1
-K='HKCU\Software\LifeOSTest\dry'; D="$(mktemp -d)"; W="$D/LifeOS/apps-test/winget"; mkdir -p "$W"
+K='HKCU\Software\LifeOSTest\dry'; D="$(mktemp -d)"; W="$D/LifeOSDesktop/apps-test/winget"; mkdir -p "$W"
 trap 'reg.exe delete "$K" /f > /dev/null; rm -r "$D"' EXIT
 app() { k="$1"; shift; while [ $# -gt 0 ]; do reg.exe add "$K\\$k" /v "$1" /d "$2" /f > /dev/null || exit 1; shift 2; done; }
 app 'Uninstall\DryNotes' DisplayName "Dry Notes" DisplayVersion 1.0 DisplayIcon 'C:\Dry\notes.exe,0' UninstallString '"C:\Dry\unins000.exe" /LOG'

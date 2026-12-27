@@ -2,7 +2,7 @@
 //! Dropbox\.claude\machine-tasks, with the rules in OneDrive\.claude\README.md.
 //! Runs at start, a few seconds after a task file changes, and every hour.
 //! A script runs only once you approve it in Settings; any change asks again.
-//! The admin half lives in %ProgramData%\LifeOS, which only administrators can change: the copy of
+//! The admin half lives in %ProgramData%\LifeOSDesktop, which only administrators can change: the copy of
 //! Life OS the elevated task starts, its own approvals (each one given through the Windows admin
 //! prompt) and the exact approved text it runs. So nothing running as you can make something run as admin.
 
@@ -16,7 +16,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 const NO_WINDOW: u32 = 0x0800_0000;
 const TIMEOUT: Duration = Duration::from_secs(15 * 60);
-pub const ADMIN_TASK: &str = r"\LifeOS\MachineTask";
+pub const ADMIN_TASK: &str = r"\LifeOSDesktop\MachineTask";
 
 struct Space {
     key: &'static str,
@@ -36,6 +36,7 @@ impl Space {
 }
 
 fn spaces() -> Vec<Space> {
+    if crate::homedir::OWN_FOLDER { return vec![]; } // the public copy runs no script of another Life OS on this PC
     let home = PathBuf::from(std::env::var("USERPROFILE").unwrap_or_default());
     vec![
         Space { key: "onedrive", prefix: "", root: home.join("OneDrive"), done_name: "done.json", guard: None },
@@ -50,7 +51,7 @@ fn spaces() -> Vec<Space> {
 }
 
 pub fn state_dir() -> PathBuf {
-    let d = PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join(r"LifeOS\tasks");
+    let d = PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join(r"LifeOSDesktop\tasks");
     let _ = fs::create_dir_all(&d);
     // First run: carry old Hub's done lists over, so finished once-tasks never run again.
     let old = d.parent().unwrap().parent().unwrap().join(r"Hub\tasks");
@@ -147,7 +148,7 @@ pub(crate) fn known(id: &windows::core::GUID) -> Option<PathBuf> {
 
 /// From Windows itself, not from environment variables, which anything running as you can change.
 pub fn admin_dir() -> PathBuf {
-    known(&windows::Win32::UI::Shell::FOLDERID_ProgramData).unwrap_or_else(|| PathBuf::from(r"C:\ProgramData")).join("LifeOS")
+    known(&windows::Win32::UI::Shell::FOLDERID_ProgramData).unwrap_or_else(|| PathBuf::from(r"C:\ProgramData")).join("LifeOSDesktop")
 }
 fn admin_exe() -> PathBuf { admin_dir().join("life-os-admin.exe") }
 fn admin_approvals() -> PathBuf { admin_dir().join("approved-admin.json") }
@@ -392,7 +393,7 @@ pub fn task_decide(space: String, name: String, hash: String, run: Option<bool>)
 
 /// No create_dir here, unlike state_dir: the window only reads.
 pub fn log_path() -> PathBuf {
-    PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join(r"LifeOS\tasks\tasks.log")
+    PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join(r"LifeOSDesktop\tasks\tasks.log")
 }
 
 /// Says each script that waits for your yes once on the pill, at the next of the three calls, and takes back one that no longer waits.
@@ -463,7 +464,7 @@ fn admin_plan(user: &str, exe: &str) -> String {
 "#, safe(user), safe(exe))
 }
 
-/// Run elevated (from the Settings button, through the Windows admin prompt). Locks %ProgramData%\LifeOS
+/// Run elevated (from the Settings button, through the Windows admin prompt). Locks %ProgramData%\LifeOSDesktop
 /// to administrators, copies this Life OS there and points the elevated task at the copy.
 pub fn install_admin() -> Result<(), String> {
     let d = admin_dir();
@@ -572,8 +573,8 @@ mod tests {
 
     #[test]
     fn admin_jobs_start_on_battery_too() {
-        let x = admin_plan(r"PC\Tom & Co", r"C:\ProgramData\LifeOS\life-os-admin.exe");
-        for s in ["<DisallowStartIfOnBatteries>false<", "<StopIfGoingOnBatteries>false<", "<RunLevel>HighestAvailable<", r"<UserId>PC\Tom &amp; Co<", r"<Command>C:\ProgramData\LifeOS\life-os-admin.exe</Command><Arguments>--admin-tasks<"] { assert!(x.contains(s), "{s}"); }
+        let x = admin_plan(r"PC\Tom & Co", r"C:\ProgramData\LifeOSDesktop\life-os-admin.exe");
+        for s in ["<DisallowStartIfOnBatteries>false<", "<StopIfGoingOnBatteries>false<", "<RunLevel>HighestAvailable<", r"<UserId>PC\Tom &amp; Co<", r"<Command>C:\ProgramData\LifeOSDesktop\life-os-admin.exe</Command><Arguments>--admin-tasks<"] { assert!(x.contains(s), "{s}"); }
     }
 
     #[test]

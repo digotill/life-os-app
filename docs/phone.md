@@ -58,7 +58,7 @@ The laptop is away when it sleeps, is off, has no internet, or nobody has signed
 ## Safety
 
 - Life OS listens on the laptop itself, `127.0.0.1`, and only while the switch is on. No firewall rule is needed.
-- Every request needs the phone's own key. The laptop keeps only a fingerprint of it, in `%LOCALAPPDATA%\LifeOS\link`, never in OneDrive.
+- Every request needs the phone's own key. The laptop keeps only a fingerprint of it, in `%LOCALAPPDATA%\LifeOSDesktop\link`, never in OneDrive.
 - The phone cannot open the private photos, run scripts or programs, update or remove apps, empty a bin or pair another phone.
 - Hide a photo on the PC, and the laptop keeps its small preview until Photos opens there or on the phone. The same goes for a photo that moved out of Review before you hid it.
 - Jarvis works from the phone. The laptop runs him, he reads only the Life OS folder, and he asks before a web search.

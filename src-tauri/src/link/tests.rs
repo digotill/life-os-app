@@ -45,7 +45,7 @@ fn rig() -> Rig {
                     { "kept": "d/n.lines.json", "from": "01_Personal/Life OS/_body", "name": "body.md", "why": "deleted in Life OS notes" },
                     { "kept": "d/o.lines.json", "from": "01_Personal/Life OS", "name": "_own.md", "why": "deleted in Life OS notes" },
                     { "kept": "d/r.jpg", "from": "02_Files/Pictures/Photos/_review", "name": "r.jpg", "why": "deleted in Life OS photos" },
-                    { "kept": "review-bin/d/w.jpg", "from": "Life OS review/2024/2024-08", "name": "w.jpg", "why": "deleted in Life OS review" },
+                    { "kept": "review-bin/d/w.jpg", "from": "Life OS Desktop review/2024/2024-08", "name": "w.jpg", "why": "deleted in Life OS Desktop review" },
                 ])),
                 "dict_words" => Ok(json!({ "path": "C:/x/words.md", "last": "what he said", "fixes": [] })),
                 "read_day" => Ok(json!({ "top": [], "date": args["date"] })), "settings_info" => Ok(json!({ "version": "1", "tasks": { "waiting": [{ "text": "a script" }] } })), "plan_item_add" => Ok(Value::Null), "gym_sessions" => Ok(json!([{ "date": "2026-07-13", "exercises": [] }, { "date": "2026-07-14", "n": 0, "exercises": [{ "sets": [{ "kg": 60.0, "reps": 5, "pr": true }] }] }])), "money_remove" => Err(json!("No.")), _ => Ok(json!(cmd)) })
@@ -200,7 +200,7 @@ fn files_come_only_from_what_the_window_may_load() {
 fn a_photo_that_waits_for_a_look_is_no_public_file() {
     let d = std::env::temp_dir().join(format!("life-os-waits-{}", std::process::id()));
     let put = |f: &str| { let p = d.join(f); std::fs::create_dir_all(p.parent().unwrap()).unwrap(); std::fs::write(&p, "x").unwrap(); crate::link::routes::public_file(&p.to_string_lossy()) };
-    assert!(put("Photos/2024/a.jpg").is_some() && put("Life OS review/2024/2024-08/a.jpg").is_none() && put("life os REVIEW/_trash/2026-12-25/a.jpg").is_none());
+    assert!(put("Photos/2024/a.jpg").is_some() && put("Life OS Desktop review/2024/2024-08/a.jpg").is_none() && put("life os desktop REVIEW/_trash/2026-12-25/a.jpg").is_none());
     std::fs::remove_dir_all(d).unwrap();
 }
 

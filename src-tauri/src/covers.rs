@@ -156,7 +156,7 @@ fn all_art() -> HashMap<String, Art> {
 // ---- Small copies ----
 // The page draws covers from small copies in this PC's app data: decoding full pictures froze every page change.
 
-fn small_dir() -> PathBuf { PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join(r"LifeOS\covers-small") }
+fn small_dir() -> PathBuf { PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join(r"LifeOSDesktop\covers-small") }
 const POSTER: u32 = 480; // the banner's poster, the widest place for one, at 175%
 const WIDE: u32 = 1920; // the banner
 

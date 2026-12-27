@@ -11,7 +11,7 @@ if sys.argv[3] == "stop":
 if not re.search(rb"com\.lifeos\.feel|feos\.feel.{0,64}com\.life|com\.life.{0,64}eos\.feel", open(exe, "rb").read(), re.S): sys.exit(f"not a com.lifeos.feel build: {exe}")
 if not os.path.isfile(os.path.join(data, "test-data.txt")): sys.exit(f"not made-up data: {data}")
 local = os.path.join(data, "local")
-settings = os.path.join(local, "LifeOS", "settings.json")
+settings = os.path.join(local, "LifeOSDesktop", "settings.json")
 if not os.path.isfile(settings): open(settings, "w").write(json.dumps({"glass": True, "background": "tint", "anim_speed": "normal"}))
 env = {k: v for k, v in os.environ.items() if not k.upper().startswith("ONEDRIVE") and k.upper() != "LOCALAPPDATA"}
 env.update(OneDrive=data, LOCALAPPDATA=local, LIFEOS_CALENDAR_MOCK="events", LIFEOS_STARTUP_TEST="e2e", LIFEOS_APPS_TEST="e2e",

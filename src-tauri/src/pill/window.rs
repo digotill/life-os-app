@@ -39,7 +39,7 @@ const CY: f32 = 36.0; // capsule centre, from the window top
 /// Gap between the window bottom and the taskbar top. A taskbar that hides itself is counted too: without it the pill stood where the taskbar comes.
 const BOTTOM: f32 = 38.0;
 const TASKBAR: f32 = 48.0;
-pub(super) const CLASS: PCWSTR = w!("LifeOS.Pill");
+pub(super) const CLASS: PCWSTR = w!("LifeOSDesktop.Pill");
 const PAD: f32 = 16.0;
 /// The picture of a screenshot or clip: its size, its corners, and the room at its left.
 const ART: (f32, f32) = (44.0, 26.0);

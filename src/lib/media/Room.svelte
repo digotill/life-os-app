@@ -2,7 +2,6 @@
      The title they are in the middle of, a field that finds, a row for each kind they have, the plan beside the picks, and the scores.
      "Show all" of the plan, the picks or the scores opens the whole list in place of the page; Back and Escape close it. -->
 <script lang="ts" generics="T extends { of: string; name: string }">
-  import { DOWNLOADS } from "./from-web";
   import { tick, untrack, type Snippet } from "svelte";
   import { leftAt, swap } from "$lib/motion";
   import { onPhone } from "$lib/phone";
@@ -54,7 +53,7 @@
 
   let adding = $state<What>(), adds = $state<{ button: () => HTMLElement | null | undefined }>();
   const ADD = $derived<[What, string][]>({
-    watch: [["movie", "Film"], ["series", "Series"], ["anime", "Anime"], ["video", "Video"], ["channel", "Channel or playlist"]].filter(([w]) => DOWNLOADS || !["video", "channel"].includes(w)) as [What, string][],
+    watch: [["movie", "Film"], ["series", "Series"], ["anime", "Anime"], ["video", "Video"], ["channel", "Channel or playlist"]] as [What, string][],
     read: [["comic", "Comic"], ["manga", "Manga"]] as [What, string][],
   }[page]);
   const plus = () => adds?.button();

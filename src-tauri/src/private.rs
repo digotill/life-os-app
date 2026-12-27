@@ -1,6 +1,6 @@
 //! The PIN, and what it opens: photos, clips, screenshots and albums under `Photos\_private`. `hide.rs` moves them there.
 //! This hides them inside the app. The files stay readable in OneDrive and on this PC; it is not encryption.
-//! The PIN is never stored: only a salted, slow hash, in `%LOCALAPPDATA%\LifeOS\private.key`, not in OneDrive.
+//! The PIN is never stored: only a salted, slow hash, in `%LOCALAPPDATA%\LifeOSDesktop\private.key`, not in OneDrive.
 //! The same PIN opens Documents (documents/), which are encrypted, and both lock together.
 //! Each wrong PIN waits twice as long as the one before. What is open locks after 5 minutes, and at once when you leave (`shut`).
 
@@ -109,7 +109,7 @@ fn check(ok: impl FnOnce() -> bool) -> R<()> {
 /// The test window (LIFEOS_CALENDAR_MOCK) and the Rust tests keep their own key in the temp folder, so a test never sets the real PIN.
 pub(crate) fn key_file() -> PathBuf {
     if cfg!(test) || std::env::var_os("LIFEOS_CALENDAR_MOCK").is_some() { return std::env::temp_dir().join("lifeos-e2e-private.key"); }
-    PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join(r"LifeOS\private.key")
+    PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join(r"LifeOSDesktop\private.key")
 }
 /// None when no PIN is set. A key file that is there and cannot be read is an error, never "no PIN": anyone could set a new one then.
 fn read_key(f: &Path) -> R<Option<String>> { crate::notes::raw(f).map(|k| Some(k).filter(|k| !k.trim().is_empty())) }

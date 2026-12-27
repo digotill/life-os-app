@@ -1,5 +1,5 @@
 //! The pictures of the bin. Windows makes the small ones, HEIC and videos too when it can, on three threads of their own and the
-//! newest wish first: what was scrolled past waits, or is dropped. They stay in `%LOCALAPPDATA%\LifeOS\bin-thumbs` under a number
+//! newest wish first: what was scrolled past waits, or is dropped. They stay in `%LOCALAPPDATA%\LifeOSDesktop\bin-thumbs` under a number
 //! that says no name, as long as the thing is in the bin and the folder is not too large. A private one is never kept.
 
 use std::collections::HashSet;
@@ -29,7 +29,7 @@ pub fn own(end: &str) -> Option<&'static str> { OWN.iter().find(|o| o.0 == end).
 pub fn film(end: &str) -> bool { FILMS.contains(&end) }
 pub fn pictured(end: &str) -> bool { own(end).is_some() || ASK.contains(&end) || film(end) }
 
-pub fn store() -> PathBuf { PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join(r"LifeOS\bin-thumbs") }
+pub fn store() -> PathBuf { PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join(r"LifeOSDesktop\bin-thumbs") }
 
 /// Makes a picture smaller, so that its longer side has `most` points at most. Each new point is the mean of those under it. What
 /// is seen through stands on a light grey: a black or a white drawing shows on both. Gives blue, green, red.

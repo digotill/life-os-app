@@ -18,7 +18,7 @@ const D = fs.mkdtempSync(path.join(os.tmpdir(), "life-os-phone-"));
 fs.cpSync(path.join(root, "tests/sample"), D, { recursive: true });
 execFileSync("python", [path.join(root, "scripts/e2e/shift-dates.py"), D]);
 for (const d of ["local", "home"]) fs.mkdirSync(path.join(D, d));
-const LINK = path.join(D, "local/LifeOS/link"), DATA = path.join(D, "01_Personal/Life OS");
+const LINK = path.join(D, "local/LifeOSDesktop/link"), DATA = path.join(D, "01_Personal/Life OS");
 const f = (p) => { try { return fs.readFileSync(path.join(DATA, p), "utf8"); } catch { return ""; } };
 const env = { ...process.env, OneDrive: D, LOCALAPPDATA: path.join(D, "local"), USERPROFILE: path.join(D, "home"), LIFEOS_CALENDAR_MOCK: "events" };
 const app = spawn(exe, ["--link-test", String(PORT)], { env, stdio: "ignore", windowsHide: true });

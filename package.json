@@ -4,6 +4,8 @@
   "description": "",
   "type": "module",
   "scripts": {
+    "demo": "vite dev --port 1493 --open",
+    "try": "node scripts/dev/try.mjs",
     "dev": "vite dev",
     "build": "vite build",
     "preview": "vite preview",

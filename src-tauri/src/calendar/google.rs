@@ -300,7 +300,7 @@ fn forget(path: &std::path::Path) -> R<()> {
 // ---- Files ----
 
 pub fn dir() -> PathBuf {
-    PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join("LifeOS")
+    PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_default()).join("LifeOSDesktop")
 }
 
 struct Client {

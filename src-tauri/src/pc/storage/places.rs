@@ -52,7 +52,7 @@ pub fn known() -> Known {
         app_data: Path::new(&local).parent().map(|p| s(p.into())).unwrap_or_default(),
         // A OneDrive that is not the place of his files is one more folder that other computers see.
         dropbox: dropbox(&info, &profile).into_iter().chain(crate::homedir::other_onedrive().map(s)).collect(),
-        profile, onedrive: s(crate::library::onedrive()), life: s(crate::notes::root()), life_home: format!(r"{local}\LifeOS"), life_app: s(app),
+        profile, onedrive: s(crate::library::onedrive()), life: s(crate::notes::root()), life_home: format!(r"{local}\LifeOSDesktop"), life_app: s(app),
         downloads: folder(&FOLDERID_Downloads), documents: folder(&FOLDERID_Documents), desktop: folder(&FOLDERID_Desktop), pictures: folder(&FOLDERID_Pictures), videos: folder(&FOLDERID_Videos), music: folder(&FOLDERID_Music),
         photos: s(crate::photos::photos_dir()), clips: crate::library::gaming("clips").map(s).unwrap_or_default(), shots: crate::library::gaming("shots").map(s).unwrap_or_default(), media: s(crate::library::media_dir()),
         folders: [
@@ -82,7 +82,7 @@ pub fn made_up(disk: &str) -> Known {
     let at = |p: &str| format!(r"{disk}\{p}");
     Known {
         windows: at("Windows"), programs: vec![at("Program Files")], program_data: at("ProgramData"), users: at("Users"), public: at(r"Users\Public"), profile: at(r"Users\test"), app_data: at(r"Users\test\AppData"), temp: at(r"Users\test\AppData\Local\Temp"),
-        onedrive: at(r"Users\test\OneDrive"), life: at(r"Users\test\OneDrive\01_Personal\Life OS"), life_home: at(r"Users\test\AppData\Local\LifeOS"), life_app: String::new(), downloads: at(r"Users\test\Downloads"), documents: at(r"Users\test\Documents"),
+        onedrive: at(r"Users\test\OneDrive"), life: at(r"Users\test\OneDrive\01_Personal\Life OS"), life_home: at(r"Users\test\AppData\Local\LifeOSDesktop"), life_app: String::new(), downloads: at(r"Users\test\Downloads"), documents: at(r"Users\test\Documents"),
         desktop: at(r"Users\test\Desktop"), pictures: at(r"Users\test\Pictures"), videos: at(r"Users\test\Videos"), music: at(r"Users\test\Music"), photos: at(r"Users\test\OneDrive\02_Files\Pictures\Photos"), clips: at(r"Users\test\OneDrive\03_Gaming\Clips"),
         shots: at(r"Users\test\OneDrive\03_Gaming\Screenshots"), media: at(r"Users\test\OneDrive\02_Files\Media"), folders: vec![at(r"Users\test\OneDrive\02_Files\Saved Games")], dropbox: vec![at(r"Users\test\Dropbox")],
     }

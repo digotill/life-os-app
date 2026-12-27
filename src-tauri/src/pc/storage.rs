@@ -1,5 +1,5 @@
 //! Where the room on a disk goes. A look reads the list of each folder and opens no file, so nothing comes down from the cloud
-//! (`look.rs`). The last look of each disk is kept in `%LOCALAPPDATA%\LifeOS\storage\C.json` and shows at once. It looks on a press,
+//! (`look.rs`). The last look of each disk is kept in `%LOCALAPPDATA%\LifeOSDesktop\storage\C.json` and shows at once. It looks on a press,
 //! and by itself only while the page is seen, the last look is older than 7 days and the laptop is on the charger.
 //!
 //! An own file or folder can go to the Recycle Bin of Windows. `rules::may_bin` decides which, on the page and again when the call
@@ -67,7 +67,7 @@ fn now() -> u64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EP
 
 /// In a test build the only disk is a folder that the test filled.
 fn test_disk() -> Option<Disk> {
-    crate::apps::pretend().then(|| Disk::test(&format!(r"{}\LifeOS\apps-test\disk", places::long(&std::env::var("LOCALAPPDATA").unwrap_or_default()))))
+    crate::apps::pretend().then(|| Disk::test(&format!(r"{}\LifeOSDesktop\apps-test\disk", places::long(&std::env::var("LOCALAPPDATA").unwrap_or_default()))))
 }
 pub(super) fn disks() -> Vec<Disk> { test_disk().map(|d| vec![d]).unwrap_or_else(|| crate::apps::win::drives().iter().map(|d| Disk::real(&d[..2])).collect()) }
 fn disk(id: &str) -> R<Disk> { disks().into_iter().find(|d| d.id.eq_ignore_ascii_case(id)).ok_or("This disk is not there any more.".into()) }
@@ -78,7 +78,7 @@ fn apps() -> Vec<Installed> { if test_disk().is_some() { vec![] } else { places:
 fn space(d: &Disk) -> Option<(u64, u64)> { if d.id == "T:" && test_disk().is_some() { Some((1 << 30, 1 << 29)) } else { places::space(&d.on(&d.id)) } }
 
 fn file(disk: &str) -> PathBuf {
-    PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join(r"LifeOS\storage").join(format!("{}.json", disk.trim_end_matches(':')))
+    PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join(r"LifeOSDesktop\storage").join(format!("{}.json", disk.trim_end_matches(':')))
 }
 fn load(disk: &str) -> Option<Arc<Kept>> {
     let tree: Tree = serde_json::from_str(&std::fs::read_to_string(file(disk)).ok()?).ok()?;

@@ -128,7 +128,7 @@ struct Held(usize);
 impl Held { fn new(chat: &str, window: bool) -> Self { Held(crate::notes::lock_named(&lock_name(chat, window)) as usize) } }
 impl Drop for Held { fn drop(&mut self) { unsafe { windows_sys::Win32::Foundation::CloseHandle(self.0 as _) }; } }
 /// One name for the window and one for the background process, so neither takes its own lock for the other's.
-fn lock_name(chat: &str, window: bool) -> String { format!("Local\\LifeOS.Jarvis.{chat}.{}", if window { "window" } else { "back" }) }
+fn lock_name(chat: &str, window: bool) -> String { format!("Local\\LifeOSDesktop.Jarvis.{chat}.{}", if window { "window" } else { "back" }) }
 
 #[derive(Default)]
 struct State { chat: Option<Chat>, live: Option<Live>, runs: u64, /** of the chat in hand, with its pictures */ talk: Option<(String, Talk)> }

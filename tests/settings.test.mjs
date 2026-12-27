@@ -68,5 +68,5 @@ test("the phone has one switch for the pages and one for Rust, both the same, an
 test("the clipboard shelf is gone, and only its old files are still named, to take them away", () => {
   const all = [["src", /\.(ts|svelte)$/], ["src-tauri/src", /\.rs$/]].flatMap(([d, re]) => readdirSync(new URL(`../${d}`, import.meta.url), { recursive: true }).filter((f) => re.test(f)).map((f) => [f.replaceAll("\\", "/"), readFileSync(new URL(`../${d}/${f}`, import.meta.url), "utf8")]));
   assert.deepEqual(all.filter(([, t]) => /clip_shelf|clipboard_(list|copy|remove|empty)|AddClipboardFormatListener|Clipboard shelf/.test(t)).map(([f]) => f), []);
-  assert.deepEqual(all.filter(([, t]) => /LifeOS\\clipboard/.test(t)).map(([f]) => f), ["pc/mod.rs"]);
+  assert.deepEqual(all.filter(([, t]) => /LifeOSDesktop\\clipboard/.test(t)).map(([f]) => f), ["pc/mod.rs"]);
 });

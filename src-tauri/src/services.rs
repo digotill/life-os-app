@@ -3,7 +3,7 @@
 //!   movie, series  TMDB's watch providers (made by JustWatch), only with the user's own free TMDB key
 //! `src/lib/media/services.json` is the fixed list of services. A link to any other address never leaves this module: the page
 //! gets the name of such a site and nothing to press.
-//! Answers stay in `%LOCALAPPDATA%\LifeOS\services.json`, not in OneDrive, so a page stands at once and asks the web later.
+//! Answers stay in `%LOCALAPPDATA%\LifeOSDesktop\services.json`, not in OneDrive, so a page stands at once and asks the web later.
 //! `media\places.md` is the user's: how far they are on a service, `- Frieren · anime · episode 5 · Crunchyroll · 2026-12-23`.
 
 use crate::calendar::dpapi;

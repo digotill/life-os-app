@@ -164,7 +164,7 @@ pub fn place(only: Option<String>) -> Place {
     Place {
         windows: var("SystemRoot"), program_data: var("ProgramData"), session, only,
         life: std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default(),
-        life_home: format!(r"{}\LifeOS", var("LOCALAPPDATA")),
+        life_home: format!(r"{}\LifeOSDesktop", var("LOCALAPPDATA")),
     }
 }
 

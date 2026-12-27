@@ -2,7 +2,7 @@
 //!   Wallpapers   pictures and moving ones (.mp4)
 //!   loose files of Wallpaper Engine, `WallpaperEngineOverride_random*.jpg` for the desktop and `WallpaperEngineLockOverride_random*.jpg`
 //!   for the lock screen. It saves both within a second, and the random part never matches, so the two are paired by their time.
-//! The one in use is a copy as large as the screen, `%LOCALAPPDATA%\LifeOS\wall\own-<time>.jpg`, so the original can move or stay in the cloud.
+//! The one in use is a copy as large as the screen, `%LOCALAPPDATA%\LifeOSDesktop\wall\own-<time>.jpg`, so the original can move or stay in the cloud.
 
 use crate::library::{allow, clip, files, is_image, onedrive, stem, thumbs_dir, with_thumbs, Clip, Kid};
 use std::{fs, path::{Path, PathBuf}};
@@ -12,7 +12,7 @@ use tauri::Manager;
 const PAIR: u64 = 3000;
 
 fn pictures() -> PathBuf { onedrive().join(r"02_Files\Pictures") }
-fn dir() -> PathBuf { PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join(r"LifeOS\wall") }
+fn dir() -> PathBuf { PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join(r"LifeOSDesktop\wall") }
 fn ok(p: &Path) -> bool { is_image(p) || p.extension().is_some_and(|x| x.eq_ignore_ascii_case("mp4")) }
 
 /// Before the first page: the window asks for the picture in use at once.

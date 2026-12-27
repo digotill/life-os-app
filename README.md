@@ -49,23 +49,66 @@ Three ideas run through the code:
 
 ## Try it
 
-**In a browser, with made-up data**, on any system with Node 22 or newer:
+There are three ways. The first is the quickest. The first two show made-up data and never open your own files.
 
-```bash
-npm ci
-npm run dev -- --port 1493
-```
+| Way | Good for | You need | First time |
+|---|---|---|---|
+| 1. In your browser | a quick look, on any computer | Node | 2 minutes |
+| 2. The real app, made-up data | seeing the real window | Windows 11, Node, Rust, Build Tools | about 30 minutes |
+| 3. The real app, your own data | using it every day | the same as 2 | about 30 minutes |
 
-Then open http://127.0.0.1:1493.
+### 1. A quick look in your browser
 
-**The real app** needs Windows 11, [Rust](https://rustup.rs) and the [Tauri prerequisites](https://tauri.app/start/prerequisites/). It asks where your files should live at the first start, and Settings can change it. To try it on made-up data, point `OneDrive` at a copy of the sample folder first (PowerShell):
+1. Install [Node](https://nodejs.org) (the button "LTS", 22 or newer). Press Next until it is done.
+2. On this page press the green button **Code**, then **Download ZIP**. In Downloads, right-click the file and choose **Extract All**.
+3. Open the new folder until you see `package.json`. Click once in the address bar at the top of that window, type `cmd` and press Enter. A black window opens: the commands go there.
+4. Type these two lines, with Enter after each:
 
-```powershell
-Copy-Item tests\sample $env:TEMP\life-os-sample -Recurse
-$env:OneDrive = "$env:TEMP\life-os-sample"
-npm ci
-npm run tauri dev
-```
+| Type this | What it does | What you see |
+|---|---|---|
+| `npm ci` | downloads the parts Life OS is made of, into this folder | some lines, and at the end "added … packages" |
+| `npm run demo` | starts Life OS and opens it in your browser | your browser opens with the Overview page |
+
+**To stop:** press Ctrl+C in the black window. **To open it again:** only the second line. **To remove it:** delete the folder.
+
+If the browser does not open by itself, go to http://localhost:1493.
+
+In the browser you see every page, but there is no speech, no volume pill and no real files.
+
+### 2. The real app, with made-up data
+
+1. Do steps 1 to 3 above.
+2. Type these two lines in the black window. Windows asks for permission, and the second one downloads some gigabytes.
+
+| Type this | What it does |
+|---|---|
+| `winget install Rustlang.Rustup` | installs Rust, which builds the app |
+| `winget install Microsoft.VisualStudio.2022.BuildTools --override "--wait --passive --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended"` | installs Microsoft's Build Tools, which Rust needs |
+
+3. Close the black window and open a new one, as in step 3 above. Otherwise it does not know Rust yet.
+4. Type these two lines:
+
+| Type this | What it does | What you see |
+|---|---|---|
+| `npm ci` | downloads the parts, if you did not do it yet | "added … packages" |
+| `npm run try` | builds the app and opens it on made-up data | many lines for 5 to 15 minutes, then the Life OS window with its first questions |
+
+**To stop:** close the Life OS window. The made-up data goes away with it. The next `npm run try` takes about a minute.
+
+### 3. The real app, for yourself
+
+1. Do steps 1 to 3 of way 2, and `npm ci`.
+2. Type `npm run tauri -- build --no-bundle`. It builds the app for daily use, in 10 to 25 minutes.
+3. Open `src-tauri\target\release\life-os.exe`. It asks five questions, and one of them is where your files should live.
+
+**To stop:** right-click its icon near the clock, then **Quit**. Closing the window alone leaves the icon there. **To remove it:** Quit, then delete the folder. Your files stay where you chose. Its settings are in `%LOCALAPPDATA%\LifeOSDesktop`.
+
+### If something goes wrong
+
+- **"npm is not recognized"**: Node is not installed yet, or the black window was open before. Open a new one.
+- **"no such file … package.json"**: the black window is in the wrong folder. Do step 3 of way 1 again.
+- **"linker link.exe not found"**: the Build Tools are missing. Do step 2 of way 2 again.
+- **"Port 1493 is already in use"**: it runs already. Look for another black window.
 
 ## Tests
 

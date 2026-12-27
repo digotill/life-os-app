@@ -116,18 +116,18 @@ struct Api {
     resample_free: unsafe extern "C" fn(*const ResampleOut),
 }
 
-/// Where the DLL is looked for: beside the exe first, then LifeOS\speech. Hub's folder went to the trash 2026-12-18.
+/// Where the DLL is looked for: beside the exe first, then LifeOSDesktop\speech. Hub's folder went to the trash 2026-12-18.
 fn dll_path() -> Option<PathBuf> {
     let name = "sherpa-onnx-c-api.dll";
     let exe_dir = std::env::current_exe().ok()?.parent()?.to_path_buf();
-    let speech = PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join(r"LifeOS\speech");
+    let speech = PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join(r"LifeOSDesktop\speech");
     [exe_dir, speech].into_iter().map(|d| d.join(name)).find(|p| p.exists())
 }
 
 fn load_api() -> Result<&'static Api, String> {
     static API: std::sync::OnceLock<Result<Api, String>> = std::sync::OnceLock::new();
     API.get_or_init(|| {
-        let path = dll_path().ok_or("sherpa-onnx-c-api.dll not found beside the exe or in %LOCALAPPDATA%\\LifeOS\\speech")?;
+        let path = dll_path().ok_or("sherpa-onnx-c-api.dll not found beside the exe or in %LOCALAPPDATA%\\LifeOSDesktop\\speech")?;
         let wide: Vec<u16> = path.as_os_str().to_string_lossy().encode_utf16().chain([0]).collect();
         // Altered search path: onnxruntime.dll is taken from the same folder, not the older copy in System32.
         let lib = unsafe { LoadLibraryExW(wide.as_ptr(), std::ptr::null_mut(), LOAD_WITH_ALTERED_SEARCH_PATH) };

@@ -24,7 +24,7 @@ impl Places {
     }
     pub fn here() -> Places {
         let var = |n: &str| std::env::var(n).unwrap_or_default();
-        Places::new(&crate::library::onedrive().to_string_lossy(), &crate::notes::root().to_string_lossy(), &format!(r"{}\LifeOS", var("LOCALAPPDATA")), &var("USERPROFILE"))
+        Places::new(&crate::library::onedrive().to_string_lossy(), &crate::notes::root().to_string_lossy(), &format!(r"{}\LifeOSDesktop", var("LOCALAPPDATA")), &var("USERPROFILE"))
     }
 
     /// Was this path behind the PIN, or out of Search?
@@ -80,7 +80,7 @@ pub(crate) mod tests {
     use super::*;
 
     /// The made-up user of the tests, on disk T.
-    pub fn places() -> Places { Places::new(r"T:\Users\test\OneDrive", r"T:\Users\test\OneDrive\01_Personal\Life OS", r"T:\Users\test\AppData\Local\LifeOS", r"T:\Users\test") }
+    pub fn places() -> Places { Places::new(r"T:\Users\test\OneDrive", r"T:\Users\test\OneDrive\01_Personal\Life OS", r"T:\Users\test\AppData\Local\LifeOSDesktop", r"T:\Users\test") }
 
     #[test]
     fn what_was_behind_the_pin_is_private() {
@@ -91,7 +91,7 @@ pub(crate) mod tests {
             r"T:\Users\test\OneDrive\01_Personal\Life OS\_documents\0123456789abcdef.card", r"T:\Users\test\OneDrive\01_Personal\Life OS\_documents\_gone\0123456789abcdef.file", r"T:\Users\test\OneDrive\01_Personal\Life OS\_documents",
             r"T:\Users\test\OneDrive\01_Personal\Life OS\_body\body.md", r"T:\Users\test\OneDrive\01_Personal\Life OS\_body-LAPTOP\body.md", r"T:\Users\test\OneDrive\01_Personal\Life OS\_app-settings.json", r"T:\Users\test\OneDrive\01_Personal\Life OS\notes\_secret.md",
             r"T:\Users\test\OneDrive\01_Personal\Life OS\notes\.secret.md", r"T:\Users\test\OneDrive\_trash\2026-12-01\01_Personal\Life OS\_body\body.lines.json", r"T:\Users\test\OneDrive\_trash\manifest.md", r"T:\Users\test\OneDrive\_trash\manifest-LAPTOP.md",
-            r"T:\Users\test\AppData\Local\LifeOS\private.key", r"T:\Users\test\AppData\Local\LifeOS", r"T:\Users\test\Desktop\Life OS documents code.txt", r"T:\Users\test\Downloads\Life OS documents code (2).txt",
+            r"T:\Users\test\AppData\Local\LifeOSDesktop\private.key", r"T:\Users\test\AppData\Local\LifeOSDesktop", r"T:\Users\test\Desktop\Life OS documents code.txt", r"T:\Users\test\Downloads\Life OS documents code (2).txt",
             "T:/Users/test/OneDrive/01_Personal/Life OS/_body/body.md", r"D:\Old\Life OS\_body\body.md",
         ] { assert!(p.private(shut), "{shut}"); }
         for open in [
@@ -121,8 +121,8 @@ pub(crate) mod tests {
         let p = places();
         assert_eq!(p.day(r"T:\Users\test\OneDrive\_trash\2026-12-01"), Some(("2026-12-01".into(), true)));
         assert_eq!(p.day(r"T:\Users\test\OneDrive\_trash\2026-12-01\02_Files\a.jpg"), Some(("2026-12-01".into(), false)));
-        assert_eq!(p.day(r"T:\Users\test\Life OS review\_trash\2026-12-01\2019\2019-07\a.jpg"), Some(("2026-12-01".into(), false)), "the bin of the review is on this computer");
-        for no in [r"T:\Users\test\Life OS review\2026-12-01", r"T:\Users\test\OneDrive\_trash", r"T:\Users\test\OneDrive\_trash\notes", r"T:\Users\test\2026-12-01", r"T:\Users\test\OneDrive\_trash\2026-13-01"] { assert_eq!(p.day(no), None, "{no}"); }
+        assert_eq!(p.day(r"T:\Users\test\Life OS Desktop review\_trash\2026-12-01\2019\2019-07\a.jpg"), Some(("2026-12-01".into(), false)), "the bin of the review is on this computer");
+        for no in [r"T:\Users\test\Life OS Desktop review\2026-12-01", r"T:\Users\test\OneDrive\_trash", r"T:\Users\test\OneDrive\_trash\notes", r"T:\Users\test\2026-12-01", r"T:\Users\test\OneDrive\_trash\2026-13-01"] { assert_eq!(p.day(no), None, "{no}"); }
         assert_eq!(p.paper(r"T:\x\_documents\_gone\0123456789abcdef.card"), Some(("0123456789abcdef", "card")));
         assert_eq!((p.paper(r"T:\x\_documents\code.key"), p.paper(r"T:\x\0123456789abcdef.card")), (None, None));
     }

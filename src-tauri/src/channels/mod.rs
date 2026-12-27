@@ -22,8 +22,8 @@ use std::time::Duration;
 
 type R<T> = Result<T, String>;
 
-/// `%LOCALAPPDATA%\LifeOS\youtube`: the videos of this computer, named by their ids, and nothing else of the user's.
-fn dir() -> PathBuf { PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join(r"LifeOS\youtube") }
+/// `%LOCALAPPDATA%\LifeOSDesktop\youtube`: the videos of this computer, named by their ids, and nothing else of the user's.
+fn dir() -> PathBuf { PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join(r"LifeOSDesktop\youtube") }
 /// The small pictures of the videos, also of those that are not here.
 fn pics() -> PathBuf { dir().join("pics") }
 fn sources_file() -> PathBuf { root().join(r"media\channels.md") }
@@ -122,7 +122,6 @@ fn looked() -> std::sync::MutexGuard<'static, Option<Answer>> { LOOKED.lock().un
 /// Finds the channel or the playlist behind a link. A channel by its name needs yt-dlp once, for the id.
 #[tauri::command(async)]
 pub fn channels_look(link: String) -> R<Look> {
-    crate::youtube::may()?;
     let ask = |url: &str, more: &[&str], kind| {
         let mut a = vec!["-J", "--flat-playlist"];
         a.extend(more);
@@ -147,7 +146,6 @@ pub fn channels_look(link: String) -> R<Look> {
 /// Follows what `channels_look` found last.
 #[tauri::command(async)]
 pub fn channels_add(id: String) -> R<()> {
-    crate::youtube::may()?;
     let found = looked().clone().filter(|a| a.id == id && source_ok(&id)).ok_or("Paste the link again.")?;
     let kind = if channel_ok(&id) { Kind::Channel } else { Kind::Playlist };
     {
@@ -179,7 +177,6 @@ pub fn channels_here(on: bool) -> R<()> {
 /// Downloads one video that the user pressed Download for. It never goes by itself.
 #[tauri::command(async)]
 pub fn channels_get(id: String) -> R<()> {
-    crate::youtube::may()?;
     let of = all_sources()?.into_iter().find(|s| list_of(&s.id).is_ok_and(|l| l.iter().any(|v| v.id == id))).ok_or("That video is not in the lists any more.")?;
     youtube::ytdlp().ok_or(youtube::MISSING)?;
     work::change(|b| { work::look_for_files(b); b.want(&id, &of.id, By::Hand) })?;
@@ -190,7 +187,6 @@ pub fn channels_get(id: String) -> R<()> {
 /// "Download all" of a playlist, on this computer.
 #[tauri::command(async)]
 pub fn channels_all(id: String) -> R<()> {
-    crate::youtube::may()?;
     let list = list_of(&id)?;
     youtube::ytdlp().ok_or(youtube::MISSING)?;
     work::change(|b| { work::look_for_files(b); b.all(&id, &list) })?;

@@ -67,7 +67,7 @@ pub(crate) fn saving() -> Saving {
 }
 /// The same, None after `ms`.
 pub(crate) fn saving_within(ms: u32) -> Option<Saving> {
-    take(lock_here("LifeOS-saving"), ms)
+    take(lock_here("LifeOSDesktop-saving"), ms)
 }
 /// The lock with this name for the data folder as it is now, made once for each folder he had.
 pub(crate) fn lock_here(name: &str) -> *mut std::ffi::c_void {
@@ -505,7 +505,7 @@ mod tests {
     #[test]
     fn a_refused_or_hung_save_lock_stops_nobody() {
         // An event has the name already, so Windows refuses a lock with it.
-        let name = format!("Local\\LifeOS-test-{}", std::process::id());
+        let name = format!("Local\\LifeOSDesktop-test-{}", std::process::id());
         let wide: Vec<u16> = name.encode_utf16().chain([0]).collect();
         assert!(!unsafe { windows_sys::Win32::System::Threading::CreateEventW(std::ptr::null(), 0, 0, wide.as_ptr()) }.is_null());
         let lock = lock_named(&name) as usize;

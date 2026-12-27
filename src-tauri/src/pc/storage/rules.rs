@@ -118,7 +118,7 @@ impl Map {
         }
         if !k.profile.is_empty() {
             for (sub, name) in [(".cache", "Caches of tools"), (r".gradle\caches", "Gradle"), (r".nuget\packages", "NuGet"), (r".cargo\registry", "Cargo"), (".npm", "npm")] { put(&format!(r"{}\{sub}", k.profile), Block::Caches, Some(name)); }
-            put(&format!(r"{}\Life OS backups", k.profile), Block::Life, Some("Backups"));
+            put(&format!(r"{}\Life OS Desktop backups", k.profile), Block::Life, Some("Backups"));
             put(&format!(r"{}\{}", k.profile, crate::review::FOLDER), Block::Photos, Some("Photos to look at"));
         }
         // OneDrive first: the folders in it that have a block of their own come after it.
@@ -209,7 +209,7 @@ const GIT: &str = "A project with a history (.git) is in it or around it.";
 const TOP: &[&str] = &["system volume information", "recovery", "boot", "efi", "documents and settings", "perflogs", "msocache", "config.msi", "windows", "windows.old", "onedrivetemp", "intel", "amd", "nvidia", "drivers", "swsetup", "esd", "bootmgr"];
 const ANYWHERE: &[&str] = &["program files", "program files (x86)", "programdata", "appdata", "windowsapps", "steamapps", "xboxgames", "$recycle.bin"];
 /// A folder with what was thrown away, or with backups.
-pub fn kept(name: &str) -> bool { ["_trash", "life os backups"].contains(&name.to_lowercase().as_str()) }
+pub fn kept(name: &str) -> bool { ["_trash", "life os backups", "life os desktop backups"].contains(&name.to_lowercase().as_str()) }
 
 /// A plain path with a letter in front, as `C:\Users\test\a.txt`, or nothing. `\\?\` in front says the same place. A network
 /// place, a stream of a file, "..", and names that Windows reads in another way do not pass.
@@ -272,7 +272,7 @@ pub mod tests {
         Known {
             windows: s(r"C:\Windows"), programs: vec![s(r"C:\Program Files"), s(r"C:\Program Files (x86)")], program_data: s(r"C:\ProgramData"), users: s(r"C:\Users"), public: s(r"C:\Users\Public"), profile: s(r"C:\Users\test"),
             app_data: s(r"C:\Users\test\AppData"), temp: s(r"C:\Users\test\AppData\Local\Temp"), onedrive: s(r"C:\Users\test\OneDrive"), life: s(r"C:\Users\test\OneDrive\01_Personal\Life OS"),
-            life_home: s(r"C:\Users\test\AppData\Local\LifeOS"), life_app: s(r"C:\Users\test\AppData\Local\Life OS"), downloads: s(r"C:\Users\test\Downloads"), documents: s(r"C:\Users\test\Documents"), desktop: s(r"C:\Users\test\Desktop"),
+            life_home: s(r"C:\Users\test\AppData\Local\LifeOSDesktop"), life_app: s(r"C:\Users\test\AppData\Local\Life OS"), downloads: s(r"C:\Users\test\Downloads"), documents: s(r"C:\Users\test\Documents"), desktop: s(r"C:\Users\test\Desktop"),
             pictures: s(r"C:\Users\test\Pictures"), videos: s(r"C:\Users\test\Videos"), music: s(r"C:\Users\test\Music"), photos: s(r"C:\Users\test\OneDrive\02_Files\Pictures\Photos"),
             clips: s(r"C:\Users\test\OneDrive\03_Gaming\Clips"), shots: s(r"C:\Users\test\OneDrive\03_Gaming\Screenshots"), media: s(r"C:\Users\test\OneDrive\02_Files\Media"),
             folders: vec![s(r"C:\Users\test\OneDrive\02_Files\Saved Games"), s(r"D:\Mine\Contacts")], dropbox: vec![s(r"D:\Shared\Dropbox")],
@@ -298,8 +298,8 @@ pub mod tests {
             (DISK, &["C:", r"C:\", r"D:\", r"\\?\D:\"][..]),
             (WINDOWS, &[r"C:\Windows", r"c:\WINDOWS\System32\x.dll", r"C:\pagefile.sys", r"C:\$WinREAgent", r"D:\System Volume Information", r"C:\Windows.old\a", r"C:\Recovery", r"C:\AMD\driver.exe"]),
             (PROGRAMS, &[r"C:\Program Files", r"C:\program files (X86)\Thing\x.exe", r"C:\ProgramData\Thing", r"C:\Users\test\AppData", r"C:\Users\test\AppData\Roaming\Thing\settings.json", r"D:\Program Files\x", r"D:\SteamApps\common\x", r"C:\Users\test\.ssh", r"C:\Users\test\.ssh\key", r"C:\Users\test\NTUSER.DAT"]),
-            (LIFE, &[r"C:\Users\test\OneDrive\01_Personal\Life OS", r"C:\Users\test\OneDrive\01_Personal\life os\todo.md", r"C:\Users\test\AppData\Local\LifeOS\settings.json", r"C:\Users\test\OneDrive\02_Files\Pictures\Photos\_private\2024\a.jpg", r"C:\Users\test\Life OS review", r"C:\Users\test\life os review\2024\2024-08\a.jpg"]),
-            (BACKUPS, &[r"C:\Users\test\OneDrive\_trash", r"C:\Users\test\OneDrive\_trash\2026-12-01\a.txt", r"C:\Users\test\Life OS backups\a.zip", r"C:\Users\test\Dropbox\_Trash\a.txt", r"C:\Users\test\Dropbox\Life OS Backups", r"C:\Users\test\_trash", r"D:\_TRASH",
+            (LIFE, &[r"C:\Users\test\OneDrive\01_Personal\Life OS", r"C:\Users\test\OneDrive\01_Personal\life os\todo.md", r"C:\Users\test\AppData\Local\LifeOSDesktop\settings.json", r"C:\Users\test\OneDrive\02_Files\Pictures\Photos\_private\2024\a.jpg", r"C:\Users\test\Life OS Desktop review", r"C:\Users\test\life os review\2024\2024-08\a.jpg"]),
+            (BACKUPS, &[r"C:\Users\test\OneDrive\_trash", r"C:\Users\test\OneDrive\_trash\2026-12-01\a.txt", r"C:\Users\test\Life OS Desktop backups\a.zip", r"C:\Users\test\Dropbox\_Trash\a.txt", r"C:\Users\test\Dropbox\Life OS Backups", r"C:\Users\test\_trash", r"D:\_TRASH",
                 r"D:\Old\LIFE OS BACKUPS\2026\a.zip", r"D:\Work\_trash\x\y.txt"]),
             (APPS, &[r"D:\Play\Tiles", r"D:\Play\Tiles\data.pak", r"D:\Play"]),
             (WHOLE, &[r"C:\Users\test\OneDrive\01_Personal", r"C:\Users\test", r"C:\Users", r"C:\Users\test\Downloads", r"C:\Users\test\documents", r"C:\Users\test\OneDrive\02_Files", r"C:\Users\test\OneDrive\03_Gaming\Clips", r"C:\Users\test\OneDrive\04_More", r"C:\Users\Public", r"C:\Users\test\OneDrive\02_Files\Saved Games", r"D:\Mine\contacts", r"D:\Mine", r"D:\Shared\Dropbox"]),
@@ -349,7 +349,7 @@ pub mod tests {
             (r"C:\Windows\System32", Block::Windows), (r"C:\Program Files\Other\bin", Block::Apps), (r"C:\Program Files\Webby", Block::Apps), (r"D:\Play\Tiles\data", Block::Games), (r"D:\Play", Block::Rest), (r"C:\Users\test\Downloads\a", Block::Downloads),
             (r"C:\Users\test\OneDrive\Trips", Block::Documents), (r"C:\Users\test\OneDrive\02_Files\Media\Films", Block::Videos), (r"C:\Users\test\OneDrive\03_Gaming\Clips\Tiles", Block::Clips), (r"C:\Users\test\OneDrive\03_Gaming\Screenshots", Block::Photos),
             (r"C:\Users\test\OneDrive\01_Personal\Life OS\notes", Block::Life), (r"C:\Users\test\AppData\Local\Maker\App", Block::Apps), (r"C:\Users\test\AppData\Local\Maker\App\Code Cache\js", Block::Caches), (r"C:\Users\test\AppData\Local\Temp\x", Block::Caches),
-            (r"C:\Users\test\AppData\Local\LifeOS\cache", Block::Life), (r"C:\Windows\SoftwareDistribution\Download\x", Block::Caches), (r"C:\Users\test\Documents\cache", Block::Documents), (r"C:\Users\test\Saved Games", Block::Rest),
+            (r"C:\Users\test\AppData\Local\LifeOSDesktop\cache", Block::Life), (r"C:\Windows\SoftwareDistribution\Download\x", Block::Caches), (r"C:\Users\test\Documents\cache", Block::Documents), (r"C:\Users\test\Saved Games", Block::Rest),
         ] { assert_eq!(to(path).0.block, block, "{path}"); }
         assert_eq!(to(r"C:\Program Files\Webby").1.0.unwrap().app.as_deref(), Some("m:web"));
         assert_eq!(to(r"C:\Users\test\AppData\Local\Maker\App\GPUCache").1.1.as_deref(), Some("maker"));
@@ -359,7 +359,7 @@ pub mod tests {
         assert!(private.0.closed && private.0.block == Block::Photos);
         let trash = to(r"C:\Users\test\OneDrive\_trash");
         assert!(trash.0.closed && trash.0.block == Block::Life && trash.1.0.unwrap().name.as_deref() == Some("Bin of Life OS"));
-        let waits = to(r"C:\Users\test\Life OS review\2024\2024-08");
+        let waits = to(r"C:\Users\test\Life OS Desktop review\2024\2024-08");
         assert!(waits.0.closed && !waits.0.cloud && waits.0.block == Block::Photos);
         assert!(!to(r"C:\Users\test\OneDrive\Trips\_old").0.closed && !to(r"D:\_x").0.closed);
     }

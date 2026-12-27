@@ -9,7 +9,7 @@ use ureq::unversioned::{resolver::{DefaultResolver, ResolvedSocketAddrs, Resolve
 
 pub type R<T> = Result<T, String>;
 
-pub const UA: &str = "LifeOS/1.0 (personal desktop app)";
+pub const UA: &str = "LifeOSDesktop/1.0 (personal desktop app)";
 const PICTURE_MAX: u64 = 8 << 20;
 
 /// 20 seconds for a whole answer, redirects too, never a step down to http, and never an address of this PC or the home network.

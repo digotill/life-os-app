@@ -1,4 +1,4 @@
-//! The review of new photos (the page Photos, Review): what a Google Takeout holds waits in `<user folder>\Life OS review`, on this computer and
+//! The review of new photos (the page Photos, Review): what a Google Takeout holds waits in `<user folder>\Life OS Desktop review`, on this computer and
 //! outside of OneDrive, until he keeps or deletes it. `read.rs` gets the zips ready, `google.rs` knows Google's names, `prints.rs` makes the
 //! fingerprints, `book.rs` remembers each thing, `moves.rs` keeps, deletes and hides.
 //!
@@ -40,7 +40,7 @@ type R<T> = Result<T, String>;
 /// The folder of those whose day nobody knows.
 pub const UNDATED: &str = "No date";
 /// The name of the waiting folder. A phone gets no file of it.
-pub(crate) const FOLDER: &str = "Life OS review";
+pub(crate) const FOLDER: &str = "Life OS Desktop review";
 
 /// The folders all this works in. A test has its own.
 /// `roll` is the old Camera Roll and `trash` the bin of OneDrive, where what he deleted before may still lie.

@@ -34,7 +34,7 @@ pub struct Mic {
 
 /// A named lock that exists while the mic records. The window is another process: it looks for the name, and keeps its click sounds quiet.
 struct Recording(isize);
-const RECORDING: &str = "Local\\LifeOS.Recording\0";
+const RECORDING: &str = "Local\\LifeOSDesktop.Recording\0";
 
 impl Recording {
     fn new(name: &str) -> Recording {
@@ -142,7 +142,7 @@ pub fn open(tx: Sender<super::Msg>, loud: impl Fn(f32) + Send + 'static) -> Resu
 mod tests {
     #[test]
     fn the_recording_mark_goes_with_the_mic() {
-        let name = format!("Local\\LifeOS.Test.Rec.{}\0", std::process::id());
+        let name = format!("Local\\LifeOSDesktop.Test.Rec.{}\0", std::process::id());
         assert!(!crate::settings::lock_exists(&name));
         let mark = super::Recording::new(&name);
         assert!(crate::settings::lock_exists(&name));

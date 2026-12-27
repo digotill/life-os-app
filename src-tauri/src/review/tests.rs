@@ -16,8 +16,8 @@ impl Place {
     fn new(name: &str) -> Self {
         let d = std::env::temp_dir().join(format!("life-os-review-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
-        let home = Home { photos: d.join("OneDrive/Photos"), clips: d.join("Clips"), shots: d.join("Shots"), others: vec![], albums: d.join("OneDrive/albums"), thumbs: d.join("LifeOS/thumbs") };
-        let dirs = Dirs { wait: d.join("me").join(FOLDER), zips: d.join("me/Downloads"), roll: d.join("OneDrive/Camera Roll"), trash: d.join("OneDrive/_trash"), small: d.join("LifeOS/review"), prints: d.join("LifeOS/photo-prints.json"), home };
+        let home = Home { photos: d.join("OneDrive/Photos"), clips: d.join("Clips"), shots: d.join("Shots"), others: vec![], albums: d.join("OneDrive/albums"), thumbs: d.join("LifeOSDesktop/thumbs") };
+        let dirs = Dirs { wait: d.join("me").join(FOLDER), zips: d.join("me/Downloads"), roll: d.join("OneDrive/Camera Roll"), trash: d.join("OneDrive/_trash"), small: d.join("LifeOSDesktop/review"), prints: d.join("LifeOSDesktop/photo-prints.json"), home };
         for f in [&dirs.zips, &dirs.home.photos, &dirs.home.albums, &dirs.home.thumbs] { fs::create_dir_all(f).unwrap(); }
         let book = Mutex::new(Book::open(&dirs.wait).unwrap());
         Self { d: dirs, book, prints: Mutex::new(Prints::default()) }

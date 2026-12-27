@@ -346,7 +346,7 @@ pub(crate) fn cloud_only(md: &fs::Metadata) -> bool { use std::os::windows::fs::
 #[cfg(not(windows))]
 pub(crate) fn cloud_only(_: &fs::Metadata) -> bool { false }
 
-pub(crate) fn thumbs_dir() -> PathBuf { PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join(r"LifeOS\thumbs") }
+pub(crate) fn thumbs_dir() -> PathBuf { PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join(r"LifeOSDesktop\thumbs") }
 
 /// Fills in `thumb` with the cached file when there is one. `there` is what previews.rs found in the folder.
 pub(crate) fn with_thumbs(mut v: Vec<Clip>, dir: &Path, there: &std::collections::HashMap<String, bool>) -> Vec<Clip> {

@@ -1,6 +1,6 @@
 //! The room for videos and the cleaning. The user decided on 2026-12-22: a video that came by itself for a channel goes 3 days
 //! after he watched it. Everything else stays: a video of a playlist, one he downloaded or kept, and one he did not watch.
-//! It works only in `%LOCALAPPDATA%\LifeOS\youtube`, only on files that this computer's own list knows, and they go to the
+//! It works only in `%LOCALAPPDATA%\LifeOSDesktop\youtube`, only on files that this computer's own list knows, and they go to the
 //! Windows bin. The title and the picture stay on the page, with a Download button.
 
 use super::book::{Book, By, State};

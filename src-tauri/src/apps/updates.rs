@@ -1,6 +1,6 @@
 //! App updates through winget: what can be updated, one app or all, and holding an app back. With each check every installed
 //! app gets who updates it: winget, the Store, its launcher, or nobody we can ask. Every answer is kept in
-//! `%LOCALAPPDATA%\LifeOS\updates.json`, so the page shows it at once and also sees what ran by itself.
+//! `%LOCALAPPDATA%\LifeOSDesktop\updates.json`, so the page shows it at once and also sees what ran by itself.
 
 use super::{installed::{self, Entry}, win, winget};
 use serde::{Deserialize, Serialize};

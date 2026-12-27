@@ -1,4 +1,4 @@
-//! What the laptop keeps about the phone link, in `%LOCALAPPDATA%\LifeOS\link`: never in OneDrive.
+//! What the laptop keeps about the phone link, in `%LOCALAPPDATA%\LifeOSDesktop\link`: never in OneDrive.
 //!   link.json           on or off, the port, the Tailscale name
 //!   pairing.json        a hash of the code on screen, for 2 minutes
 //!   phones\<id>.json    a paired phone: its name and a hash of its token, never the token
@@ -69,7 +69,7 @@ fn load<T: serde::de::DeserializeOwned>(p: &std::path::Path) -> Option<T> { serd
 
 impl Store {
     pub fn new(dir: PathBuf) -> Self { Self { dir, pairing: Mutex::new(()), once: Mutex::new(()) } }
-    pub fn here() -> Self { Self::new(PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join(r"LifeOS\link")) }
+    pub fn here() -> Self { Self::new(PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join(r"LifeOSDesktop\link")) }
 
     pub fn config(&self) -> Config { self.config_now().unwrap_or_default() }
     /// None when the file is there and cannot be read this moment: that is no "off".

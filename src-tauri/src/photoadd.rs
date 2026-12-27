@@ -577,7 +577,7 @@ mod tests {
     /// A made-up library beside a made-up folder of a camera.
     fn home(name: &str) -> (Home, PathBuf) {
         let d = tmp(name);
-        let h = Home { photos: d.join("Photos"), clips: d.join("Clips"), shots: d.join("Shots"), others: vec![], albums: d.join("albums"), thumbs: d.join("LifeOS").join("thumbs") };
+        let h = Home { photos: d.join("Photos"), clips: d.join("Clips"), shots: d.join("Shots"), others: vec![], albums: d.join("albums"), thumbs: d.join("LifeOSDesktop").join("thumbs") };
         for f in [&h.photos, &h.albums, &h.thumbs, &d.join("cam")] { fs::create_dir_all(f).unwrap(); }
         (h, d.join("cam"))
     }

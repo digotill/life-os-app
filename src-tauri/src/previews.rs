@@ -1,4 +1,4 @@
-//! The small copies that the walls show: `%LOCALAPPDATA%\LifeOS\thumbs\<key>.jpg`, 640 pixels on the longer side.
+//! The small copies that the walls show: `%LOCALAPPDATA%\LifeOSDesktop\thumbs\<key>.jpg`, 640 pixels on the longer side.
 //! Up to v12 they had 320. Such a small one is made again under its own name, so everything that finds a copy by its key goes
 //! on as before: a rename, the bin, and above all hiding a photo. It shows until the better one is in its place.
 //! Small is what is older than the file `made-640.since` in that folder, so nobody has to open 30,000 pictures to know.

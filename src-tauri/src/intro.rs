@@ -83,7 +83,7 @@ pub fn intro_find(path: String) -> Result<Option<(f64, f64)>, String> {
     if near.is_empty() || cloud_only(&md) || tool("ffmpeg").is_none() { return Ok(None); }
     static ONE: Mutex<()> = Mutex::new(()); // one at a time, also when he runs through the episodes
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
-    let dir = PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join(r"LifeOS\intro");
+    let dir = PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join(r"LifeOSDesktop\intro");
     let names: Vec<String> = std::iter::once(&p).chain(&near).map(|f| text(f)).collect();
     let kept = dir.join(format!("{}.json", thumb_key(&names.join("|"), md.len(), mtime(&md)))); // a new episode beside it asks again
     if let Some(v) = fs::read_to_string(&kept).ok().and_then(|t| serde_json::from_str(&t).ok()) { return Ok(v); }

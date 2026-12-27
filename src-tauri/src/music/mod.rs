@@ -27,7 +27,7 @@ const START: &str = "# Music\n\nWhat Life OS can start, and the stations you kep
 const LINKS: &str = "Start";
 const RADIO: &str = "Radio";
 
-fn home() -> PathBuf { PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join(r"LifeOS\music") }
+fn home() -> PathBuf { PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join(r"LifeOSDesktop\music") }
 fn file() -> PathBuf { root().join("media").join("music.md") }
 
 #[derive(Serialize, Debug, PartialEq, Clone)]

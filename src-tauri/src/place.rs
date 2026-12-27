@@ -113,7 +113,7 @@ fn of(r: RECT) -> Rect { Rect { x: r.left, y: r.top, w: r.right - r.left, h: r.b
 fn file() -> Option<PathBuf> {
     let test = crate::apps::PRETEND.load(Relaxed);
     if test && std::env::var_os("LIFEOS_PLACE_TEST").is_none() { return None; }
-    Some(PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join("LifeOS").join(if test { "window-test.json" } else { "window.json" }))
+    Some(PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join("LifeOSDesktop").join(if test { "window-test.json" } else { "window.json" }))
 }
 
 fn info(m: HMONITOR) -> Option<(Rect, Rect)> {

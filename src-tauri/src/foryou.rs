@@ -310,7 +310,7 @@ fn recent(mut all: Vec<(Pick, Vec<String>)>, today: NaiveDate, days: i64) -> Vec
 
 // ---- The network ----
 
-pub(crate) const UA: &str = "LifeOS/1.0 (personal desktop app)";
+pub(crate) const UA: &str = "LifeOSDesktop/1.0 (personal desktop app)";
 /// For all addresses of a server together: the first gets about 3 seconds, then the next one is tried. A dead address took the whole time of the question.
 pub(crate) const REACH: Duration = Duration::from_secs(5);
 pub(crate) static AGENT: LazyLock<ureq::Agent> = LazyLock::new(|| ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(30))).timeout_connect(Some(REACH)).max_idle_connections_per_host(1).build().into());
@@ -641,7 +641,7 @@ fn tidy() {
 
 // ---- One run ----
 
-pub(crate) fn local() -> PathBuf { PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join("LifeOS") }
+pub(crate) fn local() -> PathBuf { PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join("LifeOSDesktop") }
 
 /// What the page shows while a run goes on and when it has ended. In a file, as the run is in the other process.
 #[derive(Serialize, Deserialize, Default, Clone)]
@@ -733,9 +733,9 @@ fn once(asked: bool) {
 
 // ---- The two processes ----
 
-const ASK: &str = "Local\\LifeOS.ForYou\0"; // set by the page's button
-const PLAYING: &str = "Local\\LifeOS.Playing\0"; // there while a video plays in the window
-const PICKING: &str = "Local\\LifeOS.Picking\0"; // there while a run goes on; it goes with its process, also after a crash
+const ASK: &str = "Local\\LifeOSDesktop.ForYou\0"; // set by the page's button
+const PLAYING: &str = "Local\\LifeOSDesktop.Playing\0"; // there while a video plays in the window
+const PICKING: &str = "Local\\LifeOSDesktop.Picking\0"; // there while a run goes on; it goes with its process, also after a crash
 
 /// A named Windows event: made here, or None when `make` is false and no process has it.
 pub(crate) fn event(name: &str, make: bool) -> Option<windows_sys::Win32::Foundation::HANDLE> {

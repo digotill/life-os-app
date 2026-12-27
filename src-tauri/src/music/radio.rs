@@ -43,7 +43,7 @@ pub fn music_radio_find(text: String, by: String) -> R<Stations> {
     let text = plain(&text, 80);
     if text.chars().count() < 2 { return Err("Write 2 letters or more.".into()); }
     let text = if word == "tag" { text.to_lowercase() } else { text };
-    let ask = |p: &&str| get_as("LifeOS", "music-radio.json", &with(&format!("https://{p}.radio-browser.info/json/stations/search"), &[(word, &text), ("hidebroken", "true"), ("order", "clickcount"), ("reverse", "true"), ("limit", "80")]), 2);
+    let ask = |p: &&str| get_as("LifeOSDesktop", "music-radio.json", &with(&format!("https://{p}.radio-browser.info/json/stations/search"), &[(word, &text), ("hidebroken", "true"), ("order", "clickcount"), ("reverse", "true"), ("limit", "80")]), 2);
     let start = std::time::Instant::now();
     PLACES.iter().take_while(|_| start.elapsed().as_secs() < 15).find_map(|p| json(&ask(p).ok()?).ok()).map(|v| read(&v)).ok_or_else(|| "The list of stations did not answer. Try again.".into())
 }

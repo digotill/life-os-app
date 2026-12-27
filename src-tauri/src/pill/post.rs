@@ -57,7 +57,7 @@ pub(crate) fn exe_of(pid: u32) -> Option<std::path::PathBuf> {
 /// The pill of this very program. A test build never writes on the pill of the installed one.
 fn pill() -> Option<HWND> {
     use windows_sys::Win32::UI::WindowsAndMessaging::{FindWindowExW, GetWindowThreadProcessId};
-    let class: Vec<u16> = "LifeOS.Pill\0".encode_utf16().collect();
+    let class: Vec<u16> = "LifeOSDesktop.Pill\0".encode_utf16().collect();
     let me = std::env::current_exe().ok()?.canonicalize().ok()?;
     let mut w: HWND = std::ptr::null_mut();
     loop {

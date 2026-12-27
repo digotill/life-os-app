@@ -21,20 +21,20 @@ use windows::core::{HSTRING, PCWSTR, w};
 
 /// This program is the copy.
 pub static OVER: AtomicBool = AtomicBool::new(false);
-pub const CLASS: PCWSTR = w!("LifeOS.PillOver");
+pub const CLASS: PCWSTR = w!("LifeOSDesktop.PillOver");
 /// Marks a level, and how old the words are that the two programs speak: a copy of another age is not asked.
 const MARK: usize = 0x4c69_0001;
 /// The copy keeps the pill this long after its last level, so Start closing does not put a second one in its place.
 const HOLDS: Duration = Duration::from_millis(1700);
 static LAST: Mutex<Option<Instant>> = Mutex::new(None);
 
-const SUBJECT: &str = "CN=Life OS pill on this PC";
+const SUBJECT: &str = "CN=Life OS Desktop pill on this PC";
 const MANIFEST: &str = r#"<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
 <dependency><dependentAssembly><assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls" version="6.0.0.0" processorArchitecture="*" publicKeyToken="6595b64144ccf1df" language="*"/></dependentAssembly></dependency>
 <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3"><security><requestedPrivileges><requestedExecutionLevel level="asInvoker" uiAccess="true"/></requestedPrivileges></security></trustInfo>
 </assembly>"#;
 
-fn dir() -> PathBuf { PathBuf::from(std::env::var("ProgramFiles").unwrap_or_else(|_| r"C:\Program Files".into())).join("Life OS Pill") }
+fn dir() -> PathBuf { PathBuf::from(std::env::var("ProgramFiles").unwrap_or_else(|_| r"C:\Program Files".into())).join("Life OS Desktop Pill") }
 fn exe() -> PathBuf { dir().join("life-os-pill.exe") }
 
 fn copy() -> Option<HWND> { unsafe { FindWindowW(CLASS, None) }.ok() }
@@ -198,8 +198,8 @@ mod tests {
 
     #[test]
     fn the_key_of_the_signature_is_thrown_away_and_only_ours_is_taken_out() {
-        let s = sign(Path::new(r"C:\Program Files\Life OS Pill\it's.exe"));
+        let s = sign(Path::new(r"C:\Program Files\Life OS Desktop Pill\it's.exe"));
         assert!(s.contains("finally { Remove-Item -LiteralPath \"Cert:\\LocalMachine\\My\\$($c.Thumbprint)\" -DeleteKey") && s.contains("it''s.exe"));
-        assert!(s.contains("$_.Subject -eq 'CN=Life OS pill on this PC' -and $_.Thumbprint -ne $c.Thumbprint }"), "{s}");
+        assert!(s.contains("$_.Subject -eq 'CN=Life OS Desktop pill on this PC' -and $_.Thumbprint -ne $c.Thumbprint }"), "{s}");
     }
 }

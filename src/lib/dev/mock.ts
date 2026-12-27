@@ -693,7 +693,7 @@ const pause = <T>(ms: number, v: () => T) => new Promise<T>((r) => setTimeout(()
 const starts = (id: string, name: string, place: string, on: boolean, more: A = {}) => { const app = mockApps.find((a) => a.name === name)?.id ?? ""; return { id, key: more.locked && place !== "none" ? id : `app ${app || id}`, app, name, maker: "", place, on, locked: "", gone: false, windows: false, ...more }; };
 const mine = ["Discord", "Dropbox", "Steam", "Microsoft OneDrive", "Life OS", "Mouse Helper", "Everything 1.4.1.1032 (x64)"];
 let startup = [
-  starts("run:Discord", "Discord", "user", true), starts("run:LifeOS", "Life OS", "user", true), starts("run:OneDrive", "Microsoft OneDrive", "user", true, { maker: "Microsoft Corporation" }), starts("dir:Tidy.lnk", "Tidy", "folder", true, { maker: "Example Ltd" }),
+  starts("run:Discord", "Discord", "user", true), starts("run:LifeOSDesktop", "Life OS", "user", true), starts("run:OneDrive", "Microsoft OneDrive", "user", true, { maker: "Microsoft Corporation" }), starts("dir:Tidy.lnk", "Tidy", "folder", true, { maker: "Example Ltd" }),
   starts("run:CustomCursor", "CustomCursor", "user", false, { gone: true }), starts("run:Everything", "Everything 1.4.1.1032 (x64)", "user", true, { gone: true }), starts("app:Notes_x\\Startup", "Notes", "app", false, { maker: "Example Ltd" }), starts("run:Steam", "Steam", "user", false),
   ...mockApps.filter((a) => a.open && !a.tool && !a.hidden && !mine.includes(a.name)).map((a) => starts(`new:${a.id}`, a.name, "none", false, { maker: a.publisher })),
   starts("all:SecurityHealth", "Windows Security", "all", true, { maker: "Microsoft Corporation", locked: "Needs admin", windows: true }), starts("all:Rtk", "Realtek HD Audio Universal Service", "all", true, { maker: "Realtek Semiconductor", locked: "Needs admin" }), starts("app:Guard\\MicrosoftDefender", "Microsoft Defender", "app", false, { locked: "Part of Windows" }), starts("all:Noise", "AMD Noise Suppression", "all", false, { maker: "Advanced Micro Devices, Inc.", locked: "Needs admin" }),
@@ -1055,8 +1055,8 @@ const handlers: Record<string, (a: A) => unknown> = {
 
   settings_open: () => {},
   tasks_waiting: () => (localStorage.getItem("mock.jobs") === "none" ? 0 : waiting.length), // "mock.jobs" = "none": no scripts on this computer
-  backup_info: (a) => ({ dir: a.dir ?? "C:\\Users\\you\\Life OS backups", last: backups.at(-1) ?? null }),
-  backup_now: async () => { await wait(900); const b = { path: "C:\\Users\\you\\Life OS backups\\Life OS backup.zip", size: 2_400_000, at: Date.now(), files: 214 }; backups.push(b); return b; },
+  backup_info: (a) => ({ dir: a.dir ?? "C:\\Users\\you\\Life OS Desktop backups", last: backups.at(-1) ?? null }),
+  backup_now: async () => { await wait(900); const b = { path: "C:\\Users\\you\\Life OS Desktop backups\\Life OS backup.zip", size: 2_400_000, at: Date.now(), files: 214 }; backups.push(b); return b; },
   backup_pick: () => "D:\\Backups",
   // localStorage "mock.home" = "none": a computer without OneDrive and with no files yet. What was chosen stays in "mock.home.path".
   home_folder: () => {

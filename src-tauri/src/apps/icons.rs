@@ -1,4 +1,4 @@
-//! The real icon of each row: read once, kept as a small PNG in `%LOCALAPPDATA%\LifeOS\app-icons`. It is the largest picture in the
+//! The real icon of each row: read once, kept as a small PNG in `%LOCALAPPDATA%\LifeOSDesktop\app-icons`. It is the largest picture in the
 //! file (`ico.rs`), cut to what there is to see, so each one fills the same box. The name of the file holds the app's version, so a
 //! new version is read again. The page asks for the rows on screen.
 //! A running program and a start-up entry have one too (`Wanted`), also when no list knows them.

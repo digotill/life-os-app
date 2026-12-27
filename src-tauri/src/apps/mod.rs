@@ -1,7 +1,7 @@
 //! The PC section's apps: what is installed, updates through winget, and the time played.
 //! The page sends only an id from the list this module made. Programs and arguments come from here, never from the page.
 //! A test start, or `LIFEOS_APPS_TEST=<name>`: nothing real is read or started. Entries come from `HKCU\Software\LifeOSTest\<name>`,
-//! winget's answers from `%LOCALAPPDATA%\LifeOS\apps-test\winget\`, and each start is one line in `started.txt` beside it.
+//! winget's answers from `%LOCALAPPDATA%\LifeOSDesktop\apps-test\winget\`, and each start is one line in `started.txt` beside it.
 
 pub(crate) mod exe;
 pub(crate) mod find;
@@ -19,7 +19,7 @@ mod winget;
 use std::path::PathBuf;
 
 /// Where the lists are kept. A test has its own folder, so nothing pretended gets into the real files.
-fn home() -> PathBuf { PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join(if test().is_some() { r"LifeOS\apps-test" } else { "LifeOS" }) }
+fn home() -> PathBuf { PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join(if test().is_some() { r"LifeOSDesktop\apps-test" } else { "LifeOSDesktop" }) }
 
 /// Set by a test window, a debug build and a build with another name (lib.rs).
 pub static PRETEND: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);

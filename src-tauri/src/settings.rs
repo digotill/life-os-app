@@ -8,9 +8,9 @@ use std::process::Command;
 
 const NO_WINDOW: u32 = 0x0800_0000;
 
-/// `%LOCALAPPDATA%\LifeOS\settings.json`, shared by both processes.
+/// `%LOCALAPPDATA%\LifeOSDesktop\settings.json`, shared by both processes.
 pub fn path() -> PathBuf {
-    PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join(r"LifeOS\settings.json")
+    PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join(r"LifeOSDesktop\settings.json")
 }
 
 /// The settings; `{}` when there are none, so callers use their defaults. A file that is damaged or held does not turn
@@ -227,9 +227,9 @@ pub(crate) fn reg(args: &[&str]) -> Option<String> {
     o.status.success().then(|| String::from_utf8_lossy(&o.stdout).into_owned())
 }
 
-/// The HKCU Run entry "LifeOS", and whether Task Manager turned it off.
+/// The HKCU Run entry "LifeOSDesktop", and whether Task Manager turned it off.
 fn startup() -> Value {
-    startup_in(RUN, APPROVED, "LifeOS")
+    startup_in(RUN, APPROVED, "LifeOSDesktop")
 }
 
 fn startup_in(run: &str, approved: &str, name: &str) -> Value {
@@ -257,11 +257,11 @@ pub fn settings_startup(on: bool) -> Result<Value, String> {
     if crate::apps::PRETEND.load(std::sync::atomic::Ordering::Relaxed) {
         return Err("The test window does not change startup".into());
     }
-    set_startup_in(RUN, APPROVED, "LifeOS", &std::env::current_exe().map_err(|e| e.to_string())?, on)?;
+    set_startup_in(RUN, APPROVED, "LifeOSDesktop", &std::env::current_exe().map_err(|e| e.to_string())?, on)?;
     Ok(startup())
 }
 
-/// The data of the one value in `reg query /v` output: `    LifeOS    REG_SZ    "C:\x.exe" --background`.
+/// The data of the one value in `reg query /v` output: `    LifeOSDesktop    REG_SZ    "C:\x.exe" --background`.
 pub(crate) fn reg_value(out: &str) -> Option<String> {
     out.lines().find_map(|l| {
         let (_, rest) = l.split_once("    REG_")?;
@@ -471,9 +471,9 @@ mod tests {
 
     #[test]
     fn reads_reg_output() {
-        let run = "\r\nHKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\r\n    LifeOS    REG_SZ    \"C:\\Program Files\\life-os.exe\" --background\r\n\r\n";
+        let run = "\r\nHKEY_CURRENT_USER\\Software\\Microsoft\\Windows\\CurrentVersion\\Run\r\n    LifeOSDesktop    REG_SZ    \"C:\\Program Files\\life-os.exe\" --background\r\n\r\n";
         assert_eq!(reg_value(run).as_deref(), Some("\"C:\\Program Files\\life-os.exe\" --background"));
-        assert_eq!(reg_value("    LifeOS    REG_BINARY    030000000000000000000000").as_deref(), Some("030000000000000000000000"));
+        assert_eq!(reg_value("    LifeOSDesktop    REG_BINARY    030000000000000000000000").as_deref(), Some("030000000000000000000000"));
         assert_eq!(reg_value("ERROR: The system was unable to find the specified registry key or value."), None);
     }
 
@@ -481,16 +481,16 @@ mod tests {
     fn startup_switch_round_trips_on_a_fake_key() {
         let (run, approved) = (r"HKCU\Software\LifeOSTest\settings\Run", r"HKCU\Software\LifeOSTest\settings\Approved");
         let exe = Path::new(r"C:\x\life-os.exe");
-        set_startup_in(run, approved, "LifeOS", exe, true).unwrap();
-        assert_eq!(startup_in(run, approved, "LifeOS")["command"], r#""C:\x\life-os.exe" --background"#);
+        set_startup_in(run, approved, "LifeOSDesktop", exe, true).unwrap();
+        assert_eq!(startup_in(run, approved, "LifeOSDesktop")["command"], r#""C:\x\life-os.exe" --background"#);
         // Task Manager's mark: first byte 03 is Disabled. Turning on clears it.
-        reg(&["add", approved, "/v", "LifeOS", "/t", "REG_BINARY", "/d", "030000000000000000000000", "/f"]).unwrap();
-        assert_eq!(startup_in(run, approved, "LifeOS")["off"], true);
-        set_startup_in(run, approved, "LifeOS", exe, true).unwrap();
-        assert_eq!(startup_in(run, approved, "LifeOS")["off"], false);
-        set_startup_in(run, approved, "LifeOS", exe, false).unwrap();
-        assert!(startup_in(run, approved, "LifeOS")["command"].is_null());
-        set_startup_in(run, approved, "LifeOS", exe, false).unwrap(); // already off is fine
+        reg(&["add", approved, "/v", "LifeOSDesktop", "/t", "REG_BINARY", "/d", "030000000000000000000000", "/f"]).unwrap();
+        assert_eq!(startup_in(run, approved, "LifeOSDesktop")["off"], true);
+        set_startup_in(run, approved, "LifeOSDesktop", exe, true).unwrap();
+        assert_eq!(startup_in(run, approved, "LifeOSDesktop")["off"], false);
+        set_startup_in(run, approved, "LifeOSDesktop", exe, false).unwrap();
+        assert!(startup_in(run, approved, "LifeOSDesktop")["command"].is_null());
+        set_startup_in(run, approved, "LifeOSDesktop", exe, false).unwrap(); // already off is fine
         reg(&["delete", r"HKCU\Software\LifeOSTest\settings", "/f"]);
     }
 }

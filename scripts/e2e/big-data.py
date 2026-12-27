@@ -36,7 +36,7 @@ def main(out):
     if out.exists(): sys.exit(f"{out} is there already")
     shutil.copytree(here.parents[2] / "tests" / "sample", out)
     subprocess.run([sys.executable, here.with_name("shift-dates.py"), out], check=True)
-    life, local = out / "01_Personal/Life OS", out / "local/LifeOS"
+    life, local = out / "01_Personal/Life OS", out / "local/LifeOSDesktop"
     thumbs, base = local / "thumbs", out / "_base"
     for d in (thumbs, base): d.mkdir(parents=True)
 

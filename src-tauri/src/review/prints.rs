@@ -1,6 +1,6 @@
 //! A small fingerprint of a picture: is the left one of two neighbours lighter, for 8 x 8 places. A picture that was made smaller or
 //! saved again keeps it to a few places. Windows reads the picture itself (WIC), and what it cannot read comes from the small copy.
-//! The ones of the library stand in `%LOCALAPPDATA%\LifeOS\photo-prints.json`, by the key that a changed file loses. They are made once,
+//! The ones of the library stand in `%LOCALAPPDATA%\LifeOSDesktop\photo-prints.json`, by the key that a changed file loses. They are made once,
 //! slowly, and a picture that lies only in the cloud is never opened: its small copy says enough.
 
 use crate::library::{text, Clip};

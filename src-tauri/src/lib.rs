@@ -408,7 +408,7 @@ pub(crate) fn open_ui(more: &[&str]) -> std::io::Result<()> {
 static OPENED: Mutex<Option<Child>> = Mutex::new(None);
 
 /// Held by the background process while it runs.
-pub(crate) const BACKGROUND_LOCK: &str = "Local\\LifeOS.Background\0";
+pub(crate) const BACKGROUND_LOCK: &str = "Local\\LifeOSDesktop.Background\0";
 
 /// True when this is the only background process. The lock lives until the process ends.
 fn first_background(lock: &str) -> bool {
@@ -551,7 +551,7 @@ mod tests {
     #[test]
     fn second_launch_lets_go_of_the_lock() {
         use windows_sys::Win32::{Foundation::CloseHandle, System::Threading::{CreateMutexW, OpenMutexW}};
-        let lock = format!("Local\\LifeOS.Test.{}\0", std::process::id());
+        let lock = format!("Local\\LifeOSDesktop.Test.{}\0", std::process::id());
         let name: Vec<u16> = lock.encode_utf16().collect();
         unsafe {
             let running = CreateMutexW(std::ptr::null(), 0, name.as_ptr()); // the background process

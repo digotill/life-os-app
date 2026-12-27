@@ -12,6 +12,12 @@ type R<T> = Result<T, String>;
 
 const LIFE: &str = r"01_Personal\Life OS";
 const OWN: &str = "Life OS files";
+/// The public copy (scripts/public) turns this on: there OneDrive holds a folder of its own for the files, `OneDrive\Life OS files`.
+/// So it never meets the files of another Life OS on this PC, and does not spread over the OneDrive of a stranger.
+pub(crate) const OWN_FOLDER: bool = true;
+fn within_onedrive(od: PathBuf) -> PathBuf { if OWN_FOLDER { od.join(OWN) } else { od } }
+/// The OneDrive folder itself, chosen by hand, is the folder in it.
+fn beside(p: PathBuf, od: Option<PathBuf>) -> PathBuf { if OWN_FOLDER && od.is_some_and(|o| o.components().eq(p.components()) || o.to_string_lossy().trim_end_matches('\\').eq_ignore_ascii_case(&p.to_string_lossy())) { p.join(OWN) } else { p } }
 
 /// Whether the setting counts. Off until lib.rs (`data_context`) knows that this is no test: a debug build, a build with another name,
 /// a test window and `cargo test` never look at it, so it can never bring one of them to real data.
@@ -42,7 +48,7 @@ type Kept = Option<(Option<(SystemTime, u64)>, PathBuf)>;
 pub(crate) fn here() -> PathBuf {
     if !FOLLOW.load(Relaxed) { return onedrive().unwrap_or_else(documents); }
     static KEPT: Mutex<Kept> = Mutex::new(None);
-    here_in(&crate::settings::path(), &KEPT, || usual(onedrive(), documents()))
+    here_in(&crate::settings::path(), &KEPT, || usual(onedrive().map(within_onedrive), documents()))
 }
 fn here_in(file: &Path, kept: &Mutex<Kept>, usual: impl FnOnce() -> PathBuf) -> PathBuf {
     let stamp = std::fs::metadata(file).ok().and_then(|m| Some((m.modified().ok()?, m.len())));
@@ -69,7 +75,7 @@ pub struct Home { /** the folder now */ path: PathBuf, chosen: bool, /** a folde
 
 fn told() -> Home {
     let path = here();
-    Home { chosen: FOLLOW.load(Relaxed) && chosen(&crate::settings::read()).is_some(), onedrive: onedrive().filter(|d| d.is_dir()), documents: documents(), used: std::fs::read_dir(path.join(LIFE)).is_ok_and(|mut d| d.next().is_some()), path }
+    Home { chosen: FOLLOW.load(Relaxed) && chosen(&crate::settings::read()).is_some(), onedrive: onedrive().filter(|d| d.is_dir()).map(|o| if FOLLOW.load(Relaxed) { within_onedrive(o) } else { o }), documents: documents(), used: std::fs::read_dir(path.join(LIFE)).is_ok_and(|mut d| d.next().is_some()), path }
 }
 
 #[tauri::command(async)]
@@ -87,7 +93,7 @@ pub fn home_folder_pick(window: tauri::WebviewWindow) -> R<Option<String>> {
 pub fn home_folder_set(app: tauri::AppHandle, path: String) -> R<Home> {
     let exe = std::env::current_exe().ok().and_then(|e| Some(e.parent()?.to_path_buf())).filter(|d| crate::apps::installed::own_folder(&d.to_string_lossy()));
     let shut: Vec<PathBuf> = ["SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "ProgramW6432", "ProgramData"].into_iter().map(var).chain([var("LOCALAPPDATA").parent().map(Path::to_path_buf).unwrap_or_default()]).filter(|p| p.is_absolute()).collect();
-    let base = fits(&path, &shut, exe.as_deref())?;
+    let base = beside(fits(&path, &shut, exe.as_deref())?, onedrive());
     if remote(&base) { return Err(FAR.into()); }
     if !FOLLOW.load(Relaxed) { return Err("The test window does not change the folder.".into()); }
     let _saving = crate::notes::saving(); // no save of this moment is cut in two
@@ -183,11 +189,20 @@ mod tests {
     }
 
     #[test]
+    fn the_public_copy_stays_out_of_the_files_of_another_life_os() {
+        let od = PathBuf::from(r"C:\Users\x\OneDrive");
+        let own = if OWN_FOLDER { od.join(OWN) } else { od.clone() };
+        assert_eq!(within_onedrive(od.clone()), own);
+        for typed in [r"C:\Users\x\OneDrive", r"c:\users\x\onedrive"] { assert_eq!(beside(typed.into(), Some(od.clone())).ends_with(OWN), OWN_FOLDER, "{typed}"); }
+        assert_eq!(beside(r"D:\Mine".into(), Some(od)), Path::new(r"D:\Mine"));
+    }
+
+    #[test]
     fn a_folder_that_cannot_be_is_said_in_words() {
         let shut = [r"C:\Windows", r"C:\Program Files", r"C:\Users\x\AppData"].map(PathBuf::from);
         let ask = |p: &str| fits(p, &shut, Some(Path::new(r"C:\Apps\life-os")));
         for (ok, is) in [(r"D:\Mine\", r"D:\Mine"), (r"D:/Mine/All", r"D:\Mine\All"), (r"C:\Users\x\Documents\Life OS files", r"C:\Users\x\Documents\Life OS files"), (r"D:\Mine\01_personal\Life OS", r"D:\Mine"), (r"C:\Windows old", r"C:\Windows old"), (r"C:\Apps", r"C:\Apps")] { assert_eq!(ask(ok).unwrap().to_string_lossy(), is, "{ok}"); }
-        for (bad, says) in [("", "whole folder path"), ("Mine", "whole folder path"), (r"\Mine", "whole folder path"), ("D:Mine", "whole folder path"), (r"D:\Mine\..\Other", "whole folder path"), (r"\\pc\share", "another computer"), ("//pc/share", "another computer"), (r"D:\", "whole disk"), (r"C:\windows\x", "Windows and other apps"), (r"C:\Users\x", "Windows and other apps"), (r"C:\Users\x\AppData\Local\LifeOS", "Windows and other apps"), (r"C:\Apps\life-os\data", "app itself")] { assert!(ask(bad).unwrap_err().contains(says), "{bad}"); }
+        for (bad, says) in [("", "whole folder path"), ("Mine", "whole folder path"), (r"\Mine", "whole folder path"), ("D:Mine", "whole folder path"), (r"D:\Mine\..\Other", "whole folder path"), (r"\\pc\share", "another computer"), ("//pc/share", "another computer"), (r"D:\", "whole disk"), (r"C:\windows\x", "Windows and other apps"), (r"C:\Users\x", "Windows and other apps"), (r"C:\Users\x\AppData\Local\LifeOSDesktop", "Windows and other apps"), (r"C:\Apps\life-os\data", "app itself")] { assert!(ask(bad).unwrap_err().contains(says), "{bad}"); }
         assert!(ask(&format!(r"D:\{}", "x".repeat(130))).unwrap_err().contains("too long"));
     }
 

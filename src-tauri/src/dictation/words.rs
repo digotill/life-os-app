@@ -175,7 +175,7 @@ fn once(lines: Vec<Value>, line: impl Fn(&Value) -> Option<&str>) -> Vec<Value> 
 
 /// The last dictation's text, saved by the background process for the "Fix last dictation" box.
 pub(crate) fn last_path() -> std::path::PathBuf {
-    super::local().join(r"LifeOS\last-dictation.txt")
+    super::local().join(r"LifeOSDesktop\last-dictation.txt")
 }
 
 #[tauri::command(async)]

@@ -113,7 +113,7 @@ pub fn choose(p: &Picture) -> Result<Option<Picture>, String> {
 
         let shown = (|| {
             let inst = GetModuleHandleW(None)?;
-            let class = w!("LifeOS.Pick");
+            let class = w!("LifeOSDesktop.Pick");
             // The second time Windows says the class exists already, which is fine.
             RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(wndproc), hInstance: inst.into(), lpszClassName: class, hCursor: LoadCursorW(None, IDC_CROSS)?, ..Default::default() });
             let hwnd = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, class, w!("Life OS screenshot"), WS_POPUP, p.left, p.top, pick.w, pick.h, None, None, Some(inst.into()), None)?;

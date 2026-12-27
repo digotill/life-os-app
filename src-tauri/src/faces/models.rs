@@ -38,7 +38,7 @@ fn one(d: &Path, m: &Model, go: &dyn Fn() -> bool, far: &dyn Fn(u64)) -> R<()> {
     const NET: &str = "The finder could not be downloaded. Look at the internet and press Go on.";
     // A test window never uses the network.
     if crate::updates::net::fake().is_some() { return Err(NET.into()); }
-    let mut res = ureq::get(format!("https://huggingface.co/{}", m.from)).config().timeout_global(Some(Duration::from_secs(1800))).build().header("User-Agent", "LifeOS").call().map_err(|_| NET)?;
+    let mut res = ureq::get(format!("https://huggingface.co/{}", m.from)).config().timeout_global(Some(Duration::from_secs(1800))).build().header("User-Agent", "LifeOSDesktop").call().map_err(|_| NET)?;
     let mut body = res.body_mut().with_config().limit(m.size + 1).reader();
     let part = d.join(format!("{}.part", m.name));
     let r = (|| {

@@ -289,7 +289,7 @@ mod tests {
     use crate::apps::find::row_of;
 
     fn at() -> Place {
-        Place { windows: r"C:\Windows".into(), program_data: r"C:\ProgramData".into(), life: r"C:\Users\test\AppData\Local\Life OS\life-os.exe".into(), life_home: r"C:\Users\test\AppData\Local\LifeOS".into(), session: 1, only: None }
+        Place { windows: r"C:\Windows".into(), program_data: r"C:\ProgramData".into(), life: r"C:\Users\test\AppData\Local\Life OS\life-os.exe".into(), life_home: r"C:\Users\test\AppData\Local\LifeOSDesktop".into(), session: 1, only: None }
     }
     fn app(id: &str, name: &str, dir: &str) -> Entry {
         let mut e = Entry::default();
@@ -323,7 +323,7 @@ mod tests {
         (service.session, service.who, service.window) = (0, Who::Unknown, false);
         let mut linux = proc(13, 1, "vmmemWSL");
         linux.path.clear();
-        let r = all(&[quiet, proc(10, 1, r"C:\Users\test\AppData\Local\Chatter\chat.exe"), service, linux, proc(14, 1, LIFE), proc(15, 14, r"C:\Users\test\AppData\Local\LifeOS\tools\cut.exe"), proc(16, 10, VIEW), proc(17, 1, r"C:\Windows\System32\svchost.exe")]);
+        let r = all(&[quiet, proc(10, 1, r"C:\Users\test\AppData\Local\Chatter\chat.exe"), service, linux, proc(14, 1, LIFE), proc(15, 14, r"C:\Users\test\AppData\Local\LifeOSDesktop\tools\cut.exe"), proc(16, 10, VIEW), proc(17, 1, r"C:\Windows\System32\svchost.exe")]);
         let of = |key: &str| r.iter().find(|r| r.key == key).unwrap().from.clone();
         assert_eq!(of("u:Chat"), [r"C:\Users\test\AppData\Local\Chatter\chat.exe", helper], "the one with a window first, and no web page inside it");
         assert_eq!(of("x:sync (service)"), [r"C:\Program Files\Maker\sync.exe"], "a program no list knows has its own");
@@ -371,7 +371,7 @@ mod tests {
     #[test]
     fn life_os_and_what_it_starts_have_no_button() {
         let got = all(&[proc(60, 9, LIFE), proc(61, 60, LIFE), proc(62, 61, VIEW), proc(63, 62, VIEW), proc(64, 60, r"C:\Program Files\Cutter\bin\cutter.exe"), proc(65, 60, r"C:\Windows\System32\cmd.exe"),
-            proc(66, 60, r"C:\Users\test\AppData\Local\LifeOS\tools\helper.exe"), proc(67, 60, WEB)]);
+            proc(66, 60, r"C:\Users\test\AppData\Local\LifeOSDesktop\tools\helper.exe"), proc(67, 60, WEB)]);
         assert_eq!(keys(&got), ["life", "m64:Web"]); // an app that Life OS opened stays that app
         assert_eq!((got[0].count, got[0].end, got[0].kind, got[1].end), (7, false, Kind::Life, true));
         // The number of Life OS belongs to an older program now: its child is no helper.
@@ -406,7 +406,7 @@ mod tests {
         assert!(!with(&|p| p.session = 0) && !with(&|p| p.session = 2)); // a service, and somebody else
         assert!(!with(&|p| p.id.0 = 4) && !with(&|p| p.id.1 = 0) && !with(&|p| p.path.clear()));
         for bad in [
-            r"C:\Windows\explorer.exe", r"c:\WINDOWS\system32\notepad.exe", r"D:\Tools\Explorer.EXE", r"C:\ProgramData\Microsoft\Windows Defender\x.exe", LIFE, r"C:\Users\test\AppData\Local\LifeOS\tools\x.exe",
+            r"C:\Windows\explorer.exe", r"c:\WINDOWS\system32\notepad.exe", r"D:\Tools\Explorer.EXE", r"C:\ProgramData\Microsoft\Windows Defender\x.exe", LIFE, r"C:\Users\test\AppData\Local\LifeOSDesktop\tools\x.exe",
             r"C:\Program Files\NVIDIA Corporation\NvContainer\nvcontainer.exe", r"C:\Program Files\AMD\CNext\CNext\RadeonSoftware.exe", r"C:\Program Files\Avast Software\Avast\AvastUI.exe", r"C:\Program Files\Realtek\Audio\x.exe",
             r"C:\Program Files\Webby\..\..\Windows\x.exe", r"\\server\share\x.exe", "webby.exe",
         ] {

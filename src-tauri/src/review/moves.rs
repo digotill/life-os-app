@@ -128,7 +128,7 @@ pub fn delete(d: &Dirs, b: &mut Book, past: &mut Pasts, rels: &[String]) -> R<We
     let paths: Vec<PathBuf> = all.iter().flat_map(files).map(|r| d.wait.join(r)).filter(|p| p.is_file()).collect();
     let now = Local::now();
     let (day, time) = (now.format("%Y-%m-%d").to_string(), now.format("%H:%M").to_string());
-    let (mut kept, err) = crate::library::trash_many(&d.wait, &d.wait, &paths, &day, &time, "deleted in Life OS review");
+    let (mut kept, err) = crate::library::trash_many(&d.wait, &d.wait, &paths, &day, &time, "deleted in Life OS Desktop review");
     // A live photo of which one half is held by another program goes nowhere: the other half comes back.
     let went: Vec<&PathBuf> = paths.iter().filter(|p| !p.is_file()).collect();
     if went.len() == kept.len() {

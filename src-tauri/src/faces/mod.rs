@@ -2,7 +2,7 @@
 //! photo, `find.rs` finds the faces in it, `group.rs` puts the faces of one person together, `book.rs` keeps it with the names he gives,
 //! `run.rs` does the work in the background.
 //!
-//! - A face is private. What is known about it stands in `%LOCALAPPDATA%\LifeOS\faces`, never in OneDrive, and one button deletes it.
+//! - A face is private. What is known about it stands in `%LOCALAPPDATA%\LifeOSDesktop\faces`, never in OneDrive, and one button deletes it.
 //! - A photo behind the PIN is never looked at, and hiding one takes its faces away (hide.rs calls `forget`).
 //! - The birthday, the gifts and the note of a person are not here but in people.md, see life.rs. The name ties the two together.
 

@@ -99,8 +99,8 @@ unsafe fn test() -> Result<&'static str> {
         let px = ((WIN_W * s).ceil() as i32, (WIN_H * s).ceil() as i32);
         let (x, y) = (r.left + (r.right - r.left - px.0) / 2, place_y((r.top, r.bottom), px.1, (BOTTOM * s).round() as i32, None));
         let more = (MORE * s).round() as i32;
-        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(board), lpszClassName: w!("LifeOS.PillBoard"), ..Default::default() });
-        let under = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, w!("LifeOS.PillBoard"), w!("Life OS pill test"), WS_POPUP, x - more, y - more, px.0 + 2 * more, px.1 + 2 * more, None, None, None, None)?;
+        RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(board), lpszClassName: w!("LifeOSDesktop.PillBoard"), ..Default::default() });
+        let under = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, w!("LifeOSDesktop.PillBoard"), w!("Life OS pill test"), WS_POPUP, x - more, y - more, px.0 + 2 * more, px.1 + 2 * more, None, None, None, None)?;
         let _ = ShowWindow(under, SW_SHOWNOACTIVATE);
         raise(under);
         SetWindowPos(pill.hwnd, Some(HWND_TOPMOST), x, y, px.0, px.1, SWP_NOACTIVATE | SWP_SHOWWINDOW)?;

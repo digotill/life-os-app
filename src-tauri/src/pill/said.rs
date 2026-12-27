@@ -1,5 +1,5 @@
 //! What the pill said, newest first: the bell lists it under "Earlier", and a reminder looks here so that it is not said
-//! again after a restart. On this computer only: `%LOCALAPPDATA%\LifeOS\said.json`.
+//! again after a restart. On this computer only: `%LOCALAPPDATA%\LifeOSDesktop\said.json`.
 
 use super::note::{Kind, Note, Open, MISSED};
 use serde::{Deserialize, Serialize};

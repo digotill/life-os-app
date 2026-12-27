@@ -1,5 +1,5 @@
 //! Updates: a small daily newspaper. One edition a day, made in the background at the first start after 05:00, saved as
-//! `%LOCALAPPDATA%\LifeOS\updates\2026-12-22.json`. After that it does not change. Weather, an official warning and "Claude has a
+//! `%LOCALAPPDATA%\LifeOSDesktop\updates\2026-12-22.json`. After that it does not change. Weather, an official warning and "Claude has a
 //! problem now" are in `weather.json` beside it, and new every hour while the page is used.
 //!   net.rs, feed.rs   one source at a time, over https, with limits; its text made plain
 //!   world.rs          the world and the picture of the day from Wikipedia, Brazil from Agência Brasil, the UK from the BBC, others from theirs
@@ -185,7 +185,7 @@ const REST: i64 = 2 * 3600;
 /// "Check again" by hand asks only the sources that failed, once an hour at most.
 const AGAIN: i64 = 3600;
 
-fn dir() -> PathBuf { PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join("LifeOS").join("updates") }
+fn dir() -> PathBuf { PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join("LifeOSDesktop").join("updates") }
 fn pictures_dir() -> PathBuf { dir().join("pictures") }
 fn day_file(dir: &Path, day: NaiveDate) -> PathBuf { dir.join(format!("{day}.json")) }
 
@@ -635,7 +635,7 @@ fn once(by_hand: bool) {
     RUNNING.store(false, Relaxed);
 }
 
-const ASK: &str = "Local\\LifeOS.Updates\0"; // set by the page's button
+const ASK: &str = "Local\\LifeOSDesktop.Updates\0"; // set by the page's button
 
 /// The background process: looks a minute after the start and then every 10 minutes if today's edition is due, and at once when
 /// the page asks. It waits while the user dictates, plays or watches a film.

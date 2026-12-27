@@ -165,7 +165,7 @@ pub(crate) fn ytdlp() -> Option<PathBuf> {
     })
 }
 
-fn temp_dir() -> PathBuf { PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join(r"LifeOS\yt-tmp") }
+fn temp_dir() -> PathBuf { PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join(r"LifeOSDesktop\yt-tmp") }
 
 /// 1080p at most, H.264 and AAC, so the player in the app plays it.
 const BEST: [&str; 2] = ["-S", "res:1080,vcodec:h264,acodec:m4a"];
@@ -279,14 +279,9 @@ pub(crate) fn tidy(waiting: impl Fn(&str) -> bool) {
 #[derive(Serialize, Default, Debug)]
 pub struct Status { pub busy: bool, pub current: String, pub title: String, pub pct: f32, pub speed: String, pub eta: String, pub queued: Vec<String>, pub failed: Vec<(String, String)>, pub done: Vec<(String, String)> }
 
-/// Whether videos and channels can be downloaded. It is off here.
-pub(crate) const DOWNLOADS: bool = false;
-pub(crate) fn may() -> R<()> { if DOWNLOADS || cfg!(test) { Ok(()) } else { Err("This copy of Life OS downloads no videos.".into()) } }
-
 /// Adds a link to the queue. Fails at once for a bad link or when yt-dlp is missing.
 #[tauri::command(async)]
 pub fn yt_start(link: String) -> R<()> {
-    may()?;
     let Link::Video(id) = logic::link(&link)? else { return Err("That is a channel or a playlist, not one video.".into()) };
     ytdlp().ok_or(MISSING)?;
     work::change(|b| {

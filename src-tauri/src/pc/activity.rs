@@ -104,7 +104,7 @@ impl Watch {
 
 /// A test build may end only what the test made itself.
 fn only() -> Option<String> {
-    crate::apps::pretend().then(|| format!(r"{}\LifeOS\apps-test", std::env::var("LOCALAPPDATA").unwrap_or_default()))
+    crate::apps::pretend().then(|| format!(r"{}\LifeOSDesktop\apps-test", std::env::var("LOCALAPPDATA").unwrap_or_default()))
 }
 
 /// Forgets it all when the page stops asking.

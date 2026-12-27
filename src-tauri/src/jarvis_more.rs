@@ -480,7 +480,7 @@ mod tests {
         put("notes/a.md", "SECRET-NOTE\n");
         put("../Photos/_private/2026/SECRET-PHOTO.jpg", "SECRET-PHOTO");
         put("_documents/SECRET-PAPER.md", "# SECRET-PAPER\n\n- SECRET-PAPER \u{b7} until 2026-12-24\n");
-        put("../LifeOS/private.key", "v1$SECRET-PIN$x");
+        put("../LifeOSDesktop/private.key", "v1$SECRET-PIN$x");
         put("money/rules.md", "- SECRET-MONEY \u{2192} Groceries\n\n## Only you know\n\n- Which account gets your pay? \u{b7} SECRET-MONEY 87654321\n");
         put("money/accounts.md", "## SECRET-MONEY\n- 2026-12: 1.00\n");
         put("../Photos/_private/clips/Halo/SECRET-PHOTO.mp4", "SECRET-PHOTO");

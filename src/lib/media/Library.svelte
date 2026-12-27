@@ -21,7 +21,6 @@
   import Show from "./Show.svelte";
   import Room from "./Room.svelte";
   import Channels from "./Channels.svelte";
-  import { DOWNLOADS } from "./from-web";
   import Channel from "./Channel.svelte";
   import { chan } from "./chan.svelte";
   import { begun, tilesOf } from "./channels-logic";
@@ -208,7 +207,7 @@
   {#if lib ? lib.youtube.length || yt.st.busy || yt.st.failed.length || yt.problem : had.youtube}
     <Shelf title="Videos" tell="Videos you saved from YouTube." items={lib?.youtube} id={(e) => e.rel} tile={saved} row wide wait={had.youtube} d={200}>{#snippet add()}<YouTube />{/snippet}</Shelf>
   {/if}
-  {#if DOWNLOADS}<Channels onopen={(id) => go(undefined, id)} onplay={(title, items, art) => (playing = { title, items, start: 0, art })} />{/if}
+  <Channels onopen={(id) => go(undefined, id)} onplay={(title, items, art) => (playing = { title, items, start: 0, art })} />
 {/snippet}
 
 {#snippet more()}<Shelf title="More films" tell="Your other films; press one to see it." items={others} id={(e) => e.rel} tile={film} row />{/snippet}

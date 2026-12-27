@@ -78,7 +78,7 @@ pub(super) fn ticked() -> R<HashSet<String>> {
 // ---- One worker over both processes ----
 
 /// The name of a lock or a signal. It has the folder in it, so a test start never wakes the real app.
-fn named(what: &str) -> String { format!("Local\\LifeOS-youtube-{what}-{}", dir().to_string_lossy().replace('\\', "/").to_lowercase()) }
+fn named(what: &str) -> String { format!("Local\\LifeOSDesktop-youtube-{what}-{}", dir().to_string_lossy().replace('\\', "/").to_lowercase()) }
 
 /// Only its holder downloads, checks and cleans.
 fn turn(ms: u32) -> Option<Saving> {
@@ -100,7 +100,6 @@ static LOOP: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(
 
 /// Starts the loop of this process, once.
 pub fn start() {
-    if !youtube::DOWNLOADS && !cfg!(test) { return; }
     #[cfg(test)]
     if !LOOP.load(std::sync::atomic::Ordering::Relaxed) { return; }
     use windows_sys::Win32::System::Threading::WaitForSingleObject;
@@ -164,7 +163,7 @@ enum Web { Offline, Bad(String), /** YouTube wants a rest */ Rest(String) }
 fn web(url: &str, name: &str, max: u64) -> Result<Vec<u8>, Web> {
     static AGENT: LazyLock<ureq::Agent> = LazyLock::new(|| ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(30))).https_only(true).max_idle_connections_per_host(1).build().into());
     if let Some(d) = youtube::fake() { return fs::read(d.join(name)).map_err(|_| Web::Offline); }
-    let mut res = AGENT.get(url).header("User-Agent", "LifeOS/1.0 (personal desktop app)").call().map_err(|e| match e {
+    let mut res = AGENT.get(url).header("User-Agent", "LifeOSDesktop/1.0 (personal desktop app)").call().map_err(|e| match e {
         ureq::Error::StatusCode(n) => Web::Bad(format!("YouTube answered with fault {n}.")),
         _ => Web::Offline,
     })?;
@@ -414,7 +413,7 @@ mod tests {
     #[test]
     fn a_test_start_has_its_own_lock_and_signal() {
         let n = named("turn");
-        assert!(n.starts_with(r"Local\LifeOS-youtube-turn-") && !n[6..].contains('\\'), "{n}");
+        assert!(n.starts_with(r"Local\LifeOSDesktop-youtube-turn-") && !n[6..].contains('\\'), "{n}");
     }
 
     const UC: &str = "UCaBcDeFgHiJkLmNoPqRsTuV";

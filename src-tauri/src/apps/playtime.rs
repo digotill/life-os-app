@@ -1,5 +1,5 @@
 //! Time per game. With the switch on, the background looks every 30 seconds which game is in front, and adds the time to
-//! `%LOCALAPPDATA%\LifeOS\playtime.txt`: one line per day and game, `day<tab>seconds<tab>game`. Off, it looks at nothing.
+//! `%LOCALAPPDATA%\LifeOSDesktop\playtime.txt`: one line per day and game, `day<tab>seconds<tab>game`. Off, it looks at nothing.
 //! Which program is a game comes from the one finder (`find.rs`). A new game is remembered, so it is on Apps and Games too.
 
 use super::{find, installed, mine, read as computer};
@@ -93,7 +93,7 @@ fn step(before: &Option<(String, Instant)>, game: &str, now: Instant) -> u64 {
 
 #[tauri::command(async)]
 pub fn playtime_list() -> Result<Vec<Played>, String> {
-    Ok(list(&read().ok_or("One line of the playtime file is damaged, so no time is counted. Mend that line, or take it out: %LOCALAPPDATA%\\LifeOS\\playtime.txt")?, &monday(chrono::Local::now().date_naive())))
+    Ok(list(&read().ok_or("One line of the playtime file is damaged, so no time is counted. Mend that line, or take it out: %LOCALAPPDATA%\\LifeOSDesktop\\playtime.txt")?, &monday(chrono::Local::now().date_naive())))
 }
 
 /// The game in front. The list of the finder can be some hours old: a new game shows itself by its folder or its engine.

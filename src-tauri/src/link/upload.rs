@@ -1,5 +1,5 @@
 //! Photos, clips and screenshots sent from a paired phone, in pieces. Each file waits in
-//! `%LOCALAPPDATA%\LifeOS\link\upload` until it is whole, then lands in the folder its page reads.
+//! `%LOCALAPPDATA%\LifeOSDesktop\link\upload` until it is whole, then lands in the folder its page reads.
 //! Nothing that is there is ever replaced. Photos go to `Photos\YYYY\YYYY-MM` by the day they were taken.
 
 use crate::library::{claim, free_name, same_file, IMAGE, VIDEO};

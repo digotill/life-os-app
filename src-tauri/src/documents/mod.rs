@@ -3,13 +3,13 @@
 //!
 //! - `_documents\<id>.card` is the name, the kind, the last day and the small picture of one, `<id>.file` is the paper itself. Both
 //!   are sealed (lock.rs), and the id is made up, so OneDrive, a backup and File Explorer show no word and no picture.
-//! - One key opens them all. It lies sealed in `%LOCALAPPDATA%\LifeOS\documents.key`, by the PIN and by this Windows user. So the
+//! - One key opens them all. It lies sealed in `%LOCALAPPDATA%\LifeOSDesktop\documents.key`, by the PIN and by this Windows user. So the
 //!   PIN alone opens nothing on a new PC or a new Windows. A code does, and after the PIN is forgotten: `_documents\code.key`.
 //! - That code waits in `documents.code` beside the key until you have written it down. Only then `code.key` is made, and papers go in.
 //! - Two PCs that began at the same time have a key each. No key is ever written over: each file keeps a line for each key, OneDrive
 //!   keeps a copy of `code.key` with the name of the PC, and all keys here are tried. With both keys here, all goes under the first.
 //! - The keys are in memory only while the private photos are open, and go with them (private.rs).
-//! - `%LOCALAPPDATA%\LifeOS\documents.due` holds days and nothing else, for the bell while all is locked.
+//! - `%LOCALAPPDATA%\LifeOSDesktop\documents.due` holds days and nothing else, for the bell while all is locked.
 //!
 //! Nothing outside this folder reads any of it (tests/documents.test.mjs): not Search, Ask, For you, Jarvis or another call to a
 //! model, no log and no phone. An error here never says a name.

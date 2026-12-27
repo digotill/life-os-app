@@ -7,7 +7,7 @@
 //!   that Task Manager shows: also Windows Security and the helpers of the sound and the graphics card, on or off.
 //!
 //! Every write goes through `write()`: only the user's own places, and read back. `change()` keeps what was there before in
-//! `%LOCALAPPDATA%\LifeOS\startup-undo.json`, before it writes. Windows itself is behind `Store`, so the tests use a made-up one.
+//! `%LOCALAPPDATA%\LifeOSDesktop\startup-undo.json`, before it writes. Windows itself is behind `Store`, so the tests use a made-up one.
 //! A packaged app gives the programs it starts a private copy of the registry. There the page says so and changes nothing.
 //! `LIFEOS_STARTUP_TEST=<name>` moves every read and write under `HKCU\Software\LifeOSTest\<name>`.
 
@@ -117,7 +117,7 @@ impl Places {
             apps: format!(r"{classes}\SystemAppData"),
             packages: format!(r"{classes}\Repository\Packages"),
             services: r"HKLM\SYSTEM\CurrentControlSet\Services".into(),
-            undo: PathBuf::from(env("LOCALAPPDATA")).join(r"LifeOS\startup-undo.json"),
+            undo: PathBuf::from(env("LOCALAPPDATA")).join(r"LifeOSDesktop\startup-undo.json"),
         }
     }
 
@@ -210,7 +210,7 @@ fn essential(program: &str, all_users: bool) -> bool {
 
 fn shown_name(value: &str) -> String {
     if value.starts_with("MicrosoftEdgeAutoLaunch") { return "Microsoft Edge".into(); }
-    if value == "LifeOS" { return "Life OS".into(); }
+    if value == "LifeOSDesktop" { return "Life OS".into(); }
     if value == "SecurityHealth" { return "Windows Security".into(); }
     value.trim_start_matches("electron.app.").to_string()
 }
@@ -462,7 +462,7 @@ fn text_value(text: &str) -> Value { Value { kind: TEXT, data: text.encode_utf16
 /// Registers an app that never did. An old mark that says off would keep it off, so that one changes too.
 fn register(s: &dyn Store, p: &Places, app: &App) -> Result<(), String> {
     let clean: String = app.name.chars().filter(|c| !c.is_control() && !r#"\/:*?"<>|%"#.contains(*c)).take(80).collect();
-    let clean = if app.id == LIFE_OS { "LifeOS" } else { clean.trim().trim_end_matches('.') };
+    let clean = if app.id == LIFE_OS { "LifeOSDesktop" } else { clean.trim().trim_end_matches('.') };
     if clean.is_empty() { return Err("Windows cannot keep an entry with that name".into()); }
     let file = |data: Option<Vec<u8>>, end: &str| data.map(|data| (&p.folders[0], "StartupFolder", end.to_string(), Value { kind: 0, data })).ok_or_else(|| "Life OS could not make its shortcut".to_string());
     let (key, sub, end, value) = match &app.how {
@@ -704,10 +704,10 @@ mod tests {
         assert_eq!(s.names(&p.folders[0]), ["Kart.url", "Long.lnk", "Pictures AB.lnk"]);
         assert_eq!(s.get(&p.folders[0], "Kart.url").unwrap().data, b"[InternetShortcut]\r\nURL=steam://rungameid/7\r\n");
         assert_eq!(s.get(&p.folders[0], "Pictures AB.lnk").unwrap().data, b"link to V.P_x!App");
-        assert!(s.get(&p.run[0], "LifeOS").is_some());
+        assert!(s.get(&p.run[0], "LifeOSDesktop").is_some());
         // Each is on now, and is not offered a second time.
         let seen = s.seen(&p, &apps);
-        for line in ["run:Paint|Paint|on", "dir:Long.lnk|Long|on", "dir:Pictures AB.lnk|Pictures: A/B|on", "dir:Kart.url|Kart|on", "run:LifeOS|Life OS|on"] { assert!(seen.iter().any(|x| x == line), "{line} in {seen:?}"); }
+        for line in ["run:Paint|Paint|on", "dir:Long.lnk|Long|on", "dir:Pictures AB.lnk|Pictures: A/B|on", "dir:Kart.url|Kart|on", "run:LifeOSDesktop|Life OS|on"] { assert!(seen.iter().any(|x| x == line), "{line} in {seen:?}"); }
         assert_eq!(seen.iter().filter(|x| x.starts_with("new:")).count(), 1);
         assert_eq!(set(&s, &p, &apps, "new:e", true), Err(NOTHING.into()));
         done(&p);
@@ -718,8 +718,8 @@ mod tests {
         let p = places("me");
         let me = || Some(app(LIFE_OS, "Life OS", "", "", How::Line("life --background".into())));
         let apps = with_me(vec![app("l:1", "Life OS", "", "", How::Line("life".into())), app("a", "Paint", "", "", How::Nothing)], me());
-        let s = Made::default().text(&p.run[0], "LifeOS", "life --background");
-        assert_eq!(s.seen(&p, &apps), ["run:LifeOS|Life OS|on", "new:a|Paint|off (No window to open)"]);
+        let s = Made::default().text(&p.run[0], "LifeOSDesktop", "life --background");
+        assert_eq!(s.seen(&p, &apps), ["run:LifeOSDesktop|Life OS|on", "new:a|Paint|off (No window to open)"]);
         assert_eq!(list(&s, &p, &apps)[0].app, "l:1"); // the row it has in the list of apps
         assert_eq!(with_me(vec![app("l:1", "Life OS", "", "", How::Nothing)], None).len(), 1);
         done(&p);

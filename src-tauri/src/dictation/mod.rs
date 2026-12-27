@@ -8,8 +8,8 @@
 //! full-screen windows, and "Clean up with Claude" (4 s at most), always use mode "after".
 //!
 //! Found at run time:
-//! - `sherpa-onnx-c-api.dll` and `onnxruntime.dll`: beside the exe, else `%LOCALAPPDATA%\LifeOS\speech`.
-//! - The model folder: `dictation_model` in `%LOCALAPPDATA%\LifeOS\settings.json`, default below.
+//! - `sherpa-onnx-c-api.dll` and `onnxruntime.dll`: beside the exe, else `%LOCALAPPDATA%\LifeOSDesktop\speech`.
+//! - The model folder: `dictation_model` in `%LOCALAPPDATA%\LifeOSDesktop\settings.json`, default below.
 //!   `silero_vad.onnx` sits in the folder above it.
 //! - The word list: `src-tauri\dictation\start.txt` in the code, and his own lines in `words.txt` of the Life OS folder (own.rs).
 
@@ -62,19 +62,19 @@ fn settings() -> serde_json::Value {
 pub(crate) fn model_dir() -> PathBuf {
     match settings()["dictation_model"].as_str() {
         Some(p) if !p.is_empty() => PathBuf::from(p),
-        _ => local().join(r"LifeOS\speech\sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8"),
+        _ => local().join(r"LifeOSDesktop\speech\sherpa-onnx-nemo-parakeet-tdt-0.6b-v3-int8"),
     }
 }
 
 static FILE_MODE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// One line in `%LOCALAPPDATA%\LifeOS\dictation.log` (the test mode prints it instead).
+/// One line in `%LOCALAPPDATA%\LifeOSDesktop\dictation.log` (the test mode prints it instead).
 pub(crate) fn log(line: &str) {
     if FILE_MODE.load(std::sync::atomic::Ordering::Relaxed) {
         eprintln!("{line}");
         return;
     }
-    let dir = local().join("LifeOS");
+    let dir = local().join("LifeOSDesktop");
     let _ = std::fs::create_dir_all(&dir);
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("dictation.log")) {
         let _ = writeln!(f, "{} {line}", chrono::Local::now().format("%Y-%m-%d %H:%M:%S"));
@@ -334,10 +334,10 @@ impl Pipeline {
     }
 }
 
-/// Keeps each dictation's audio in LifeOS\clips as a 16 kHz wav, to replay with --dictate-file when tuning.
+/// Keeps each dictation's audio in LifeOSDesktop\clips as a 16 kHz wav, to replay with --dictate-file when tuning.
 /// Only with `"dictation_clips": true` in settings.json: never pruned, about 2 MB a minute.
 fn save_clip(audio: &[f32]) {
-    let dir = local().join(r"LifeOS\clips");
+    let dir = local().join(r"LifeOSDesktop\clips");
     let _ = std::fs::create_dir_all(&dir);
     let path = dir.join(format!("{}.wav", chrono::Local::now().format("%Y-%m-%d_%H-%M-%S")));
     let bytes = audio.len() as u32 * 2;

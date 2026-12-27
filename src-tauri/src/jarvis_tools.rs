@@ -1,7 +1,7 @@
 //! What Jarvis may change, and how it is taken back.
 //! Claude names a tool and what to do with it, jarvis.rs asks the user where that is needed, and `run` does it.
 //! Adding is done at once, with Undo. Changing or moving text that exists is only written down: the app does it when
-//! the user presses Yes. Nothing here deletes. Each change is a card file in `%LOCALAPPDATA%\LifeOS\jarvis\cards\`.
+//! the user presses Yes. Nothing here deletes. Each change is a card file in `%LOCALAPPDATA%\LifeOSDesktop\jarvis\cards\`.
 
 use crate::claude::Told;
 use crate::jarvis_more as more;
@@ -32,7 +32,7 @@ pub(crate) fn dir() -> PathBuf {
     // The tests never write among his chats.
     if cfg!(test) && std::env::var_os("LIFEOS_JARVIS_DIR").is_none() { return std::env::temp_dir().join(format!("life-os-jarvis-{}", std::process::id())); }
     std::env::var("LIFEOS_JARVIS_DIR").map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join(r"LifeOS\jarvis"))
+        .unwrap_or_else(|_| PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join(r"LifeOSDesktop\jarvis"))
 }
 
 fn card_path(id: &str) -> R<PathBuf> {

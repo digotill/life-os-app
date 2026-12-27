@@ -1,5 +1,5 @@
 //! What he says is on the disk while he talks, so a crash after 29 minutes loses nothing. One file for each dictation, in
-//! `%LOCALAPPDATA%\LifeOS\talking`: bare 16 kHz sound, 16 bits, about 2 MB a minute. It goes once its words are on the clipboard.
+//! `%LOCALAPPDATA%\LifeOSDesktop\talking`: bare 16 kHz sound, 16 bits, about 2 MB a minute. It goes once its words are on the clipboard.
 //! A file that is still there at the start is what a crash or a sign-out cut off: it becomes text then (`run` in mod.rs).
 
 use std::fs::{self, File};
@@ -12,7 +12,7 @@ const SYNC: Duration = Duration::from_secs(10);
 /// A file that was tried once and is still there took the program down with it. It is not tried again, and goes after this long.
 const TRIED: Duration = Duration::from_secs(14 * 86_400);
 
-pub fn dir() -> PathBuf { super::local().join(r"LifeOS\talking") }
+pub fn dir() -> PathBuf { super::local().join(r"LifeOSDesktop\talking") }
 
 /// The file of the dictation that runs. Without it, as on a full disk, the dictation goes on as before.
 pub struct Keep { file: Option<File>, path: PathBuf, synced: Instant }

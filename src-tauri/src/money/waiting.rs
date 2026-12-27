@@ -1,6 +1,6 @@
 //! The files of a bank that the user downloaded: statements (PDF) and lists of payments (CSV) in Downloads and in `01_Personal\Money`.
 //! The page reads them and offers the payments that Money lacks (src/lib/money/waiting.ts). A file is only read: it is never moved,
-//! changed or deleted. What the page found is kept in `%LOCALAPPDATA%\LifeOS\statements.json`, so each file is looked at once.
+//! changed or deleted. What the page found is kept in `%LOCALAPPDATA%\LifeOSDesktop\statements.json`, so each file is looked at once.
 //! No command here is on the list for the phone (link/table.rs).
 
 use super::R;
@@ -51,7 +51,7 @@ fn folders() -> Vec<PathBuf> {
     let inside = fs::read_dir(&money).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir());
     [crate::review::downloads(), money.clone()].into_iter().chain(inside).collect()
 }
-fn book() -> PathBuf { PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join(r"LifeOS\statements.json") }
+fn book() -> PathBuf { PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join(r"LifeOSDesktop\statements.json") }
 
 /// None when there is no book yet. One that cannot be read is an error: as an empty one it would offer old files again.
 fn looks_in(p: &Path) -> R<Option<Looks>> {
@@ -101,7 +101,7 @@ mod tests {
         for n in ["2026-12-16_Statement (1).pdf", "TransHist.csv", "holiday.pdf", "people.csv", "statement.docx"] { fs::write(down.join(n), n).unwrap(); }
         fs::write(down.join("empty statement.pdf"), "").unwrap();
         fs::write(money.join("TransHist.csv"), "TransHist.csv").unwrap(); // the same one, copied
-        let (all, book) = ([down.clone(), money, d.join("gone")], d.join("LifeOS/statements.json"));
+        let (all, book) = ([down.clone(), money, d.join("gone")], d.join("LifeOSDesktop/statements.json"));
 
         let w = waiting_in(&all, &book).unwrap();
         assert_eq!(w.files.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["2026-12-16_Statement (1).pdf", "TransHist.csv"]);

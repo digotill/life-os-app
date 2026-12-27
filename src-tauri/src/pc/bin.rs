@@ -163,7 +163,7 @@ fn life_in(s: &mut Store, od: &Path, places: &Places, papers: impl Fn() -> HashS
 fn user() -> String { if crate::apps::pretend() { "me".into() } else { crate::pc::activity::real::me().and_then(|id| read::user(&id)).unwrap_or_default() } }
 fn disks() -> Vec<Disk> { crate::pc::storage::disks() }
 /// In a test build the made-up disk "T:" has a made-up user.
-fn places() -> Places { if crate::apps::pretend() { Places::new(r"T:\Users\test\OneDrive", r"T:\Users\test\OneDrive\01_Personal\Life OS", r"T:\Users\test\AppData\Local\LifeOS", r"T:\Users\test") } else { Places::here() } }
+fn places() -> Places { if crate::apps::pretend() { Places::new(r"T:\Users\test\OneDrive", r"T:\Users\test\OneDrive\01_Personal\Life OS", r"T:\Users\test\AppData\Local\LifeOSDesktop", r"T:\Users\test") } else { Places::here() } }
 
 /// The rows of all disks as things. The two halves of a paper of Documents are one.
 fn sort(rows: Vec<read::Row>, places: &Places, papers: &HashSet<u64>) -> Vec<One> {
@@ -401,7 +401,7 @@ mod tests {
     #[test]
     fn the_apps_own_bin_shuts_the_same_things() {
         let b = |from: &str, name: &str| Binned { name: name.into(), from: from.into(), kept: format!("2026-12-20/{from}/{name}"), size: 9, ..Default::default() };
-        let p = Places::new(r"C:\x\OneDrive", r"C:\x\OneDrive\01_Personal\Life OS", r"C:\x\AppData\Local\LifeOS", r"C:\x");
+        let p = Places::new(r"C:\x\OneDrive", r"C:\x\OneDrive\01_Personal\Life OS", r"C:\x\AppData\Local\LifeOSDesktop", r"C:\x");
         let shut = |b: &Binned| shut_in(b, &p, &HashSet::from([9]));
         for (from, name) in [("02_Files/Pictures/Photos/_private/2026", "a.txt"), ("01_Personal/Life OS/_body", "body.md"), ("01_Personal/Life OS", "_app-settings.json"), ("02_Files/Pictures/Photos", "scan.jpg")] { assert!(shut(&b(from, name)), "{from}/{name}"); }
         for (from, name) in [("02_Files/Pictures/Photos/_review", "a.txt"), ("01_Personal/Life OS", "todo.md"), ("03_Gaming/Clips", "a.mp4")] { assert!(!shut(&b(from, name)), "{from}/{name}"); }
@@ -417,7 +417,7 @@ mod tests {
         fs::write(trash.join(&day).join("Pics/scan.jpg"), b"the paper").unwrap();
         let log = trash.join("manifest.md");
         fs::write(&log, format!("{day} 10:00 | move | {} | {day}/Pics/scan.jpg | test\n", od.join("Pics/scan.jpg").to_string_lossy())).unwrap();
-        let p = Places::new(r"C:\x\OneDrive", r"C:\x\OneDrive\01_Personal\Life OS", r"C:\x\AppData\Local\LifeOS", r"C:\x");
+        let p = Places::new(r"C:\x\OneDrive", r"C:\x\OneDrive\01_Personal\Life OS", r"C:\x\AppData\Local\LifeOSDesktop", r"C:\x");
         let mut s = Store::default();
         let go = |s: &mut Store, papers: &[u64]| { life_in(s, &od, &p, || papers.iter().copied().collect()); s.life.values().map(|o| o.shut).collect::<Vec<_>>() };
         assert_eq!(go(&mut s, &[]), [false]);

@@ -2,7 +2,7 @@
 //! model once, `look.rs` turns a picture and a word into 768 numbers each, and the ones that point the same way belong together.
 //! `run.rs` looks at the photos in the background, from their small copies, so it opens no large file and downloads nothing.
 //!
-//! What is known stands in `%LOCALAPPDATA%\LifeOS\things`, never in OneDrive:
+//! What is known stands in `%LOCALAPPDATA%\LifeOSDesktop\things`, never in OneDrive:
 //!   seen.bin   for each photo its key (16 letters) and its numbers, one byte each
 //!   often.json how many photos show each word of words.txt, and the best one
 //! A photo behind the PIN is never looked at, and hiding one takes it out of both (hide.rs calls `forget`).
@@ -41,7 +41,7 @@ pub(crate) fn dir() -> PathBuf { thumbs_dir().with_file_name("things") }
 pub(crate) fn words() -> impl Iterator<Item = &'static str> { include_str!("words.txt").lines().map(str::trim).filter(|w| !w.is_empty()) }
 
 fn lock(dir: &Path) -> R<Saving> {
-    take(lock_named(&format!("Local\\LifeOS-things-{}", dir.to_string_lossy().replace('\\', "/").to_lowercase())), 20_000).ok_or("The photo finder is busy. Try again in a moment.".into())
+    take(lock_named(&format!("Local\\LifeOSDesktop-things-{}", dir.to_string_lossy().replace('\\', "/").to_lowercase())), 20_000).ok_or("The photo finder is busy. Try again in a moment.".into())
 }
 
 // ---- What was seen ----
