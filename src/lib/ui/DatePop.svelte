@@ -5,6 +5,7 @@
 <script module lang="ts">
   import { addDays, addMonths } from "$lib/calendar-time";
   import { parse } from "$lib/plan-logic";
+  import { shared } from "$lib/shell/keep.svelte";
   import { isoDay, prettyDay, readDay, wrongDay } from "./date";
 
   type Param = readonly [value: string | undefined, set: (v: string) => void, min?: string, text?: (v: string) => string];
@@ -25,7 +26,8 @@
   function guard() {
     if (guarded) return;
     guarded = true;
-    addEventListener("submit", (e) => { if (badDay(e.target as Element)) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+    // For every page: one that belonged to the first page with a date would sleep when that page does.
+    shared(() => addEventListener("submit", (e) => { if (badDay(e.target as Element)) { e.preventDefault(); e.stopImmediatePropagation(); } }, true));
   }
 
   export function dateField(el: HTMLInputElement, param: Param) {

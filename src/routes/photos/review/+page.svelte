@@ -168,6 +168,7 @@
     if (pic && how === "drop") breakUp([{ key: big, el: pic }]);
     else if (pic && how === "keep") riseOut(pic);
     if (big) open = gone.has(big) ? nextAfter(shown, shown.findIndex((i) => i.rel === big), gone) : big;
+    const held = l.filter((i) => picked[i.rel]);
     for (const i of l) { going.add(i.rel); delete picked[i.rel]; }
     if (!count) clear();
     problem = "";
@@ -184,7 +185,7 @@
     for (const i of l) delete leaving[i.rel];
     const err = await done;
     for (const i of l) going.delete(i.rel);
-    if (err) { await load(); problem = err; }
+    if (err) { await load(); problem = err; if (!count && !open) for (const i of held) if (items.some((x) => x.rel === i.rel)) { picked[i.rel] = true; selecting = true; } }
     await look();
     busy--;
   }
@@ -307,7 +308,7 @@
   </div>
 {/if}
 
-{#if problem || review.left}<p class="problem" role="alert">{problem || review.left}{#if /PIN/.test(problem)} <a href="/photos?show=private">Set one</a>{/if}</p>{/if}
+{#if problem || review.left}<p class="problem" role="alert">{problem || review.left}{#if /PIN/.test(problem)}{" "}<a class="btn sm" href="/photos?show=private">Set one</a>{/if}</p>{/if}
 {#if !loaded}<div class="hold" role="status" aria-label="Loading the new photos">{#each { length: 12 } as _, n}<span class="skel" style:--n={n}></span>{/each}</div>{/if}
 
 {#if picking && view === "wall"}

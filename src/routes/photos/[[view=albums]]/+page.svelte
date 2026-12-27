@@ -21,6 +21,7 @@
   import { DESKTOP, finds, groupOf, groups as games, sameFile, wordsOf } from "$lib/media/clips-logic";
   import { fromPill, lists, look, looked, made as shotPics, moveLook, onCapture } from "$lib/media/captures.svelte";
   import SearchField from "$lib/media/SearchField.svelte";
+  import Problem from "$lib/ui/Problem.svelte";
   import PhotoSeek from "$lib/media/PhotoSeek.svelte";
   import Memories from "$lib/media/Memories.svelte";
   import InPhoto from "$lib/media/InPhoto.svelte";
@@ -340,7 +341,7 @@
       closing = setTimeout(shut, 5 * 60_000); // the app locks by then too (private.rs)
       pin = pin2 = oldPin = "";
       await loadPrivate();
-      if (first && held) view = waits; // back to the pictures that wait for Hide
+      if (first && (held || goesBack)) view = waits; // back to the pictures that wait for Hide
     } catch (err) { pinErr = String(err); }
   }
   async function lock() { await shut(); await loadPrivate(); }
@@ -475,7 +476,7 @@
     if (!items.length) return;
     const both = filesOf(items); // of a live photo its film too
     for (const c of both) { leaving[c.path] = true; going.add(c.path); }
-    const big = open;
+    const big = open, held = items.filter((c) => picked[c.path]);
     const fallen = how === "bin" && !keep ? breakUp(items.map((c) => ({ key: c.path, el: big < 0 ? boxOf(c.path) : document.querySelector<HTMLElement>(".view [data-flies]") }))) : sleep(GAP / rateOf(prefs.speed));
     dealt(items);
     const job: Promise<unknown> = how === "hide" ? hideThings(items) : how === "unhide" ? unhideThings(items) : view === "review" ? photosReview(items.map((c) => (c as Flagged).rel), keep) : binThings(items);
@@ -490,6 +491,7 @@
     if (err) { problem = err; if (open >= 0) say(err); }
     await fresh(true);
     await loadPrivate();
+    if (err && held.length && !count) { selecting = true; for (const c of held) picked[c.path] = true; } // they are there again, and so is the choice
     if (err) problem = err; // the new list took it away
   }
   const boxOf = (path: string) => tileOf(placeOf.get(path) ?? -1)?.closest<HTMLElement>(".jw");
@@ -502,7 +504,7 @@
   function pick(v: View) {
     const other = (v === "shots") !== (view === "shots");
     if (view === "private") ahead([]);
-    view = v; album = ""; secret = ""; open = -1; pinErr = ""; menu = undefined; clear();
+    view = v; album = ""; secret = ""; open = -1; pinErr = problem = ""; goesBack = false; menu = undefined; clear();
     if (tab !== "albums") stopCaptured();
     if (other) { stop(); fed = false; if (v !== "shots" && loaded) feed(); fresh(); }
     else if (v === "albums") loadCaptured();
@@ -572,7 +574,7 @@
   /** Opens an album: its first photos come out of its cover. "" goes back to the covers, and they go back into it. */
   async function openAlbum(name: string) {
     const land = !name === !album ? undefined : way.leave(name || album, !!name, sheet);
-    album = name; open = -1; clear();
+    album = name; open = -1; problem = ""; clear();
     await tick();
     if (album === name) land?.(sheet);
   }
@@ -591,7 +593,10 @@
     albums = list; // both at once, so the open album never shows empty in between
     album = fresh;
   }
-  const takeOut = (items: Clip[]) => { const rels = items.flatMap((c) => relsOf(c, root)); return (secret ? changeSecret(privateAlbumEdit(secret, { take: rels })) : change(albumTake(album, rels))).then(() => { dealt(items); open = Math.min(open, shown.length - 1); }, () => {}); }; // the big view goes on with the next one
+  const takeOut = (items: Clip[]) => { const rels = items.flatMap((c) => relsOf(c, root)), from = album, inside = secret, cover = albums.find((a) => a.name === from)?.cover ?? ""; return (secret ? changeSecret(privateAlbumEdit(secret, { take: rels })) : change(albumTake(album, rels))).then(() => {
+    dealt(items); open = Math.min(open, shown.length - 1);
+    offerBack("Taken out", many(items.length), async () => { if (inside) await privateAlbumEdit(inside, { add: rels }); else { await albumAdd(from, rels); if (rels.includes(cover)) await albumCover(from, cover); } await Promise.all([loadAlbums(), loadPrivate()]); });
+  }, () => {}); }; // the big view goes on with the next one
   const useCover = (c: Clip) => { const rel = relOf(c.path, root); return (secret ? changeSecret(privateAlbumEdit(secret, { cover: rel })) : change(albumCover(album, rel))).then(() => { dealt([c]); say("This is the cover now"); }, (e) => say(String(e))); };
 
   // ---- Private albums: the same, behind the PIN ----
@@ -700,8 +705,8 @@
     if (!vault.has_pin) return needPin("Hide");
     actOn(chosen(), false, "hide");
   }
-  let waits: View = "library"; // the wall that waits for the first PIN
-  function needPin(what: string) { waits = view; view = "private"; open = -1; pinErr = `Set a PIN first. Then press ${what} once more.`; }
+  let waits: View = "library", goesBack = false; // the wall that waits for the first PIN, also with nothing picked
+  function needPin(what: string) { waits = view; goesBack = true; view = "private"; open = -1; pinErr = `Set a PIN first. Then press ${what} once more.`; }
   // ---- The big view's copy and rename ----
   let video = $state<HTMLVideoElement>();
   let said = $state("");
@@ -818,7 +823,7 @@
   {:else}
   <div>
     <h1 class="page-title rise" class:named={inAlbum || !!secret} style="--d: 40ms">{#if inAlbum}{#key album}<Rename name={album} onrename={renameAlbum} />{/key}{:else if secret}{#key secret}<Rename name={secret} onrename={renameSecret} />{/key}{:else}{title}{/if}</h1>
-    <p class="page-sub rise" role="status" style="--d: 70ms">{open < 0 && said ? said : !ready || wall ? "\u00a0" : searching && onWall ? `${many(shown.length)} with "${q.trim()}"` : inAlbum || (view === "private" && vault.open && shown.length) ? says1(shown) : "\u00a0"}</p>
+    <p class="page-sub rise" class:mute={!said && !inAlbum && view !== "private" && !(searching && onWall)} role="status" style="--d: 70ms">{open < 0 && said ? said : !ready || wall ? "\u00a0" : searching && onWall ? `${many(shown.length)} with "${q.trim()}"` : inAlbum || (view === "private" && vault.open && shown.length) ? says1(shown) : "\u00a0"}</p>
   </div>
   {/if}
   <div class="does rise" class:after={view === "library"} style="--d: 70ms">
@@ -901,7 +906,7 @@
     pic={(p) => { const n = placeOf.get(p) ?? -1; return n < 0 ? "" : picOf(shown[n]); }} onadded={() => (view === "private" ? loadPrivate() : load(true))} onshow={showNew} />
 {/if}
 
-{#if problem}<p class="problem" role="alert">{problem}</p>{/if}
+<Problem text={problem} />
 {#if !ready && stuck}<p class="late" role="status">{stuck === "slow" ? `Reading your ${one}s takes longer than usual.` : `Your ${one}s could not be read.`} <button class="btn sm" onclick={retry}>Try again</button></p>{/if}
 {#if !ready && stuck !== "failed"}<div class="hold" class:even={view === "shots"} role="status" aria-label="Loading your {one}s">{#each { length: 12 } as _, n}<span class="skel" style:--n={n}></span>{/each}</div>{/if}
 
@@ -930,7 +935,7 @@
         <button class="btn sm" onclick={() => sure.hit(`all:${g.key}`, () => actOn(g.items, false))} aria-label={`Move all ${g.key} to the bin`}>{sure.key === `all:${g.key}` ? "Sure?" : "Move all to bin"}</button>
       </span>
     </h3>
-    <p class="why">{why(g.key)}</p>
+    {@const say = why(g.key)}{#if !say.toLowerCase().startsWith(g.key.toLowerCase())}<p class="why">{say}</p>{/if}
   {/if}
 {/snippet}
 
@@ -1010,6 +1015,7 @@
 
 <style>
   .jw { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+  .page-sub.mute { min-width: 0; } /* it says nothing: the buttons have its room */
   .does { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
   .does > .btn, .does :global(.add > .btn) { min-height: 40px; font-size: 14px; }
   .page-head > .does { flex: 10 1 440px; max-width: max-content; flex-wrap: nowrap; } /* the search field gives way first */
@@ -1019,7 +1025,7 @@
   .found { display: flex; align-items: center; gap: 10px; min-height: 40px; margin: 0 2px 8px; font-size: 15px; font-variant-numeric: tabular-nums; }
   .found h2 { min-width: 0; margin: 0; font-size: 24px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .found .btn { margin-left: auto; }
-  .named { white-space: normal; } /* the name of an album may be long */
+  .named { flex: 0 1 auto; min-width: 0; white-space: normal; } /* the name of an album may be long */
   .named :global(.nm) { margin: -2px -6px; }
   .named :global(.rn) { width: min(620px, 50vw); }
   /* A look inside: an album, the pictures to look at, the private ones. */
@@ -1081,7 +1087,7 @@
   .hold.even { grid-template-columns: repeat(auto-fill, minmax(min(300px, 45%), 1fr)); }
   .hold.even .skel { aspect-ratio: 16 / 9; }
   .hold .skel::after { animation-delay: calc(var(--n, 0) * 60ms); }
-  .problem { margin: 0 0 12px; color: var(--accent); font-size: 12px; }
+  .problem { margin: 0 0 12px; color: var(--bad); font-size: 14px; }
   .said { margin-left: auto; font-size: 13.5px; color: var(--ink-soft); white-space: nowrap; }
   .ttl { min-width: 0; }
   /* Dark in both looks: the picture is the only light in the room. */

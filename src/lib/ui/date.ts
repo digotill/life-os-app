@@ -50,3 +50,9 @@ export function wrongDay(text: string, min = "", today = new Date()): string {
   if (v === null) return "This is no date. Try 7 Jan or 7/1.";
   return v && v < min ? `Too early. The first day here is ${prettyDay(min)}.` : "";
 }
+
+/** For the day of a photo, which is never one to come: "28 Dec" typed in January is the December before. */
+export function pastDay(day: string, today = new Date()): string {
+  for (let y = Number(day.slice(0, 4)), n = 0; n < 9; n++, y--) { const d = `${y}${day.slice(4)}`; if (d <= isoDay(today) && isoDay(parse(d)) === d) return d; }
+  return day;
+}

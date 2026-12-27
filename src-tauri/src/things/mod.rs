@@ -18,7 +18,7 @@ use crate::notes::{lock_named, take, write_atomic, Saving};
 use look::LEN;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
-use std::io::Write;
+use std::io::{Seek, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::fs;
@@ -59,9 +59,11 @@ fn add(dir: &Path, new: &[(String, Vec<i8>)]) -> R<()> {
     let mut b = Vec::with_capacity(new.len() * ONE);
     for (k, v) in new.iter().filter(|(k, v)| k.len() == KEY && v.len() == LEN) { b.extend(k.as_bytes()); b.extend(v.iter().map(|x| *x as u8)); }
     let go = || -> std::io::Result<()> {
-        let mut f = fs::OpenOptions::new().append(true).create(true).open(dir.join("seen.bin"))?;
-        let n = f.metadata()?.len();
-        if n % ONE as u64 != 0 { f.set_len(n / ONE as u64 * ONE as u64)?; }
+        // Not `append`: Windows does not let such a file be made shorter (Wine does).
+        let mut f = fs::OpenOptions::new().write(true).create(true).truncate(false).open(dir.join("seen.bin"))?;
+        let whole = f.metadata()?.len() / ONE as u64 * ONE as u64;
+        f.set_len(whole)?;
+        f.seek(std::io::SeekFrom::Start(whole))?;
         f.write_all(&b)
     };
     go().map_err(|e| e.to_string())

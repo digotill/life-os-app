@@ -393,7 +393,7 @@
   // With the last one unpicked the picking is over and the bar goes. Not while a drag runs: it may pick again.
   let pulling = $state(false), had = false;
   $effect(() => { if (picked.length) had = true; else if (had && !pulling) { had = false; untrack(endSelect); } });
-  function endSelect() { selecting = false; picked = []; anchor = ""; asking = false; adding = false; }
+  function endSelect() { selecting = false; picked = []; anchor = ""; asking = false; adding = false; noPin = false; }
   closes(() => at !== undefined || q || selecting || adding, () => { if (selecting || adding) endSelect(); q = ""; if (at !== undefined) leave(); });
   function toggle(n: number, shift: boolean) {
     const from = shift ? shown.findIndex((c) => c.path === anchor) : -1, [a, b] = from >= 0 ? [Math.min(from, n), Math.max(from, n)] : [n, n];
@@ -422,7 +422,6 @@
   async function hide(items: Clip[]) {
     const v = await privateState().catch(() => undefined);
     if (v && !v.has_pin) { noPin = true; return; }
-    noPin = false;
     endSelect();
     return bin(items, () => hideThings(items), false);
   }

@@ -6,7 +6,7 @@
   import { getCurrentWindow } from "@tauri-apps/api/window";
   import { whileShown } from "$lib/shell/keep.svelte";
   import { dateField } from "$lib/ui/DatePop.svelte";
-  import { prettyDay } from "$lib/ui/date";
+  import { pastDay, prettyDay } from "$lib/ui/date";
   import { onBack } from "$lib/ui/back";
   import { lift } from "$lib/ui/pop";
   import { undo } from "$lib/undo.svelte";
@@ -72,6 +72,7 @@
   async function date(files: Put[], day: string) {
     const a = got, n = run;
     if (!a || !day) return;
+    day = pastDay(day);
     problem = "";
     try {
       const d = await photosAddDate(a.undo, files.map((f) => f.path), day);

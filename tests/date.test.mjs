@@ -1,7 +1,7 @@
 process.env.TZ = "Europe/London";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { bareDay, cardDay, readDay, prettyDay, wrongDay } from "../src/lib/ui/date.ts";
+import { bareDay, cardDay, pastDay, readDay, prettyDay, wrongDay } from "../src/lib/ui/date.ts";
 
 test("readDay takes the ways a date is typed and refuses the rest", () => {
   const now = new Date(2026, 11, 22);
@@ -32,4 +32,9 @@ test("the event card says a year only when the day alone would be read as anothe
   assert.equal(cardDay("2026-12-28", now), "Mon 28 Dec");
   assert.equal(cardDay("2027-01-01", now), "Fri 1 Jan");
   for (const v of ["2027-01-30", "2027-08-03", "2028-01-03", "2026-12-24", "2026-01-03"]) assert.equal(readDay(cardDay(v, now), now), v, cardDay(v, now));
+});
+
+test("the day of a photo is never one to come", () => {
+  const jan = new Date(2027, 0, 3);
+  assert.deepEqual(["2027-12-28", "2027-01-03", "2028-02-29", "2025-05-01"].map((d) => pastDay(d, jan)), ["2026-12-28", "2027-01-03", "2024-02-29", "2025-05-01"]);
 });
