@@ -32,6 +32,8 @@ jobs:
       # GitHub's machine runs as an administrator, so the one test that says "not an administrator" cannot pass there.
       - run: cargo test --lib --manifest-path src-tauri/Cargo.toml -- --skip this_process_is_not_admin
       # The steps of the README, on a Windows that never had Life OS: build it, open its window on made-up data, look at it, close it.
+      # An administrator's WebView2 (150 and later) reads its arguments only from this place, not from the environment.
+      - run: reg add HKLM\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments /v life-os.exe /d "--remote-debugging-port=9377" /f
       - run: npm run try -- --check window.png
       - run: if ((Test-Path "$env:LOCALAPPDATA\LifeOS") -or (Test-Path "$env:LOCALAPPDATA\LifeOSDesktop\settings.json")) { throw "the try wrote outside of its copy" }
       - uses: actions/upload-artifact@v4

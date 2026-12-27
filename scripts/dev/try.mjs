@@ -43,7 +43,7 @@ async function main() {
   console.log("\nLife OS is open, with made-up data. Close its window to end it.");
   process.on("SIGINT", () => app.kill());
   let code;
-  if (picture) { try { await look(picture); code = 0; } catch (e) { console.error(e); code = 1; } app.kill(); await ended; } else code = await ended;
+  if (picture) { try { await Promise.race([look(picture), ended.then((c) => { throw new Error(`the app ended by itself, with ${c}`); })]); code = 0; } catch (e) { console.error(e); code = 1; } app.kill(); await ended; } else code = await ended;
   for (let i = 0; i < 20; i++) try { fs.rmSync(copy, { recursive: true, force: true }); break; } catch { await new Promise((r) => setTimeout(r, 500)); } // the web part lets go of its files a moment later
   process.exitCode = code;
 }
@@ -52,7 +52,7 @@ function stop(why) { console.error(`\n${why}`); process.exitCode = 1; }
 /** Through the debug door of the web part: what the page says, and how it looks. */
 async function look(picture) {
   let page;
-  for (let i = 0; i < 60 && !page; i++) {
+  for (let i = 0; i < 120 && !page; i++) {
     await new Promise((r) => setTimeout(r, 1000));
     page = await fetch("http://127.0.0.1:9377/json").then((r) => r.json()).then((l) => l.find((x) => x.type === "page")).catch(() => undefined);
   }
