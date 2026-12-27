@@ -92,7 +92,7 @@
 
 <style>
   .scrim { position: fixed; inset: 0; z-index: 60; display: grid; place-items: center; }
-  .panel { width: min(980px, calc(100vw - 64px)); height: min(760px, calc(100vh - 64px)); display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 12px; padding: 18px 20px 14px; --edge: 20px; border-radius: 22px; outline: none; }
+  .panel { width: min(980px, calc(100vw - 64px)); height: min(760px, calc(100vh - 64px)); display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); gap: 12px; padding: 18px 20px 14px; --edge: 20px; border-radius: 22px; outline: none; }
   header { display: flex; align-items: center; gap: 10px; }
   h2 { margin: 0; font-size: 17px; font-weight: 600; }
   input { flex: 1; }

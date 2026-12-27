@@ -33,6 +33,7 @@
         if (j.glass === true && flat && s["glass.mica"] === "1") d.dataset.glass = "mica";
         d.dataset.bg = flat ? b : "pic";
         if (typeof j.font === "string") d.dataset.font = j.font;
+        if (j.word_glow === false) d.setAttribute("data-bare-words", "");
         if (j.glass_kind === "liquid") d.dataset.look = "liquid";
         if (typeof j.glass_clear === "number") d.style.setProperty("--clear", (50 - j.glass_clear) * 0.62 + "%");
       } catch (e) {}

@@ -14,6 +14,7 @@
   import { leaves } from "$lib/shell/keep.svelte";
   import { prefs, setPref } from "$lib/prefs.svelte";
   import Segmented from "$lib/settings/Segmented.svelte";
+  import Switch from "$lib/settings/Switch.svelte";
   import { choosePalette, palettes, reveal, schemeIsDark, setScheme, theme, type SchemePick } from "$lib/theme.svelte";
 
   let mode = $state<"wall" | "away">("wall"), mine = $state(false); // `mine`: the gallery shows your own pictures
@@ -102,6 +103,7 @@
       <div class="fonts" role="group" aria-label="Font">
         {#each FONTS as f (f.id)}<button aria-pressed={f.id === prefs.font} data-font-of={f.id} style:font-family={`"${f.family}"`} onclick={() => pickFont(f.id)}>{f.label}</button>{/each}
       </div>
+      {#if pic}<div class="glow"><span>Light behind words<small>Only in light mode</small></span><Switch on={prefs.wordGlow} label="Light behind words" onchange={(on) => save("wordGlow", on as never)} /></div>{/if}
       <h2>Glass</h2>
       <Segmented label="Glass" options={GLASSES.map(([v, label]) => ({ v, label }))} value={kindNow()} onchange={(v) => save("glassKind", v as never)} />
       <Slide label="See through" value={clearNow()} oninput={(clear) => (wall.trial = { ...wall.trial, clear })} ondone={kept} />
@@ -160,6 +162,8 @@
   .fonts button { min-height: 40px; padding: 4px 12px; border: 1px solid var(--card-line); border-radius: 999px; font-size: 15px; color: var(--ink-soft); white-space: nowrap; }
   .fonts button[aria-pressed="true"] { border-color: transparent; background: var(--accent); color: var(--accent-ink); }
   @media (hover: hover) and (pointer: fine) { .fonts button:not([aria-pressed="true"]):hover { color: var(--ink); } }
+  .glow { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; margin-top: 10px; }
+  .glow small { display: block; font-size: 13px; line-height: 1.2; color: var(--ink-soft); }
   .say { position: fixed; z-index: 30; left: 50%; bottom: 24px; translate: -50%; margin: 0; padding: 10px 20px; border-radius: 999px; opacity: 0; pointer-events: none; transition: opacity 180ms var(--ease-out); }
   .say.on { opacity: 1; }
   @media (max-width: 720px) {

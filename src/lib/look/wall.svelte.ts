@@ -144,6 +144,7 @@ export function dress() {
   el.dataset.bg = pic ? "pic" : isFlat(id) ? id : "plain";
   el.dataset.look = kindNow();
   el.dataset.font = prefs.font;
+  el.toggleAttribute("data-bare-words", !prefs.wordGlow);
   el.toggleAttribute("data-film", !!wall.scene);
   el.style.setProperty("--clear", clearAs(clearNow()));
 }

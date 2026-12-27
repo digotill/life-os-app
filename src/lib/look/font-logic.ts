@@ -5,9 +5,13 @@
 export const FONTS = [
   { id: "gaegu", label: "Gaegu", family: "Gaegu", file: "" },
   { id: "comic", label: "Comic Sans", family: "Life Comic", file: "comic-relief" },
+  { id: "neue", label: "Comic Neue", family: "Life Neue", file: "comic-neue" },
   { id: "shantell", label: "Shantell Sans", family: "Life Shantell", file: "shantell-sans" },
-  { id: "grandstander", label: "Grandstander", family: "Life Grandstander", file: "grandstander" },
-  { id: "balsamiq", label: "Balsamiq Sans", family: "Life Balsamiq", file: "balsamiq-sans" },
+  { id: "playpen", label: "Playpen Sans", family: "Life Playpen", file: "playpen-sans" },
+  { id: "bubbles", label: "Fuzzy Bubbles", family: "Life Bubbles", file: "fuzzy-bubbles" },
+  { id: "gummy", label: "Sour Gummy", family: "Life Gummy", file: "sour-gummy" },
+  { id: "dyna", label: "DynaPuff", family: "Life Dyna", file: "dynapuff" },
+  { id: "klee", label: "Klee One", family: "Life Klee", file: "klee-one" },
   { id: "inter", label: "Inter", family: "Life Inter", file: "inter" },
 ] as const;
 export type FontId = (typeof FONTS)[number]["id"];

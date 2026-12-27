@@ -3,17 +3,31 @@
    The overrides put the letters as high on their line as Gaegu's: without them a word stands above the middle of its button. */
 @font-face { font-family: "Life Comic"; src: local("Comic Sans MS"), url("./fonts/comic-relief-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
 @font-face { font-family: "Life Comic"; src: local("Comic Sans MS Bold"), url("./fonts/comic-relief-700.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+@font-face { font-family: "Life Neue"; src: url("./fonts/comic-neue-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Life Neue"; src: url("./fonts/comic-neue-700.woff2") format("woff2"); font-weight: 700; font-display: swap; }
 @font-face { font-family: "Life Shantell"; src: url("./fonts/shantell-sans-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
 @font-face { font-family: "Life Shantell"; src: url("./fonts/shantell-sans-700.woff2") format("woff2"); font-weight: 700; font-display: swap; }
-@font-face { font-family: "Life Grandstander"; src: url("./fonts/grandstander-400.woff2") format("woff2"); font-weight: 400; ascent-override: 85.6%; descent-override: 14.2%; font-display: swap; }
-@font-face { font-family: "Life Grandstander"; src: url("./fonts/grandstander-700.woff2") format("woff2"); font-weight: 700; ascent-override: 85.6%; descent-override: 14.2%; font-display: swap; }
-@font-face { font-family: "Life Balsamiq"; src: url("./fonts/balsamiq-sans-400.woff2") format("woff2"); font-weight: 400; ascent-override: 95.6%; descent-override: 24.4%; font-display: swap; }
-@font-face { font-family: "Life Balsamiq"; src: url("./fonts/balsamiq-sans-700.woff2") format("woff2"); font-weight: 700; ascent-override: 95.6%; descent-override: 24.4%; font-display: swap; }
+@font-face { font-family: "Life Playpen"; src: url("./fonts/playpen-sans-400.woff2") format("woff2"); font-weight: 400; ascent-override: 113.3%; descent-override: 37.7%; font-display: swap; }
+@font-face { font-family: "Life Playpen"; src: url("./fonts/playpen-sans-700.woff2") format("woff2"); font-weight: 700; ascent-override: 113.3%; descent-override: 37.7%; font-display: swap; }
+@font-face { font-family: "Life Bubbles"; src: url("./fonts/fuzzy-bubbles-400.woff2") format("woff2"); font-weight: 400; ascent-override: 97.7%; descent-override: 27.3%; font-display: swap; }
+@font-face { font-family: "Life Bubbles"; src: url("./fonts/fuzzy-bubbles-700.woff2") format("woff2"); font-weight: 700; ascent-override: 97.7%; descent-override: 27.3%; font-display: swap; }
+@font-face { font-family: "Life Gummy"; src: url("./fonts/sour-gummy-400.woff2") format("woff2"); font-weight: 400; ascent-override: 97.5%; descent-override: 31.7%; font-display: swap; }
+@font-face { font-family: "Life Gummy"; src: url("./fonts/sour-gummy-700.woff2") format("woff2"); font-weight: 700; ascent-override: 97.5%; descent-override: 31.7%; font-display: swap; }
+@font-face { font-family: "Life Dyna"; src: url("./fonts/dynapuff-400.woff2") format("woff2"); font-weight: 400; ascent-override: 99.5%; descent-override: 20.5%; font-display: swap; }
+@font-face { font-family: "Life Dyna"; src: url("./fonts/dynapuff-700.woff2") format("woff2"); font-weight: 700; ascent-override: 99.5%; descent-override: 20.5%; font-display: swap; }
+@font-face { font-family: "Life Klee"; src: url("./fonts/klee-one-400.woff2") format("woff2"); font-weight: 400; ascent-override: 106.1%; descent-override: 38.7%; font-display: swap; }
+@font-face { font-family: "Life Klee"; src: url("./fonts/klee-one-700.woff2") format("woff2"); font-weight: 700; ascent-override: 106.1%; descent-override: 38.7%; font-display: swap; }
 @font-face { font-family: "Life Inter"; src: url("./fonts/inter-400.woff2") format("woff2"); font-weight: 400; font-display: swap; }
 @font-face { font-family: "Life Inter"; src: url("./fonts/inter-700.woff2") format("woff2"); font-weight: 700; font-display: swap; }
 
 :root[data-font="comic"] { --sans: "Life Comic", "Gaegu", system-ui, sans-serif; }
+:root[data-font="neue"] { --sans: "Life Neue", "Gaegu", system-ui, sans-serif; }
 :root[data-font="shantell"] { --sans: "Life Shantell", "Gaegu", system-ui, sans-serif; }
-:root[data-font="grandstander"] { --sans: "Life Grandstander", "Gaegu", system-ui, sans-serif; }
-:root[data-font="balsamiq"] { --sans: "Life Balsamiq", "Gaegu", system-ui, sans-serif; }
+:root[data-font="playpen"] { --sans: "Life Playpen", "Gaegu", system-ui, sans-serif; }
+:root[data-font="bubbles"] { --sans: "Life Bubbles", "Gaegu", system-ui, sans-serif; }
+:root[data-font="gummy"] { --sans: "Life Gummy", "Gaegu", system-ui, sans-serif; }
+:root[data-font="dyna"] { --sans: "Life Dyna", "Gaegu", system-ui, sans-serif; }
+:root[data-font="klee"] { --sans: "Life Klee", "Gaegu", system-ui, sans-serif; }
 :root[data-font="inter"] { --sans: "Life Inter", "Gaegu", system-ui, sans-serif; }
+/* The narrowest one, a little larger. */
+:root[data-font="dyna"], :root[data-font="dyna"] body { font-size-adjust: ex-height 0.54; }

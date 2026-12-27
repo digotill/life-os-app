@@ -55,6 +55,9 @@ html[data-bg="pic"] :is(.card, .stat, .lead).fill, html[data-bg="pic"] .pane.dye
 html[data-bg="pic"][data-scheme="light"], html[data-bg="pic"] [data-probe][data-scheme="light"] { --ink-soft: oklch(from var(--p) 0.3 min(c, 0.03) h); --ink-faint: oklch(from var(--p) 0.38 min(c, 0.03) h); --gold: oklch(from var(--g) min(l, 0.4) c h); --good: #2c5535; --bad: #83201f; --accent: oklch(from var(--p) min(l, 0.4) c h); --card-line: rgb(0 0 0 / 0.13); }
 html[data-bg="pic"][data-scheme="dark"] { --ink-soft: oklch(from var(--p) 0.8 0.025 h); }
 html[data-bg="pic"][data-palette="graphite"][data-scheme="dark"] { --ink-soft: oklch(0.79 0.012 250); }
+/* In the light, words that lie bare on a picture get a soft light behind them, wide and thin, so it has no edge. "Light behind words" in Settings takes it off. */
+html[data-bg="pic"][data-scheme="light"]:not([data-bare-words]) main { --halo: color-mix(in oklab, var(--bg) 80%, transparent); text-shadow: 0 0 2px var(--halo), 0 0 4px var(--halo), 0 0 7px var(--halo), 0 0 10px var(--halo), 0 0 14px var(--halo), 0 0 20px var(--halo), 0 0 28px var(--halo); }
+html[data-bg="pic"][data-scheme="light"] main :is(.card, .stat, .pane, .btn, .float, .fill, .field, .seg, .banner, .lead, .board) { text-shadow: none; }
 /* What never lies bare on a picture, such as a long list: `pane bare` gives it the same glass there, and nothing on a flat ground. It is as
    wide as the cards beside it. For a page that needs them: `--between`, the room between two columns of glass, and `--pane-x` and `--pane-y`,
    the room in such a pane. On a flat ground there are none of them. */
