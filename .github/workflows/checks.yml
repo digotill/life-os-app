@@ -1,0 +1,32 @@
+name: checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  pages:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run check
+      - run: node --test tests/*.test.mjs
+  rust:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run build # the app takes the built pages in
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: src-tauri }
+      # GitHub's machine runs as an administrator, so the one test that says "not an administrator" cannot pass there.
+      - run: cargo test --lib --manifest-path src-tauri/Cargo.toml -- --skip this_process_is_not_admin

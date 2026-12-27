@@ -1,0 +1,1 @@
+{"page":{"id":"x","name":"Claude","url":"https://status.claude.com"},"components":[],"incidents":[{"id":"i1","name":"Errors on sample requests","status":"investigating","impact":"major","shortlink":"https://stspg.io/x"}],"scheduled_maintenances":[],"status":{"indicator":"major","description":"Partial System Outage"}}

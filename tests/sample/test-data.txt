@@ -1,0 +1,2 @@
+This folder is made-up data for tests. A test window and the test scripts work only on a copy that holds this file,
+so they can never write to the real OneDrive folder. Never copy this file into it.

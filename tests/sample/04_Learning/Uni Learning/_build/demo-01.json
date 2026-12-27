@@ -1,0 +1,23 @@
+{"lessons": [
+  {
+    "id": "1.1",
+    "title": "Python functions",
+    "en": "Python functions",
+    "body": [
+      {"p": "A **function** takes values and returns a value. Use `def` and `return`."}
+    ],
+    "tasks": [],
+    "problems": [
+      {
+        "id": "demo-py-1",
+        "lang": "python",
+        "title": "Add two numbers",
+        "q": "Write `add(a, b)` that returns the sum of `a` and `b`.",
+        "starter": "def add(a, b):\n    # your code\n    pass\n",
+        "tests": "def test_small():\n    assert add(1, 2) == 3\n\ndef test_negative():\n    assert add(-1, 1) == 0, \"-1 + 1 should be 0\"\n",
+        "hint": "Use `return a + b`.",
+        "solution": "def add(a, b):\n    return a + b\n"
+      }
+    ]
+  }
+]}

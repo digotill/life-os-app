@@ -1,0 +1,271 @@
+//! The faces in his photos, for the page People. It all happens on this computer: `models.rs` gets two small models once, `pic.rs` opens a
+//! photo, `find.rs` finds the faces in it, `group.rs` puts the faces of one person together, `book.rs` keeps it with the names he gives,
+//! `run.rs` does the work in the background.
+//!
+//! - A face is private. What is known about it stands in `%LOCALAPPDATA%\LifeOS\faces`, never in OneDrive, and one button deletes it.
+//! - A photo behind the PIN is never looked at, and hiding one takes its faces away (hide.rs calls `forget`).
+//! - The birthday, the gifts and the note of a person are not here but in people.md, see life.rs. The name ties the two together.
+
+mod book;
+pub(crate) use book::rekey;
+mod find;
+mod group;
+mod models;
+mod pic;
+mod run;
+
+pub use run::start;
+
+use crate::library::{key_ok, text, thumbs_dir, with_thumbs, Clip};
+use book::Book;
+use serde::Serialize;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::fs;
+
+type R<T> = Result<T, String>;
+
+/// A stranger is shown from so many photos on, and so many of them at once.
+const SHOWN: (usize, usize) = (3, 60);
+
+pub(crate) fn dir() -> PathBuf { thumbs_dir().with_file_name("faces") }
+
+#[derive(Serialize)]
+pub struct State { on: bool, #[serde(flatten)] now: run::Now }
+
+/// Somebody in the photos. `name` is empty for a stranger.
+#[derive(Serialize, Debug, PartialEq, Clone)]
+pub struct Who { pub id: u32, pub name: String, pub photos: usize, /** the face that shows best */ pub face: String }
+
+#[derive(Serialize, Debug, PartialEq)]
+pub struct Page { pub people: Vec<Who>, /** nobody said who they are */ pub strangers: Vec<Who>, /** "is this the same person?", the likeliest first */ pub ask: Vec<(Who, Who)>, pub hidden: Vec<Who> }
+
+fn page(dir: &Path) -> R<Page> {
+    let (b, seen) = (Book::open(dir)?, book::seen(dir));
+    let mut all: HashMap<u32, (HashSet<&str>, f32, &str)> = HashMap::new();
+    for (face, id) in &b.groups.of {
+        let key = book::key_of(face);
+        let Some(f) = face[key.len()..].strip_prefix(':').and_then(|n| n.parse::<usize>().ok()).and_then(|n| seen.get(key)?.get(n)) else { continue };
+        let one = all.entry(*id).or_insert_with(|| (HashSet::new(), -1.0, ""));
+        one.0.insert(key);
+        if f.g > one.1 || (f.g == one.1 && face.as_str() < one.2) { (one.1, one.2) = (f.g, face); }
+    }
+    let who = |id: u32| all.get(&id).map(|(keys, _, face)| Who { id, name: b.said.names.get(&id).cloned().unwrap_or_default(), photos: keys.len(), face: (*face).into() });
+    let mut everyone: Vec<Who> = all.keys().filter_map(|id| who(*id)).collect();
+    everyone.sort_by(|a, b| b.photos.cmp(&a.photos).then(a.id.cmp(&b.id)));
+    let (hidden, rest): (Vec<_>, Vec<_>) = everyone.into_iter().partition(|w| b.said.hidden.contains(&w.id));
+    let (people, mut strangers): (Vec<_>, Vec<_>) = rest.into_iter().partition(|w| !w.name.is_empty());
+    strangers.retain(|w| w.photos >= SHOWN.0);
+    strangers.truncate(SHOWN.1);
+    let named = |id: &u32| b.said.names.contains_key(id);
+    let ask = b.groups.ask.iter().filter(|(x, y, _)| named(x) != named(y) && !b.said.hidden.contains(x) && !b.said.hidden.contains(y))
+        .filter_map(|(x, y, _)| { let (x, y) = if named(x) { (x, y) } else { (y, x) }; Some((who(*x)?, who(*y)?)) }).filter(|(_, y)| y.photos > 1).take(6).collect();
+    Ok(Page { people, strangers, ask, hidden })
+}
+
+/// Changes the book with its lock held. Gives the count it has then: Undo works as long as it is still that one.
+fn change<T>(dir: &Path, f: impl FnOnce(&mut Book) -> R<T>) -> R<(T, u32)> {
+    let _one = book::lock(dir)?;
+    let mut b = Book::open(dir)?;
+    let was = (b.said.clone(), b.groups.clone());
+    let done = f(&mut b)?;
+    b.save(dir)?;
+    *BACK.lock().unwrap_or_else(|e| e.into_inner()) = Some((b.said.rev, was.0, was.1));
+    Ok((done, b.said.rev))
+}
+static BACK: Mutex<Option<(u32, book::Said, book::Groups)>> = Mutex::new(None);
+
+fn back(dir: &Path, rev: u32) -> R<()> {
+    const LATE: &str = "Something else changed since. Nothing was taken back.";
+    let _one = book::lock(dir)?;
+    let mut b = Book::open(dir)?;
+    let mut last = BACK.lock().unwrap_or_else(|e| e.into_inner());
+    if b.said.rev != rev || last.as_ref().is_none_or(|l| l.0 != rev) { return Err(LATE.into()); }
+    let (_, said, groups) = last.take().ok_or(LATE)?;
+    // Photos that were hidden meanwhile do not come back with it.
+    let seen = book::seen(dir);
+    let there = |f: &String| seen.contains_key(book::key_of(f));
+    b = Book { said, groups };
+    b.said.is.retain(|f, _| there(f));
+    b.said.not.retain(|f, _| there(f));
+    b.groups.of.retain(|f, _| there(f));
+    b.said.rev = rev;
+    b.save(dir)
+}
+
+/// Photos were hidden or went: their faces go too. `thumbs` stands beside the folder of the faces.
+pub(crate) fn forget(thumbs: &Path, keys: &HashSet<&str>) {
+    let d = thumbs.with_file_name("faces");
+    if !d.is_dir() { return; }
+    let _one = book::lock(&d);
+    let _ = book::only(&d, &|k| !keys.contains(k));
+    // Undo must not know them any more either.
+    if let Some((_, s, g)) = BACK.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+        let there = |f: &String| !keys.contains(book::key_of(f));
+        s.is.retain(|f, _| there(f));
+        s.not.retain(|f, _| there(f));
+        g.of.retain(|f, _| there(f));
+    }
+}
+
+/// A person has a new name in people.md.
+pub(crate) fn renamed(old: &str, new: &str) {
+    let d = dir();
+    if !d.join("said.json").is_file() || old == new { return; }
+    if Book::open(&d).is_ok_and(|mut b| b.rename(old, new)) { let _ = change(&d, |b| { b.rename(old, new); Ok(()) }); }
+}
+
+/// The small picture of a face: made when it is asked for, beside the small copies of the photos and under the key of its photo.
+fn face_file(dir: &Path, thumbs: &Path, face: &str, library: &dyn Fn(&str) -> Option<Clip>) -> R<PathBuf> {
+    let (key, n) = face.split_once(':').filter(|(k, n)| key_ok(k) && n.len() < 4 && n.bytes().all(|b| b.is_ascii_digit())).ok_or("Bad face")?;
+    let out = thumbs.join(format!("{key}-face-{n}.jpg"));
+    if out.is_file() { return Ok(out); }
+    const GONE: &str = "That photo is not there any more";
+    let at = book::seen(dir).get(key).and_then(|f| f.get(n.parse::<usize>().ok()?)).map(|f| f.b).ok_or(GONE)?;
+    let c = library(key).ok_or(GONE)?;
+    let part = crate::previews::part_of(&out);
+    let half = part.with_extension("look.jpg");
+    let jpg = crate::review::with_com(|| pic::open(&c, thumbs, &half).and_then(|p| pic::cut(&p, at))).ok_or("That photo cannot be opened")?;
+    fs::write(&part, jpg).map_err(|e| e.to_string())?;
+    crate::previews::put(&part, &out)?;
+    // Hidden while it was made: it goes too.
+    if !Path::new(&c.path).is_file() { let _ = fs::remove_file(&out); return Err(GONE.into()); }
+    crate::hide::kept(key, &out)?;
+    Ok(out)
+}
+
+/// Deletes all that is known about faces. The two models stay, there is nothing of him in them.
+fn clear(dir: &Path, thumbs: &Path) -> R<()> {
+    *BACK.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    if dir.is_dir() {
+        let _one = book::lock(dir)?;
+        let _ = fs::remove_file(dir.join("on")); // the work stops
+        for e in fs::read_dir(dir).map_err(|e| e.to_string())?.flatten() { crate::previews::patient(|| fs::remove_file(e.path())).map_err(|e| format!("Not all of it could be deleted. {e}"))?; }
+        let _ = fs::remove_dir(dir);
+    }
+    for e in fs::read_dir(thumbs).into_iter().flatten().flatten() {
+        if e.file_name().to_string_lossy().get(16..).is_some_and(|n| n.starts_with("-face-")) { let _ = fs::remove_file(e.path()); }
+    }
+    Ok(())
+}
+
+#[tauri::command(async)]
+pub fn faces_state() -> State { let d = dir(); State { on: run::on(&d), now: run::now(&d) } }
+
+/// Begins, or goes on. The program in the background sees it within seconds.
+#[tauri::command(async)]
+pub fn faces_start() -> R<()> {
+    let d = dir();
+    fs::create_dir_all(&d).and_then(|()| fs::write(d.join("on"), "")).map_err(|e| e.to_string())
+}
+
+#[tauri::command(async)]
+pub fn faces_stop() -> R<()> { match fs::remove_file(dir().join("on")) { Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()), _ => Ok(()) } }
+
+#[tauri::command(async)]
+pub fn faces_clear() -> R<()> { clear(&dir(), &thumbs_dir()) }
+
+#[tauri::command(async)]
+pub fn faces_page() -> R<Page> { page(&dir()) }
+
+#[tauri::command(async)]
+pub fn faces_photos(app: tauri::AppHandle, id: u32) -> R<Vec<Clip>> {
+    let b = Book::open(&dir())?;
+    let faces = b.faces(id);
+    let keys: HashSet<&str> = faces.iter().map(|f| book::key_of(f)).collect();
+    let list = crate::photos::kept_library(false).ok_or("Your photos could not be read.")?;
+    crate::photos::allow(&app);
+    let t = thumbs_dir();
+    Ok(with_thumbs(list.into_iter().filter(|c| keys.contains(c.key.as_str())).collect(), &t, &crate::previews::there(&t)))
+}
+
+/// Where the small picture of a face is.
+#[tauri::command(async)]
+pub fn faces_face(app: tauri::AppHandle, face: String) -> R<String> {
+    let t = thumbs_dir();
+    let f = face_file(&dir(), &t, &face, &|k| crate::photos::kept_library(false)?.into_iter().find(|c| c.key == k))?;
+    let _ = tauri::Manager::asset_protocol_scope(&app).allow_file(&f);
+    Ok(text(&f))
+}
+
+/// He says who it is. Somebody new gets a line in people.md first. Gives the number of the group and the count for Undo.
+#[tauri::command(async)]
+pub fn faces_name(id: u32, name: String) -> R<(u32, u32)> {
+    let name = crate::life::known_as(&name)?;
+    change(&dir(), |b| b.name(id, &name))
+}
+#[tauri::command(async)]
+pub fn faces_same(a: u32, b: u32, yes: bool) -> R<u32> { change(&dir(), |x| x.same(a, b, yes)).map(|x| x.1) }
+/// These photos do not show this person.
+#[tauri::command(async)]
+pub fn faces_not(id: u32, keys: Vec<String>) -> R<u32> { change(&dir(), |b| { b.not(id, &keys.into_iter().collect()); Ok(()) }).map(|x| x.1) }
+#[tauri::command(async)]
+pub fn faces_hide(id: u32, on: bool) -> R<u32> { change(&dir(), |b| b.hide(id, on)).map(|x| x.1) }
+/// The person was deleted: the faces are strangers again.
+#[tauri::command(async)]
+pub fn faces_unname(name: String) -> R<u32> { change(&dir(), |b| { b.unname(&name); Ok(()) }).map(|x| x.1) }
+#[tauri::command(async)]
+pub fn faces_back(rev: u32) -> R<()> { back(&dir(), rev) }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use book::tests::{kept, tmp};
+
+    fn key(n: u32) -> String { format!("{n:016x}") }
+    /// Twelve photos: three people with four each. Sorted.
+    fn filled(name: &str) -> PathBuf {
+        let d = tmp(name).join("faces");
+        fs::create_dir_all(&d).unwrap();
+        book::add(&d, &(0..12).map(|n| (key(n), vec![kept(n % 3, n)])).collect::<Vec<_>>()).unwrap();
+        run::sort(&d).unwrap();
+        d
+    }
+
+    /// One test: Undo is one for the whole program.
+    #[test]
+    fn a_name_can_be_taken_back_and_a_hidden_photo_never_returns() {
+        let d = filled("page");
+        let p = page(&d).unwrap();
+        assert!(p.people.is_empty() && p.strangers.len() == 3 && p.strangers.iter().all(|w| w.photos == 4 && w.name.is_empty()));
+        let (mum, _) = change(&d, |b| b.name(p.strangers[0].id, "Mum")).unwrap();
+        let q = page(&d).unwrap();
+        assert_eq!((q.people[0].name.as_str(), q.people[0].id, q.strangers.len()), ("Mum", mum, 2));
+        let (_, rev) = change(&d, |b| { let k = b.faces(mum).iter().map(|f| book::key_of(f).to_string()).take(2).collect(); b.not(mum, &k); Ok(()) }).unwrap();
+        assert_eq!(page(&d).unwrap().people[0].photos, 2);
+        // A photo of hers goes behind the PIN, then he presses Undo.
+        let gone = book::key_of(&Book::open(&d).unwrap().faces(mum)[0]).to_string();
+        forget(&d.with_file_name("thumbs"), &HashSet::from([gone.as_str()]));
+        back(&d, rev).unwrap();
+        assert_eq!(page(&d).unwrap().people[0].photos, 3);
+        for e in fs::read_dir(&d).unwrap().flatten() { assert!(!fs::read_to_string(e.path()).unwrap().contains(&gone)); }
+        assert!(back(&d, rev).is_err(), "only once");
+        // Somebody he does not want to see, and all of it deleted.
+        let (_, rev) = change(&d, |b| b.hide(q.strangers[0].id, true)).unwrap();
+        assert_eq!((page(&d).unwrap().strangers.len(), page(&d).unwrap().hidden.len()), (1, 1));
+        let t = d.with_file_name("thumbs");
+        fs::create_dir_all(&t).unwrap();
+        for f in [format!("{}-face-0.jpg", key(1)), format!("{}.jpg", key(1))] { fs::write(t.join(f), "x").unwrap(); }
+        clear(&d, &t).unwrap();
+        assert!(!d.exists() && fs::read_dir(&t).unwrap().count() == 1 && back(&d, rev).is_err());
+        assert!(page(&d).unwrap().strangers.is_empty());
+        fs::remove_dir_all(d.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_face_has_a_small_picture_under_the_key_of_its_photo() {
+        let d = filled("face");
+        let t = d.with_file_name("thumbs");
+        fs::create_dir_all(&t).unwrap();
+        let f = t.join("photo.jpg");
+        fs::write(&f, crate::review::with_com(|| crate::pc::bin::jpeg(&vec![90; 300 * 200 * 3], 300, 200).unwrap())).unwrap();
+        let clip = |k: &str| (k == key(4)).then(|| Clip { named: String::new(), game: String::new(), name: String::new(), path: text(&f), size: 0, mtime: 0, key: k.into(), thumb: String::new(), cloud: false, small: false });
+        let made = face_file(&d, &t, &format!("{}:0", key(4)), &clip).unwrap();
+        assert_eq!(made, t.join(format!("{}-face-0.jpg", key(4))));
+        assert!(crate::photos::jpeg_size(&fs::read(&made).unwrap()).is_some());
+        for bad in [format!("{}:0", key(5)), format!("{}:9", key(4)), r"..\..\x:0".into(), key(4)] { assert!(face_file(&d, &t, &bad, &clip).is_err(), "{bad}"); }
+        assert_eq!(fs::read_dir(&t).unwrap().count(), 3, "the photo, the face and the mark of previews.rs, no half one");
+        fs::remove_dir_all(d.parent().unwrap()).unwrap();
+    }
+}

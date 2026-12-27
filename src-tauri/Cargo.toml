@@ -1,0 +1,75 @@
+[package]
+name = "life-os"
+version = "18.1.0"
+description = "Life OS"
+authors = ["digotill"]
+edition = "2024"
+
+# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[lib]
+# The `_lib` suffix may seem redundant but it is necessary
+# to make the lib name unique and wouldn't conflict with the bin name.
+# This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
+name = "life_os_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "protocol-asset"] }
+tauri-plugin-single-instance = "2"
+window-vibrancy = "0.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+notify = "8"
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation", "Win32_Security_Cryptography", "Win32_Storage_FileSystem", "Win32_System_Threading", "Win32_System_LibraryLoader", "Win32_System_Console", "Win32_System_Diagnostics_ToolHelp", "Win32_System_ProcessStatus",
+    "Win32_System_DataExchange", "Win32_System_Memory", "Win32_System_Ole",
+    # the PC section: capture, start-up apps, updates
+    "Win32_Graphics_Gdi", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_JobObjects", "Win32_System_Pipes", "Win32_System_Registry",
+    "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell",
+    # what the PC is doing now, and where its room went
+    "Wdk_System_SystemInformation", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_System_Performance", "Win32_System_Power", "Win32_System_SystemInformation", "Win32_System_RemoteDesktop", "Win32_System_Com",
+] }
+cpal = "0.18"
+fancy-regex = "0.21"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+ureq = { version = "3", features = ["json"] }
+sha2 = "0.11.3"
+base64 = "0.23.1"
+# Runs the two models that find and compare faces (src/faces). Plain Rust, no DLL. `random` is for a layer of the second one.
+rten = { version = "0.28", default-features = false, features = ["onnx_format", "random"] }
+rten-tensor = "0.28"
+trash = "5" # the Windows Recycle Bin
+zip = { version = "9", default-features = false, features = ["deflate"] } # backups of the Life OS folder
+getrandom = "0.3"
+url = "2"
+httparse = "1" # reads the phone link's request heads; already built as part of Tauri
+mlua = { version = "0.11", features = ["luajit", "vendored"] }
+webview2-com = "0.39" # the web view's memory level, which Tauri does not expose
+windows-core = "0.62" # the #[implement] macro names this crate
+windows-numerics = "0.3"
+windows = { version = "0.62", features = [
+  "System", "UI_Composition", "UI_Composition_Desktop", "UI_ViewManagement", "Win32_System_WinRT", "Win32_System_WinRT_Composition", # the blur of Windows behind the pill
+  "Win32_Devices_Display", "Graphics_Capture", "Graphics_DirectX_Direct3D11", "Win32_Graphics_Imaging", "Win32_System_WinRT_Direct3D11", "Win32_System_WinRT_Graphics_Capture",
+  "Win32_Devices_DeviceAndDriverInstallation", "Win32_Devices_FunctionDiscovery", "Win32_Devices_Properties",
+  "Win32_Graphics_Direct2D_Common", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11",
+  "Win32_Graphics_DirectComposition", "Win32_Graphics_DirectWrite", "Win32_Graphics_Dwm",
+  "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi", "Win32_Media_Audio_Endpoints", "Win32_Storage_FileSystem",
+  "Win32_Globalization", "Win32_System_Com", "Win32_System_Com_StructuredStorage", "Win32_System_LibraryLoader", "Win32_System_Power", "Win32_System_Threading", "Win32_System_Variant",
+  "Win32_UI_Accessibility", "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_Shell_Common", "Win32_UI_Shell_PropertiesSystem", "Win32_UI_WindowsAndMessaging",
+  "ApplicationModel", "ApplicationModel_Core", "Foundation_Collections", "Management_Deployment", "Networking_Connectivity", "Win32_System_Registry", "Win32_System_SystemInformation", # the app list
+  "Win32_System_Ole", "Win32_System_TaskScheduler", # start-up: shortcuts and tasks
+  "Data_Pdf", "Storage_Streams", # the pages of a PDF in Documents
+  "Foundation", "Media_Control", # what plays in any player
+  "Win32_System_RemoteDesktop", "Win32_System_SystemServices", "Win32_System_Shutdown", # Win+L and a dark screen
+] }
+
+
+# Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
+[profile.release]
+opt-level = 3
+panic = "abort"
+strip = true

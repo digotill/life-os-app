@@ -1,0 +1,26 @@
+# Category rules
+- GREEN KETTLE → Fast food and takeaway
+- BASKETTO → Groceries
+- LARDERLY → Groceries
+- CO MART → Groceries
+- CORNER SHOP → Groceries
+- COFFEE → Eating out
+- LANTERN HOUSE → Eating out
+- BURGER BARN → Fast food and takeaway
+- SPOONDASH → Fast food and takeaway
+- TRAMLINE → Transport
+- RAILHOPPER → Transport
+- CLOUDBOX → Subscriptions
+- FILM CLUB → Subscriptions
+- PIXELPLAY → Gaming
+- PILLBOX → Pharmacy
+- FILMWORLD → Fun
+- CLOTHBARN → Shopping
+- PARCELHUT → Shopping
+- ACME LTD → Income
+- Example Works → Income
+- DD ACORN FUND → Savings
+- BP ACORN FUND → Savings
+- INTERNET TRANSFER → Transfers
+- CASH MACHINE → Other
+- Robin Sample → Gifts

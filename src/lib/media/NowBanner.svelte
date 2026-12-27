@@ -1,0 +1,151 @@
+<!-- The top of Music: what plays, in the colours of its cover, with the buttons its player allows. Our own player has a place that can be
+     moved, Shuffle, Repeat and a volume of its own. Nothing plays: a low one with one calm line, or the last song with "Go on" while its
+     player is open. `tall`: something played last time, so the page keeps the room until the players have answered.
+     The place of another player is counted here, once a second, from what Windows said last. -->
+<script lang="ts">
+  import { onPhone } from "$lib/phone";
+  import Select from "$lib/ui/Select.svelte";
+  import { whileShown } from "$lib/shell/keep.svelte";
+  import { clock } from "./lib-logic";
+  import { now } from "./now.svelte";
+  import { byLine, namesOf, placeNow } from "./play-logic";
+  import { OWN, player } from "./own.svelte";
+  import Sleeve from "./Sleeve.svelte";
+  import Art from "$lib/art/Art.svelte";
+
+  let { tall = false }: { tall?: boolean } = $props();
+  whileShown(() => now.watch());
+  $effect(() => now.own(player.playing));
+
+  const p = $derived(now.one), own = $derived(p?.id === OWN), radio = $derived(own && player.kind === "radio");
+  let held = { pic: "", tint: "" }; // the last ones that were ready
+  const look = $derived.by(() => { const l = now.lookOf(p); return l.ready ? (held = l) : held; });
+  let at = $state(Date.now());
+  $effect(() => {
+    if (!p?.playing || own || !p.len) return;
+    at = Date.now();
+    const t = setInterval(() => (at = Date.now()), 1000);
+    return () => clearInterval(t);
+  });
+  const place = $derived(!p ? 0 : own ? p.pos : placeNow(p, Math.max(at, p.at)));
+  const from = $derived(radio ? "on" : own ? "from" : "in");
+  const line = $derived(p?.playing ? "Playing" : now.list.some((o) => o.playing) ? "Paused, last" : "Nothing plays now, last");
+  const problem = $derived(own ? player.problem : now.problem);
+  const press = (what: "play" | "pause" | "next" | "prev") => { if (p) now.press(p.id, what).catch(() => {}); };
+  // A drag with the mouse leaves no focus on a slider, or the keys would act on it.
+  const letGo = (e: PointerEvent) => (e.currentTarget as HTMLElement).blur();
+</script>
+
+<section class="banner pane selfglass dyed rise" class:low={now.known ? !p : !tall} style={look.tint} data-tell="What plays on this PC, with its buttons." aria-label={p ? `${p.playing ? "Playing now" : "Last"}: ${p.title || p.app}` : "Music"} aria-busy={!now.known}>
+  <div class="who">
+    {#if p}
+      <div class="top">
+        <span>{line} {from}</span>
+        {#if now.list.length > 1}<Select class="sm" label="Player" value={p.id} options={namesOf(now.list)} onchange={(id) => (now.pick = id)} />{:else}<b>{p.app}</b>{/if}
+      </div>
+      <h2 class:long={(p.title || p.app).length > 22}>{p.title || p.app}</h2>
+      <p role="status">{#if problem}{problem}{:else if radio && player.waiting}<span class="late">Waiting for the station…</span>{:else}{byLine(p)}{/if}</p>
+      <div class="place">
+        {#if p.len}
+          <span>{clock(place)}</span>
+          {#if own}<input type="range" min="0" max={p.len} step="1" value={place} style:--at={place / p.len} aria-label="Place in the song" aria-valuetext="{clock(place)} of {clock(p.len)}" oninput={(e) => player.seek(+e.currentTarget.value)} onpointerup={letGo} />
+          {:else}<span class="bar"><i style:transform="scaleX({place / p.len})"></i></span>{/if}
+          <span>{clock(p.len)}</span>
+        {/if}
+      </div>
+      <div class="keys">
+        {#if own && !radio}<button class="k" class:on={player.shuffle} aria-label="Shuffle" aria-pressed={player.shuffle} onclick={() => player.setShuffle(!player.shuffle)}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h3.4c1.4 0 2.4.6 3.2 1.8l3.2 6.4c.7 1.2 1.7 1.8 3.1 1.8H20M4 17h3.4c1.4 0 2.4-.6 3.2-1.8M13.8 8.8C14.5 7.6 15.5 7 16.9 7H20M17.6 4.4L20.2 7l-2.6 2.6M17.6 14.4l2.6 2.6-2.6 2.6" /></svg></button>{/if}
+        {#if p.can.prev}<button class="k" aria-label="Previous song" onclick={() => press("prev")}><svg class="fill" viewBox="0 0 24 24" aria-hidden="true"><path d="M18.5 6.3v11.4L9.2 12zM6 6h2.3v12H6z" /></svg></button>{/if}
+        {#if p.playing ? p.can.pause : p.can.play}
+          <button class="go" aria-label={p.playing ? "Pause" : `Go on with ${p.title || p.app}`} onclick={() => press(p.playing ? "pause" : "play")}>
+            <svg class="fill" viewBox="0 0 16 16" aria-hidden="true"><path d={p.playing ? "M4 3.2h2.8v9.6H4zM9.2 3.2H12v9.6H9.2z" : "M5 3.2v9.6L12.6 8z"} /></svg>
+            <span class="words"><span class:off={!p.playing}>Pause</span><span class:off={p.playing}>Go on</span></span>
+          </button>
+        {/if}
+        {#if p.can.next}<button class="k" aria-label="Next song" onclick={() => press("next")}><svg class="fill" viewBox="0 0 24 24" aria-hidden="true"><path d="M5.5 6.3v11.4l9.3-5.7zM15.7 6H18v12h-2.3z" /></svg></button>{/if}
+        {#if own && !radio}<button class="k" class:on={player.repeat !== "off"} aria-label={player.repeat === "one" ? "Repeat this song" : "Repeat"} aria-pressed={player.repeat !== "off"} onclick={() => player.turnRepeat()}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 11.5V10c0-2 1.2-3 3-3h10.2M16 4.4L18.6 7 16 9.6M19 12.5V14c0 2-1.2 3-3 3H5.8M8 14.4L5.4 17 8 19.6" />{#if player.repeat === "one"}<path class="one" d="M11 10.7l1.3-.8v4.3" />{/if}</svg></button>{/if}
+        {#if own && !onPhone()}<label class="vol"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 9.8h3L12 6v12l-4.5-3.8h-3zM15.5 9.4c1.5 1.5 1.5 3.7 0 5.2M18 7c2.9 2.9 2.9 7.1 0 10" /></svg><input type="range" min="0" max="100" value={player.volume} style:--at={player.volume / 100} aria-label="Volume of this player" oninput={(e) => player.setVolume(+e.currentTarget.value)} onpointerup={letGo} /></label>{/if}
+      </div>
+    {:else if now.known}
+      <h2>Music</h2>
+      <p>{onPhone() ? "Nothing plays on this phone." : "Nothing plays now."}</p>
+    {/if}
+  </div>
+  <div class="beside art-host" data-scheme="dark">
+    <div class="room"><Art name="scenes/music" width={600} /></div>
+    {#if p && look.pic}<div class="own"><Sleeve name={p.title || p.app} src={look.pic} /></div>{/if}
+  </div>
+</section>
+
+<style>
+  /* The ground, the height and the letters are those of Banner.svelte, so the tabs of Media change without a move. */
+  .banner {
+    overflow-anchor: none; /* its words change in a box that keeps its height: the page must not hold on to them */
+    --deep: oklch(from var(--p) 0.27 min(c, 0.085) h); --dye: var(--deep); --focus: #fff;
+    container-type: inline-size; position: relative; display: flex; align-items: stretch; justify-content: space-between; gap: 32px; height: clamp(300px, 36vh, 400px); margin-bottom: 28px; padding: 24px 40px 26px;
+    border-radius: 26px; overflow: hidden; isolation: isolate; color: #fff; background: var(--deep); box-shadow: var(--shadow), 0 26px 50px -30px var(--deep);
+  }
+  @keyframes come { from { opacity: 0; } }
+  .who { flex: 1; min-width: 0; max-width: 680px; display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-end; }
+  .top { display: flex; align-items: center; gap: 9px; min-width: 0; max-width: 100%; min-height: 28px; font-size: 13px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: rgb(255 255 255 / 0.86); --sel-bg: rgb(255 255 255 / 0.18); }
+  .top > span { flex: none; }
+  .top b { font-weight: 700; color: #fff; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .top :global(.sel) { min-width: 0; color: #fff; letter-spacing: 0; text-transform: none; }
+  h2 { max-width: 100%; margin: 4px 0 2px; font-family: var(--serif); font-style: italic; font-weight: 400; font-size-adjust: none; font-size: 60px; line-height: 1.12; letter-spacing: -0.01em; text-wrap: balance; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; padding-right: 0.08em; }
+  h2.long { font-size: 38px; }
+  p { max-width: 100%; min-height: 1.4em; margin: 0; font-size: 17px; line-height: 1.4; color: rgb(255 255 255 / 0.92); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .late { animation: come 200ms var(--ease-out) 900ms backwards; }
+  .place { display: flex; align-items: center; gap: 12px; width: min(460px, 100%); height: 24px; margin-top: 8px; font-size: 13.5px; font-variant-numeric: tabular-nums; color: rgb(255 255 255 / 0.9); }
+  .place > span:not(.bar) { min-width: 4ch; }
+  .bar { position: relative; flex: 1; height: 5px; border-radius: 99px; overflow: hidden; background: rgb(255 255 255 / 0.28); }
+  .bar i { position: absolute; inset: 0; border-radius: inherit; background: #fff; transform-origin: left; }
+
+  .keys { display: flex; align-items: center; gap: 6px; min-height: 46px; margin-top: 12px; }
+  .k { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; color: #fff; transition: transform 140ms var(--ease-out), background-color 140ms var(--ease-out); }
+  .k:active { transform: scale(0.94); }
+  .k.on { background: rgb(255 255 255 / 0.24); }
+  svg { fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+  svg.fill { fill: currentColor; stroke: none; }
+  .k svg { width: 24px; height: 24px; }
+  .one { stroke-width: 1.7; }
+  .go { display: inline-flex; align-items: center; gap: 9px; min-height: 46px; margin: 0 4px; white-space: nowrap; padding: 8px 24px 8px 20px; border-radius: 999px; font-size: 18px; font-weight: 700; background: #fff; color: var(--deep); box-shadow: 0 10px 24px -12px rgb(0 0 0 / 0.6); transition: transform 140ms var(--ease-out); outline-offset: 3px; }
+  .keys > .go:first-child { margin-left: 0; }
+  .keys > .k:first-child { margin-left: -11px; } /* its drawing stands under the words, not its round ground */
+  .go svg { width: 18px; }
+  .go:active { transform: scale(0.97); }
+  .words { display: grid; }
+  .words > * { grid-area: 1 / 1; }
+  .off { visibility: hidden; }
+  @media (hover: hover) and (pointer: fine) { .k:hover { background: rgb(255 255 255 / 0.16); } .k.on:hover { background: rgb(255 255 255 / 0.32); } .go:hover { transform: translateY(-1px); } .go:hover:active { transform: scale(0.97); } }
+  .vol { display: flex; align-items: center; gap: 8px; margin-left: 14px; }
+  .vol svg { width: 22px; height: 22px; }
+  .vol input { width: 96px; }
+  .banner input { flex: 1; min-width: 0; height: 24px; margin: 0; appearance: none; background: none; cursor: pointer; }
+  .banner input::-webkit-slider-runnable-track { height: 5px; border-radius: 99px; background: linear-gradient(90deg, #fff calc(var(--at) * 100%), rgb(255 255 255 / 0.28) 0); }
+  .banner input::-webkit-slider-thumb { appearance: none; width: 15px; height: 15px; margin-top: -5px; border-radius: 50%; background: #fff; box-shadow: 0 2px 6px rgb(0 0 0 / 0.35); }
+
+  /* Nothing plays: the room of the music and one line, no more (the user). */
+  .low { height: 150px; }
+  .beside { flex: none; position: relative; width: clamp(240px, 42%, 600px); margin: -24px -40px -26px 0; }
+  .room { position: absolute; inset: 0; }
+  .room :global(.art), .room :global(svg) { height: 100%; aspect-ratio: auto; }
+  .own { position: absolute; left: -24px; bottom: 34px; height: 52%; aspect-ratio: 1; border-radius: 12px; box-shadow: 0 22px 44px -18px rgb(0 0 0 / 0.75), 0 0 0 1px rgb(255 255 255 / 0.12); }
+  @container (max-width: 820px) { .own { display: none; } .vol { margin-left: 4px; } }
+  @container (max-width: 640px) { .banner:not(.low) .beside { display: none; } }
+  @media (max-width: 720px) {
+    .banner:not(.low) { height: 250px; }
+    .banner { margin-bottom: 24px; padding: 16px 18px; }
+    h2 { margin: 2px 0 0; font-size: 42px; }
+    h2.long { font-size: 26px; }
+    p { font-size: 16px; }
+    .low { gap: 12px; }
+    .low p { white-space: normal; }
+    .low .beside { width: 50%; margin: -16px -18px -16px 0; }
+    .place { margin-top: 4px; }
+    .keys { margin-top: 6px; gap: 2px; max-width: 100%; }
+    .k { width: 44px; height: 44px; }
+    .go { padding: 8px 20px 8px 16px; margin: 0 2px; }
+    .vol { display: none; }
+    .banner input { height: 44px; }
+  }
+</style>

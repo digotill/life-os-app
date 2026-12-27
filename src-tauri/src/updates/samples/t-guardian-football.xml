@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0"><channel><title>Guardian Sample</title><link>https://www.guardian-sample.example/football/</link>
+<item><title><![CDATA[Sampleton win League Cup final as Exampton fade late]]></title><description><![CDATA[A cold evening ends with a trophy.]]></description><link>https://www.guardian-sample.example/football/cup</link><pubDate>Mon, 21 Dec 2026 18:30:00 GMT</pubDate></item>
+<item><title><![CDATA[Exampton sack their manager]]></title><description><![CDATA[He goes after four months.]]></description><link>https://www.guardian-sample.example/football/sack</link><pubDate>Tue, 22 Dec 2026 06:01:00 GMT</pubDate></item>
+</channel></rss>

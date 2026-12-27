@@ -1,0 +1,33 @@
+/* What the cards of the Money page share. The page puts them in .mny. */
+.mny .pad { padding: 18px 20px; }
+.mny h2 { margin: 0 0 10px; font-size: 17px; font-weight: 600; overflow-wrap: anywhere; }
+.mny .head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 4px; }
+.mny .head h2 { margin: 0; }
+.mny .line { display: flex; align-items: center; gap: 10px; min-height: 46px; padding: 4px 0; }
+.mny .line + .line, .mny .pick + .line { border-top: 1px solid var(--card-line); }
+.mny .grow { flex: 1; min-width: 0; }
+.mny .line .grow { display: grid; overflow: hidden; text-overflow: ellipsis; }
+.mny b { font-weight: 600; }
+.mny .meta { font-size: 12.5px; color: var(--ink-soft); }
+.mny p.meta { margin: 8px 0 0; }
+.mny .amt { font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; }
+.mny .of { font-weight: 400; color: var(--ink-soft); font-size: 12.5px; }
+.mny .x { flex: none; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; color: var(--ink-faint); }
+.mny .x:hover { background: var(--hover); color: var(--ink); }
+.mny .x.ask { width: auto; padding: 0 8px; border-radius: 12px; font-size: 12px; font-weight: 600; color: var(--accent); }
+.mny .x svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+.mny .pad .sub { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 8px 0 4px; --sel-bg: var(--card-2); }
+.mny .pad .sub input.grow { flex: 1; min-width: 120px; }
+.mny .w { width: 110px; }
+.mny .w.wide { width: 190px; }
+.mny .chk { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--ink-soft); }
+.mny .empty { margin: 8px 0 0; color: var(--ink-faint); }
+.mny .said { flex: 1 1 100%; margin: 0; font-size: 12.5px; }
+.mny .pad .said { color: var(--bad); }
+@media (max-width: 720px) {
+  .mny .pad { padding: 14px; }
+  .mny .x { width: 44px; height: 44px; }
+  .mny .x.ask { height: 44px; border-radius: 22px; }
+  .mny .w.wide { flex: 1 1 100%; }
+  .mny .chk { min-height: 44px; }
+}

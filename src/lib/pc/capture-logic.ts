@@ -1,0 +1,59 @@
+// The Capture page's words, apart from the page so they can be tested.
+
+export type Feature = "shot" | "clip" | "record";
+export type CaptureSettings = {
+  shot: boolean; clip: boolean; record: boolean; shot_key: string; clip_key: string; record_key: string;
+  seconds: number; height: number; fps: number; mic: boolean; clip_when: "game" | "always";
+};
+export type Saved = { path: string; kind: "shot" | "clip" | "video"; at: number };
+export type Live = { taken: string[]; buffer: "off" | "waiting" | "starting" | "on" | "failed"; recording: number | null; problem: string; last: Saved | null; cpu: number | null; mb: number | null };
+export type CaptureState = { settings: CaptureSettings; keys: string[]; running: boolean; ffmpeg: boolean; state: Live | null; /** where they stand; new files go to the first. `own`: he chose it */ folders: Record<"shots" | "clips", { path: string; own: boolean }[]>; /** MB while clips are ready, and MB more while one is saved. */ cost: [number, number] };
+
+export const NAMES: Record<Feature, string> = { shot: "screenshot", clip: "clip", record: "record" };
+const FEATURES: Feature[] = ["shot", "clip", "record"];
+
+/** What the last file is called. */
+export const KINDS: Record<Saved["kind"], string> = { shot: "Screenshot", clip: "Clip", video: "Recording" };
+/** The background writes a path with \\, the list of clips with /. */
+export const samePath = (a: string, b: string) => a.replaceAll("\\", "/").toLowerCase() === b.replaceAll("\\", "/").toLowerCase();
+
+/** Why `key` cannot be the key of `feature`: another feature has it. Empty when it is free. */
+export function keyClash(s: CaptureSettings, feature: Feature, key: string): string {
+  const other = FEATURES.find((f) => f !== feature && s[`${f}_key`] === key);
+  return other ? `${key} is already the ${NAMES[other]} key.` : "";
+}
+
+/** The line under a switched-on feature's key: the key works, or why it does not. */
+export function keyLine(c: CaptureState, feature: Feature): { text: string; bad: boolean } {
+  const s = c.settings, key = s[`${feature}_key`];
+  if (!s[feature]) return { text: "It works once the switch is on.", bad: false };
+  if (!c.running) return { text: "Life OS is not running in the tray, so the key does nothing.", bad: true };
+  if (c.state?.taken.includes(key)) return { text: `${key} is used by another program. Pick another key.`, bad: true };
+  return { text: "Works in any program, also with this window closed.", bad: false };
+}
+
+/** The line of "a part of the screen": Shift and the screenshot key. */
+export function partLine(c: CaptureState): { text: string; bad: boolean } {
+  const key = `Shift + ${c.settings.shot_key}`;
+  if (c.settings.shot && c.running && c.state?.taken.includes(key)) return { text: `${key} is used by another program. Pick another screenshot key.`, bad: true };
+  return { text: `${key}, then drag over the part. Esc stops it.`, bad: false };
+}
+
+export function bufferLine(c: CaptureState): string {
+  const l = c.state;
+  if (!c.settings.clip || !l) return "";
+  if (l.buffer === "failed") return "The screen cannot be recorded right now. It tries again by itself.";
+  if (l.buffer === "waiting") return "No game is running, so nothing is recorded.";
+  if (l.buffer !== "on") return "Starting…";
+  const cost = l.cpu !== null && l.mb !== null ? ` Right now it takes ${l.cpu}% of the processor and ${l.mb} MB.` : "";
+  return `Ready: the last ${c.settings.seconds} seconds are kept.${cost}`;
+}
+
+/** What clips cost with the chosen length and picture. The 8% was measured at 1080p. */
+export const costLine = (c: CaptureState) => `About ${c.cost[0]} MB of memory with these settings, and ${c.cost[1]} MB more while a clip is saved. At 1080p a game on this PC runs about 8% slower.`;
+
+/** 75 s as `1:15`. */
+export const elapsed = (from: number, now: number) => {
+  const s = Math.max(0, Math.floor((now - from) / 1000));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+};

@@ -1,0 +1,35 @@
+/* The two boxes of two pages side by side (split.svelte.ts). Each one is what the window is for one page: it has a size of its own and is
+   scaled to its half, and what is fixed in a page lies in it. None of it speaks while one page shows. */
+.duo { position: absolute; top: 0; contain: layout; transition: opacity 140ms var(--ease-out); }
+.duo.stage { z-index: 1; } /* a list that opens at the edge lies over the other half */
+.shell.side .duo { --side: 0px; --rail: 0px; } /* the menu stands outside of it */
+.duo > main { position: absolute; inset: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; will-change: scroll-position; container: half / size; outline: none; }
+
+/* The windows of a page: in its half. */
+.duo > .layers { position: absolute; inset: 0; pointer-events: none; container: half / size; }
+.duo > .layers > * { pointer-events: auto; }
+html .shell .duo > .layers > .popwrap > * { top: calc(var(--top) - 32px) !important; max-height: calc(100% - var(--top)); }
+
+/* What takes the whole window, such as a photo, a film or a comic, still does, over the menu and the other half, in its full size. The
+   same list stands in half-place.ts. Not inherited: a page has thousands of parts, and none of them asks for these three.
+   A registered name counts in the whole app: a short one, such as --x, takes it from the drawings and the tutorial. */
+@property --half-x { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --half-y { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@property --half-z { syntax: "<number>"; inherits: false; initial-value: 1; }
+.duo:has(> .layers > :is(.view, .reader, .cook, .pf, .film)) { z-index: 50; } /* as with one page: Search and Undo still open over it */
+.duo > .layers:has(> :is(.view, .reader, .cook, .pf, .film)) {
+  --half-x: inherit; --half-y: inherit; --half-z: inherit;
+  z-index: 60; /* `scale` makes it one piece: over what lifts itself in the page, such as the marks of the photos */
+  inset: auto; left: calc(-1 * var(--half-x) / var(--half-z)); top: calc(-1 * var(--half-y) / var(--half-z)); width: 100vw; height: 100vh;
+  scale: calc(1 / var(--half-z)); transform-origin: 0 0;
+}
+
+/* The tabs of each half, at its right end, and clear of the window's buttons. A row that is too long leaves its icons out
+   (ui/PageTabs.svelte), then it scrolls and fades out at its ends. */
+.shell .chrome > .halftabs { position: absolute; left: 0; top: 0; display: flex; transform-origin: 0 0; pointer-events: none; transition: opacity 140ms var(--ease-out); }
+.halftabs > i { flex: 1 1 0; }
+.halftabs > b { flex: none; }
+html .shell .chrome > .halftabs > nav.subs.subs.subs { position: relative; flex: 0 1 auto; min-width: 0; right: auto; max-width: none; overflow-x: auto; scrollbar-width: none; pointer-events: auto; }
+.halftabs > .subs.tight::before, .halftabs > .subs.tight::after { content: ""; width: 30px; height: 30px; animation-timeline: scroll(inline); }
+.halftabs > .subs.tight::before { left: -5px; margin-right: -32px; background: linear-gradient(90deg, var(--card) 20%, transparent); }
+.halftabs > .subs.tight::after { right: -5px; margin-left: -32px; background: linear-gradient(-90deg, var(--card) 20%, transparent); }

@@ -1,0 +1,284 @@
+{
+ "lessons": [
+  {
+   "id": "01.01",
+   "title": "Overview",
+   "en": "From a request to an answer",
+   "body": [
+    {
+     "p": "A server waits for a request and sends one answer."
+    },
+    {
+     "h": "In short"
+    },
+    {
+     "ul": [
+      "The method says what to do, the path says with what.",
+      "The status says how it went."
+     ]
+    }
+   ],
+   "tasks": [
+    {
+     "q": "What does 404 mean?",
+     "answer": [
+      {
+       "p": "There is nothing at that path."
+      }
+     ]
+    },
+    {
+     "q": "Which method reads?",
+     "answer": [
+      {
+       "p": "`GET`."
+      }
+     ]
+    },
+    {
+     "q": "Which one makes something new?",
+     "answer": [
+      {
+       "p": "`POST`."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "01.01.01",
+   "title": "Files and caching",
+   "en": "Files and caching",
+   "body": [
+    {
+     "p": "A file that never changes can stay in the browser."
+    },
+    {
+     "h": "In short"
+    },
+    {
+     "ul": [
+      "A name with a hash in it may be kept for ever."
+     ]
+    }
+   ],
+   "tasks": [
+    {
+     "q": "Why put a hash in the name?",
+     "answer": [
+      {
+       "p": "A new file then has a new name."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "01.01.01",
+   "title": "A first server",
+   "en": "A first server",
+   "body": [
+    {
+     "p": "One function that takes a request and gives an answer."
+    },
+    {
+     "h": "In short"
+    },
+    {
+     "ul": [
+      "It listens on a port."
+     ]
+    },
+    {
+     "code": "http.createServer((req, res) => res.end(\"hello\")).listen(8080);"
+    }
+   ],
+   "tasks": [
+    {
+     "q": "What is a port?",
+     "answer": [
+      {
+       "p": "A number that says which program gets the message."
+      }
+     ]
+    },
+    {
+     "q": "Which address is this computer?",
+     "answer": [
+      {
+       "p": "`127.0.0.1`."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "01.01.02",
+   "title": "A request and its life",
+   "en": "A request and its life",
+   "body": [
+    {
+     "p": "It is read, checked, answered and logged."
+    },
+    {
+     "h": "In short"
+    },
+    {
+     "ul": [
+      "Check what comes in before you use it."
+     ]
+    }
+   ],
+   "tasks": [
+    {
+     "q": "Why check it?",
+     "answer": [
+      {
+       "p": "Anybody can send anything."
+      }
+     ]
+    },
+    {
+     "q": "Where do you check?",
+     "answer": [
+      {
+       "p": "On the server."
+      }
+     ]
+    },
+    {
+     "q": "What do you log?",
+     "answer": [
+      {
+       "p": "The path and the status, never a password."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "01.01.03",
+   "title": "Start and stop",
+   "en": "Start and stop",
+   "body": [
+    {
+     "p": "Read the settings, open the database, then listen."
+    },
+    {
+     "h": "In short"
+    },
+    {
+     "ul": [
+      "On the way out, finish what is open first."
+     ]
+    }
+   ],
+   "tasks": [
+    {
+     "q": "What comes last at the start?",
+     "answer": [
+      {
+       "p": "Listening."
+      }
+     ]
+    },
+    {
+     "q": "Why?",
+     "answer": [
+      {
+       "p": "A request may come at once."
+      }
+     ]
+    },
+    {
+     "q": "What does a clean stop do?",
+     "answer": [
+      {
+       "p": "It answers what is open and takes nothing new."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "02.01",
+   "title": "Why layers help",
+   "en": "Why layers help",
+   "body": [
+    {
+     "p": "The part that talks HTTP should not know the database."
+    },
+    {
+     "h": "In short"
+    },
+    {
+     "ul": [
+      "Each layer has one reason to change."
+     ]
+    }
+   ],
+   "tasks": [
+    {
+     "q": "What is a layer?",
+     "answer": [
+      {
+       "p": "A part with one job."
+      }
+     ]
+    },
+    {
+     "q": "What does it hide?",
+     "answer": [
+      {
+       "p": "How it does the job."
+      }
+     ]
+    },
+    {
+     "q": "What does it cost?",
+     "answer": [
+      {
+       "p": "One more step to read."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "02.01.01",
+   "title": "Folders of a server",
+   "en": "Folders of a server",
+   "body": [
+    {
+     "p": "`routes`, `services` and `store`."
+    },
+    {
+     "h": "In short"
+    },
+    {
+     "ul": [
+      "A test stands beside what it tests."
+     ]
+    }
+   ],
+   "tasks": [
+    {
+     "q": "Where is the SQL?",
+     "answer": [
+      {
+       "p": "In `store`."
+      }
+     ]
+    },
+    {
+     "q": "Who calls a service?",
+     "answer": [
+      {
+       "p": "A route."
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

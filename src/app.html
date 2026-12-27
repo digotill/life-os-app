@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <link rel="icon" href="%sveltekit.assets%/favicon.png" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+    <meta name="theme-color" content="#f7f0e6" />
+    <link rel="manifest" href="%sveltekit.assets%/manifest.webmanifest" />
+    <title>Life OS</title>
+    <script>
+      // The look before the first style pass, so it never fades in from another one. Same rule as theme.svelte.ts.
+      var s = {};
+      try { s = localStorage; } catch (e) {}
+      var d = document.documentElement, o = s.theme, k = s.scheme;
+      var old = { dark: "honey", merlot: "cream", midnight: "cobalt", moss: "forest" };
+      var now = "cream honey forest tide cobalt plum graphite crimson ice violet", ok = now + " clay indigo rose coral olive"; // src/lib/palettes.ts: the list, and the ones that left it
+      if (!k) k = !o || o === "auto" ? "auto" : old[o] ? "dark" : "light";
+      if (k === "auto") k = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+      var p = s.palette || old[o] || (o && o !== "auto" ? o : s["theme.light"]);
+      p = p && (" " + ok + " ").indexOf(" " + p + " ") >= 0 ? p : "cream";
+      // "Change palette by itself", each start: another ticked palette (palette.pool, default all) than last time.
+      if (s["palette.launch"] === "1") {
+        var pool = (s["palette.pool"] || "").split(",").filter(function (i) { return (" " + now + " ").indexOf(" " + i + " ") >= 0; });
+        pool = (pool.length ? pool : now.split(" ")).filter(function (i) { return i !== p; });
+        if (pool.length) { p = pool[Math.floor(Math.random() * pool.length)]; try { s.palette = p; } catch (e) {} }
+      }
+      d.dataset.palette = p;
+      d.dataset.scheme = k;
+      // The wallpaper and the glass, from the cached settings.json (look/wall.svelte.ts). A picture comes with the page itself.
+      d.dataset.glass = "on"; d.dataset.bg = "plain"; d.dataset.look = "frosted";
+      try {
+        var j = JSON.parse(s.prefs || "{}"), b = j.background || "plain", flat = b === "plain" || b === "grain" || b === "tint";
+        if (j.glass === true && flat && s["glass.mica"] === "1") d.dataset.glass = "mica";
+        d.dataset.bg = flat ? b : "pic";
+        if (j.glass_kind === "liquid") d.dataset.look = "liquid";
+        if (typeof j.glass_clear === "number") d.style.setProperty("--clear", (50 - j.glass_clear) * 0.62 + "%");
+      } catch (e) {}
+    </script>
+    %sveltekit.head%
+  </head>
+  <body data-sveltekit-preload-data="hover">
+    <div style="display: contents">%sveltekit.body%</div>
+  </body>
+</html>

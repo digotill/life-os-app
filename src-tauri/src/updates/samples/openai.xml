@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>OpenAI News</title><link>https://example.com/</link>
+<item><title><![CDATA[A new way to search your files]]></title><link>https://openai.com/index/sample-news?utm=rss</link><description><![CDATA[A made-up post. You can ask questions about your own files. It starts in January.]]></description><pubDate>Mon, 21 Dec 2026 18:00:00 GMT</pubDate></item>
+<item><title><![CDATA[An old post]]></title><link>https://openai.com/index/old</link><description><![CDATA[Old.]]></description><pubDate>Tue, 01 Dec 2026 10:00:00 GMT</pubDate></item>
+<item><title><![CDATA[Another site]]></title><link>https://evil.example/x</link><description><![CDATA[x]]></description><pubDate>Mon, 21 Dec 2026 18:00:00 GMT</pubDate></item>
+</channel></rss>

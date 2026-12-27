@@ -1,0 +1,6 @@
+{"id":7001,"name":"Harbour Lights","original_name":"Harbour Lights","first_air_date":"2019-03-01","poster_path":"/abcDEF123.jpg","adult":false,"status":"Ended",
+ "seasons":[{"season_number":0,"episode_count":4},{"season_number":2,"episode_count":6},{"season_number":1,"episode_count":8},{"season_number":null},"x"],
+ "watch/providers":{"results":{
+  "GB":{"link":"https://www.themoviedb.org/tv/7001/watch?locale=GB","flatrate":[{"provider_name":"Netflix","provider_id":8},{"provider_name":"Netflix Standard with Ads","provider_id":1796},{"provider_name":"Paramount+ Amazon Channel","provider_id":582}],"free":[{"provider_name":"BBC iPlayer","provider_id":38}],"buy":[{"provider_name":"Apple TV","provider_id":2},{"provider_name":"Sky Store","provider_id":130},{"provider_id":3}]},
+  "BR":{"flatrate":[{"provider_name":"Globoplay","provider_id":307}]},
+  "US":{"flatrate":[{"provider_name":"Hulu","provider_id":15}]}}}}

@@ -1,0 +1,90 @@
+/* The colours of the art. Every one comes from the look of the app, so a drawing follows the palette, the area, dark and the hour.
+   --art-dark is 0 or 1 and comes down from the nearest data-scheme, so a light card in a dark window stays right. */
+:root, [data-scheme="light"] { --art-dark: 0; }
+[data-scheme="dark"] { --art-dark: 1; }
+:root, [data-area=""], [data-area="media"], [data-area="pc"], [data-area="overview"] { --area: var(--accent); }
+[data-area="calendar"], [data-area="journal"] { --area: var(--ring-4); }
+[data-area="wellbeing"], [data-area="fitness"] { --area: var(--ring-3); }
+[data-area="shopping"] { --area: var(--area-shopping); }
+.art {
+  /* the area's paper, its dark side and its pale side */
+  --art-a: oklch(from var(--area) clamp(calc(0.56 + var(--art-dark) * 0.1), l, 0.67) clamp(0.055, c * 1.08, 0.125) h);
+  --art-a2: oklch(from var(--area) calc(0.43 + var(--art-dark) * 0.07) clamp(0.05, c, 0.105) h);
+  --art-a3: oklch(from var(--area) calc(0.88 - var(--art-dark) * 0.04) clamp(0.02, c * 0.4, 0.05) h);
+  /* the palette's own paper */
+  --art-b: oklch(from var(--p) calc(0.36 + var(--art-dark) * 0.1) max(c, 0.05) h);
+  --art-b2: oklch(from var(--p) calc(0.27 + var(--art-dark) * 0.08) max(c * 0.85, 0.04) h);
+  /* white paper and the lamp gold take the hour: cool in the morning, warm at sunset. A tone under the card, so white shows on one. */
+  --art-w0: oklch(calc(0.945 - var(--art-dark) * 0.015) calc(0.03 - var(--art-dark) * 0.012) var(--nh));
+  --art-w1: oklch(calc(0.865 - var(--art-dark) * 0.045) calc(0.045 - var(--art-dark) * 0.011) var(--nh));
+  --art-g0: oklch(from var(--g) 0.8 0.105 clamp(48, h, 86)); /* always warm: it is the sun, the moon and the bread, also where the second colour is teal */
+  --art-w: oklab(from var(--art-w0) calc(l + var(--sun-l, 0) * 2) calc(a + var(--sun-a, 0) * 2) calc(b + var(--sun-b, 0) * 2));
+  --art-w2: oklab(from var(--art-w1) calc(l + var(--sun-l, 0) * 2) calc(a + var(--sun-a, 0) * 2) calc(b + var(--sun-b, 0) * 2));
+  --art-g: oklab(from var(--art-g0) calc(l + var(--sun-l, 0) * 2) calc(a + var(--sun-a, 0) * 2) calc(b + var(--sun-b, 0) * 2));
+  --art-g2: oklch(from var(--g) 0.64 0.1 clamp(48, h, 86));
+  --art-l: oklch(from var(--ring-3) 0.63 0.085 h); /* leaves */
+  --art-l2: oklch(from var(--ring-3) 0.47 0.07 h);
+  --art-n: oklch(from var(--ring-4) calc(0.34 + var(--art-dark) * 0.04) 0.068 h); /* night */
+  --art-e: oklch(from var(--accent) 0.68 min(c + 0.045, 0.15) calc(h + 16)); /* the warm one */
+  --art-i: oklch(from var(--p) 0.26 0.05 h); /* the pen on paper */
+  --art-pen: var(--ink); /* the pen on the page */
+  --art-s: oklch(from var(--p) 0.2 0.05 h / 0.17); /* a shadow on paper */
+  --art-f: color-mix(in oklab, var(--ink) 13%, transparent); /* the floor */
+  --art-q4: var(--ring-4); --art-q5: var(--ring-5); --art-q6: var(--ring-6); /* areas, for the icon of nine petals */
+}
+.art { display: block; overflow: visible; }
+.art .m { transition: transform 620ms cubic-bezier(0.22, 1.2, 0.36, 1), opacity 420ms cubic-bezier(0.23, 1, 0.32, 1); transform-box: fill-box; transform-origin: 50% 100%; opacity: var(--o0, 1); }
+/* Covers: six colourways, as Cover.svelte picks them from the title today. 1 ground, 2 dark, 3 light, 4 the one bright piece, 5 the letter on light, 6 on the ground. */
+.art { --art-1: var(--art-b); --art-2: var(--art-b2); --art-3: var(--art-g); --art-4: var(--art-e); --art-5: var(--art-b2); --art-6: var(--art-3); }
+.art.v1 { --art-1: oklch(from var(--g) 0.56 0.09 h); --art-2: oklch(from var(--g) 0.42 0.08 h); --art-3: var(--art-w); --art-4: var(--art-b); --art-5: var(--art-b); }
+.art.v2 { --art-1: oklch(from var(--p) 0.86 0.035 h); --art-2: oklch(from var(--p) 0.56 0.09 h); --art-3: var(--art-w); --art-4: var(--art-g); --art-5: var(--art-b); --art-6: var(--art-b); }
+.art.v3 { --art-1: oklch(from var(--art-e) 0.54 0.12 h); --art-2: oklch(from var(--art-e) 0.36 0.08 h); --art-3: var(--art-w); --art-4: var(--art-g); --art-5: oklch(from var(--art-e) 0.36 0.08 h); }
+.art.v4 { --art-1: oklch(from var(--ring-3) 0.55 0.06 h); --art-2: oklch(from var(--ring-3) 0.36 0.055 h); --art-3: var(--art-w); --art-4: var(--art-e); --art-5: oklch(from var(--ring-3) 0.34 0.06 h); }
+.art.v5 { --art-1: var(--art-n); --art-2: oklch(from var(--ring-4) 0.24 0.05 h); --art-3: var(--art-g); --art-4: var(--art-e); --art-5: oklch(from var(--ring-4) 0.24 0.05 h); }
+/* Clothes: the piece has the colour that its name says (names.ts), the trim is a tone of it, and the ground is plain: pale behind a dark
+   piece, deeper behind a pale one (--pale). A name with no colour is all one paper, with the lines of a cutting pattern. */
+.art.wear {
+  --piece: oklch(from var(--cloth) calc(l + var(--tone, 0)) c h);
+  --art-1: oklch(from var(--p) calc(0.87 - var(--pale, 0) * 0.31 - var(--art-dark) * 0.12) calc(0.03 + var(--pale, 0) * 0.03) h); --art-2: oklch(from var(--p) calc(0.68 - var(--pale, 0) * 0.28 - var(--art-dark) * 0.12) 0.06 h);
+  --art-3: var(--piece); --art-4: var(--trim, oklch(from var(--piece) calc(l + clamp(-0.09, (0.4 - l) * 10, 0.09)) c h)); --art-5: oklch(from var(--piece) calc(l + clamp(-0.32, (0.5 - l) * 10, 0.32)) calc(c * 0.7) h);
+}
+.art.wear.lighter { --tone: 0.12; }
+.art.wear.darker { --tone: -0.12; }
+.art.plain { --cloth: oklch(from var(--p) calc(0.93 - var(--art-dark) * 0.12) 0.018 h); --art-4: oklch(from var(--p) calc(0.89 - var(--art-dark) * 0.12) 0.024 h); --art-w: var(--art-4); --art-w2: var(--art-4); }
+.art.plain [fill^="var(--art-3"] { stroke: var(--art-5); stroke-width: 2; stroke-dasharray: 6 6; }
+.art.c-white { --cloth: oklch(0.965 0.005 90); --pale: 1; }
+.art.c-cream { --cloth: oklch(0.925 0.038 88); --pale: 1; }
+.art.c-beige { --cloth: oklch(0.79 0.055 78); --pale: 1; }
+.art.c-brown { --cloth: oklch(0.44 0.07 50); }
+.art.c-black { --cloth: oklch(0.24 0.008 60); }
+.art.c-grey { --cloth: oklch(0.62 0.008 250); }
+.art.c-navy { --cloth: oklch(0.31 0.07 262); }
+.art.c-blue { --cloth: oklch(0.55 0.12 255); }
+.art.c-teal { --cloth: oklch(0.5 0.08 200); }
+.art.c-green { --cloth: oklch(0.5 0.09 150); }
+.art.c-olive { --cloth: oklch(0.52 0.065 108); }
+.art.c-burgundy { --cloth: oklch(0.36 0.1 15); }
+.art.c-red { --cloth: oklch(0.54 0.18 26); }
+.art.c-pink { --cloth: oklch(0.8 0.09 5); --pale: 1; }
+.art.c-orange { --cloth: oklch(0.67 0.14 48); }
+.art.c-yellow { --cloth: oklch(0.84 0.13 88); --pale: 1; }
+.art.c-purple { --cloth: oklch(0.52 0.11 305); }
+.art.t-white { --trim: oklch(0.965 0.005 90); } .art.t-cream { --trim: oklch(0.925 0.038 88); } .art.t-beige { --trim: oklch(0.79 0.055 78); } .art.t-brown { --trim: oklch(0.44 0.07 50); } .art.t-black { --trim: oklch(0.24 0.008 60); } .art.t-grey { --trim: oklch(0.62 0.008 250); } .art.t-navy { --trim: oklch(0.31 0.07 262); } .art.t-blue { --trim: oklch(0.55 0.12 255); } .art.t-teal { --trim: oklch(0.5 0.08 200); } .art.t-green { --trim: oklch(0.5 0.09 150); } .art.t-olive { --trim: oklch(0.52 0.065 108); } .art.t-burgundy { --trim: oklch(0.36 0.1 15); } .art.t-red { --trim: oklch(0.54 0.18 26); } .art.t-pink { --trim: oklch(0.8 0.09 5); } .art.t-orange { --trim: oklch(0.67 0.14 48); } .art.t-yellow { --trim: oklch(0.84 0.13 88); } .art.t-purple { --trim: oklch(0.52 0.11 305); }
+/* The pop-up card of a trip (life/PopUp.svelte): its sky takes the colour of the look and is night in the dark, what is far lies half in it. */
+.art.place {
+  --art-day: oklch(from var(--art-1) calc(0.85 - var(--art-dark) * 0.57) clamp(0.035, c * 0.55, 0.06) h);
+  --art-sky: color-mix(in oklab, var(--art-n) calc(var(--art-dark) * 55%), var(--art-day));
+  --art-far: color-mix(in oklab, var(--art-1) 34%, var(--art-sky));
+  --art-far2: color-mix(in oklab, var(--art-1) 50%, var(--art-sky));
+  --art-cl: color-mix(in oklab, var(--art-sky) calc(var(--art-dark) * 55%), var(--art-w)); /* clouds */
+  --art-o: oklch(from var(--ring-4) calc(0.62 - var(--art-dark) * 0.12) 0.085 h); /* water, near and far */
+  --art-o2: oklch(from var(--ring-4) calc(0.78 - var(--art-dark) * 0.32) 0.055 h);
+  --art-win: oklch(from var(--art-g) 0.88 0.09 h); /* light in a window */
+}
+.art.place.v2 { --art-1: oklch(from var(--p) 0.62 0.09 h); }
+.art text { font-family: var(--serif); font-style: italic; font-size-adjust: none; }
+/* A few pieces move when touched. Each piece carries its own small step: --x --y --r (turn) --z (size) --o (light). */
+.art.on .m { transform: translate(var(--x, 0), var(--y, 0)) rotate(var(--r, 0deg)) scale(var(--z, 1)); opacity: var(--o, 1); }
+@media (hover: hover) { .art:hover .m, .art-host:hover .m { transform: translate(var(--x, 0), var(--y, 0)) rotate(var(--r, 0deg)) scale(var(--z, 1)); opacity: var(--o, 1); } }
+/* Signs: two pieces, the back one quieter. They take the colour of the text beside them. */
+.sign { display: block; flex: none; width: 24px; height: 24px; overflow: visible; --sign-2: color-mix(in oklab, currentColor 42%, transparent); }

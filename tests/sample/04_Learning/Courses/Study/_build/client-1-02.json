@@ -1,0 +1,256 @@
+{
+ "lessons": [
+  {
+   "id": "02.03",
+   "title": "State",
+   "en": "State",
+   "body": [
+    {
+     "p": "State is what the page remembers between two events."
+    },
+    {
+     "h": "In short"
+    },
+    {
+     "ul": [
+      "Keep one place that is true, and work out the rest."
+     ]
+    }
+   ],
+   "tasks": [
+    {
+     "q": "What is derived state?",
+     "answer": [
+      {
+       "p": "A value worked out from other state."
+      }
+     ]
+    },
+    {
+     "q": "Why not store a total?",
+     "answer": [
+      {
+       "p": "It can go out of step with its parts."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "02.04",
+   "title": "Components",
+   "en": "Components",
+   "body": [
+    {
+     "p": "A component is a piece of the page with its own state."
+    },
+    {
+     "h": "In short"
+    },
+    {
+     "ul": [
+      "Data goes down, events go up."
+     ]
+    }
+   ],
+   "tasks": [
+    {
+     "q": "How does a child tell its parent something?",
+     "answer": [
+      {
+       "p": "It calls a function that it was given."
+      }
+     ]
+    },
+    {
+     "q": "Who owns a prop?",
+     "answer": [
+      {
+       "p": "The parent."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "02.05",
+   "title": "Good habits",
+   "en": "Good habits",
+   "body": [
+    {
+     "p": "Small files, plain names."
+    },
+    {
+     "h": "In short"
+    },
+    {
+     "ul": [
+      "Delete code that nothing uses."
+     ]
+    }
+   ],
+   "tasks": [
+    {
+     "q": "When do you split a file?",
+     "answer": [
+      {
+       "p": "When it does two jobs."
+      }
+     ]
+    },
+    {
+     "q": "What does a good name say?",
+     "answer": [
+      {
+       "p": "What the thing is for."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "02.06",
+   "title": "Build a card from zero",
+   "en": "Build a card from zero",
+   "body": [
+    {
+     "p": "Start with the words, then the box, then the motion."
+    },
+    {
+     "h": "In short"
+    },
+    {
+     "ul": [
+      "Look at it with long text and with none."
+     ]
+    }
+   ],
+   "tasks": [
+    {
+     "q": "What do you check first?",
+     "answer": [
+      {
+       "p": "The empty card."
+      }
+     ]
+    },
+    {
+     "q": "And then?",
+     "answer": [
+      {
+       "p": "A name that is too long."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "02.07",
+   "title": "Test your card",
+   "en": "Test your card",
+   "body": [
+    {
+     "p": "A test presses what a person presses."
+    },
+    {
+     "h": "In short"
+    },
+    {
+     "ul": [
+      "A test that cannot fail proves nothing."
+     ]
+    }
+   ],
+   "tasks": [
+    {
+     "q": "How do you prove a test?",
+     "answer": [
+      {
+       "p": "Break the code and see it fail."
+      }
+     ]
+    },
+    {
+     "q": "What does it look for?",
+     "answer": [
+      {
+       "p": "What the person sees."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "03.01.01",
+   "title": "What layout is",
+   "en": "What layout is",
+   "body": [
+    {
+     "p": "Every element is a box."
+    },
+    {
+     "h": "In short"
+    },
+    {
+     "ul": [
+      "Grid is for two directions, flex for one."
+     ]
+    }
+   ],
+   "tasks": [
+    {
+     "q": "Which one for a calendar?",
+     "answer": [
+      {
+       "p": "Grid."
+      }
+     ]
+    },
+    {
+     "q": "Which one for a row of tabs?",
+     "answer": [
+      {
+       "p": "Flex."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "03.01.02",
+   "title": "What styles are",
+   "en": "What styles are",
+   "body": [
+    {
+     "p": "A style is a rule and what it applies to."
+    },
+    {
+     "h": "In short"
+    },
+    {
+     "ul": [
+      "Name a colour once and use the name."
+     ]
+    }
+   ],
+   "tasks": [
+    {
+     "q": "What is a custom property?",
+     "answer": [
+      {
+       "p": "A value with a name, such as `--ink`."
+      }
+     ]
+    },
+    {
+     "q": "Why name a colour?",
+     "answer": [
+      {
+       "p": "To change it in one place."
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

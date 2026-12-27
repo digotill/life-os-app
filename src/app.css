@@ -1,0 +1,626 @@
+@import "@fontsource/gaegu/latin-400.css";
+@import "@fontsource/gaegu/latin-700.css";
+@import "@fontsource/instrument-serif/400.css";
+@import "@fontsource/instrument-serif/400-italic.css";
+
+/* The look is a palette (data-palette) on a scheme (data-scheme), both on <html>.
+   A palette sets only its accent --p, second colour --g and the hue and chroma of its neutrals (--nh, --nc).
+   The scheme turns those into every token below, so each palette works light and dark with the same accent.
+   Blocks match any element, so a swatch can show another palette. Never write a raw colour in a component. */
+[data-palette="cream"]    { --p: #5a1b2a; --g: #a9843f; --nh: 75;  --nc: 0.02; }
+[data-palette="clay"]     { --p: #97391f; --g: #5f5f24; --nh: 60;  --nc: 0.02; }
+[data-palette="honey"]    { --p: #8a5a10; --g: #5a1b2a; --nh: 80;  --nc: 0.025; }
+[data-palette="forest"]   { --p: #2f5d3a; --g: #b0893f; --nh: 140; --nc: 0.012; }
+[data-palette="tide"]     { --p: #16505b; --g: #7f6127; --nh: 190; --nc: 0.01; }
+[data-palette="cobalt"]   { --p: #2451a6; --g: #b08a3a; --nh: 255; --nc: 0.01; }
+[data-palette="rose"]     { --p: #a23b64; --g: #b08a4a; --nh: 350; --nc: 0.012; }
+[data-palette="indigo"]   { --p: #4b4fb0; --g: #b08a4a; --nh: 275; --nc: 0.012; }
+[data-palette="coral"]    { --p: #b4493a; --g: #2f6a6a; --nh: 40;  --nc: 0.018; }
+[data-palette="plum"]     { --p: #5b2b55; --g: #b08a4a; --nh: 330; --nc: 0.014; }
+[data-palette="olive"]    { --p: #5d6130; --g: #8a3a2a; --nh: 105; --nc: 0.02; }
+[data-palette="graphite"] { --p: #3a4048; --g: #a07a2c; --nh: 250; --nc: 0.004; }
+[data-palette="crimson"]  { --p: #a3121d; --g: #b0822a; --nh: 30;  --nc: 0.012; }
+[data-palette="ice"]      { --p: #0b6f96; --g: #8a6a3a; --nh: 228; --nc: 0.012; }
+[data-palette="violet"]   { --p: #6138b4; --g: #a8802f; --nh: 298; --nc: 0.014; }
+
+/* Gaegu has no accented letters either, so "ã" came from a heavier font. These are its own letters with marks added (scripts/dev/accents.py),
+   and its figures, with a second set of one width: without it `tabular-nums` did nothing, and a clock moved what stood beside it. */
+@font-face { font-family: "Gaegu"; src: url("./lib/fonts/gaegu-accents-400.ttf") format("truetype"); font-weight: 400; font-display: swap; unicode-range: U+0030-0039, U+00B7, U+00C0-00FF, U+2013-2014, U+2026; }
+@font-face { font-family: "Gaegu"; src: url("./lib/fonts/gaegu-accents-700.ttf") format("truetype"); font-weight: 700; font-display: swap; unicode-range: U+0030-0039, U+00B7, U+00C0-00FF, U+2013-2014, U+2026; }
+/* Instrument Serif's figures in one width, for a big clock that ticks. A still number keeps the serif's own: a "1" stands lost in a wide cell. */
+@font-face { font-family: "Serif Clock"; src: url("./lib/fonts/serif-clock.ttf") format("truetype"); font-display: swap; unicode-range: U+0030-0039; }
+/* Gaegu has no pound and no euro sign, so a system font drew them too big. This face holds the two. */
+@font-face { font-family: "Pound"; src: local("Georgia"); unicode-range: U+00A3, U+20AC; font-weight: 100 500; }
+@font-face { font-family: "Pound"; src: local("Georgia Bold"); unicode-range: U+00A3, U+20AC; font-weight: 600 900; }
+
+/* Light neutrals. The accent is held dark enough for white text on it (L 0.5 is about 5:1). */
+:root,
+[data-scheme="light"] {
+  --bg: oklch(0.965 var(--nc) var(--nh));
+  --side: oklch(0.945 var(--nc) var(--nh));
+  --card: oklch(0.993 calc(var(--nc) * 0.5) var(--nh));
+  --card-2: oklch(0.94 var(--nc) var(--nh));
+  --card-line: oklch(0.9 calc(var(--nc) * 1.4) var(--nh));
+  --ink: oklch(from var(--p) 0.24 min(c, 0.04) h);
+  --ink-soft: oklch(from var(--p) 0.47 min(c, 0.03) h);
+  --accent: oklch(from var(--p) min(l, 0.5) c h);
+  --accent-ink: #fff;
+  --gold: oklch(from var(--g) min(l, 0.52) c h);
+  --gold-ink: #fff;
+  --eyebrow: var(--gold);
+  --fill: var(--accent); /* the ground of a large filled card, and its lower end. In the dark it is not the accent: see .fill */
+  --fill-2: var(--accent-deep);
+  --fill-ink: var(--accent-ink);
+  --fill-label: oklch(from var(--g) 0.92 0.065 h);
+  --fill-edge: transparent;
+  --ring-3: #6f8a5f;
+  --ring-4: #5f78a8;
+  --ring-5: #b98458;
+  --ring-6: #8c72b0;
+  --updates: #2c6272; /* the colour of the area Updates, and its one filled card */
+  --updates-fill: #265766;
+  --updates-ink: #fff;
+  /* The areas' own colours: the detail in the icons beside names (lib/icons). The other areas take a token they have, below. */
+  --area-overview: oklch(from var(--p) 0.55 max(c, 0.13) h);
+  --area-money: #b0733f;
+  --area-shopping: #2f7d93;
+  --area-media: #a8506e;
+  --area-notes: #2e8b78;
+  --area-pc: #6a7484;
+  --good: #3f6d47;
+  --warn: #8f5a14;
+  --bad: #a33232;
+  --shade: var(--ink);
+  --shadow: 0 10px 28px -8px oklch(from var(--p) 0.3 0.08 h / 0.16);
+  color-scheme: light;
+}
+
+/* Dark neutrals. The same accent, lifted until it reads on near-black, with dark ink on it. */
+[data-scheme="dark"] {
+  --bg: oklch(0.16 calc(var(--nc) * 0.8) var(--nh));
+  --side: oklch(0.18 calc(var(--nc) * 0.8) var(--nh));
+  --card: oklch(0.21 var(--nc) var(--nh));
+  --card-2: oklch(0.245 var(--nc) var(--nh));
+  --card-line: oklch(0.3 var(--nc) var(--nh));
+  --ink: oklch(from var(--p) 0.94 0.012 h);
+  --ink-soft: oklch(from var(--p) 0.75 0.025 h);
+  --accent: oklch(from var(--p) max(l, 0.8) min(c, 0.11) h);
+  --accent-ink: oklch(from var(--p) 0.22 0.05 h);
+  --gold: oklch(from var(--g) max(l, 0.8) min(c, 0.1) h);
+  --gold-ink: oklch(from var(--g) 0.22 0.04 h);
+  --eyebrow: var(--gold);
+  --fill: oklch(from var(--p) 0.34 min(c, 0.09) h);
+  --fill-2: oklch(from var(--p) 0.27 min(c, 0.08) h);
+  --fill-ink: oklch(0.95 0.015 80);
+  --fill-label: color-mix(in oklab, var(--accent-ink) 88%, transparent);
+  --fill-edge: rgb(255 255 255 / 0.11); /* the ground is 1.6 to 1 on the page, so the card keeps a thin edge */
+  --ring-3: #8fa88a;
+  --ring-4: #8597c2;
+  --ring-5: #c98b7a;
+  --ring-6: #b59acb;
+  --updates: #92c3d1;
+  --updates-fill: #21414b;
+  --updates-ink: #eaf4f7;
+  --area-overview: var(--accent);
+  --area-money: #d3a077;
+  --area-shopping: #7fbccd;
+  --area-media: #d68ba4;
+  --area-notes: #6fbfae;
+  --area-pc: #a3adbd;
+  --good: #84c49a;
+  --warn: #e0ad5a;
+  --bad: #ee8587;
+  --shade: #000; /* what a shadow is made of. Not --ink: that is almost white here, and drew a pale glow under every menu */
+  --shadow: 0 10px 28px -8px rgb(0 0 0 / 0.7);
+  color-scheme: dark;
+}
+
+/* The dark recipe turns every red into pink: Crimson keeps its red. Graphite has so little colour that the browser drops its hue, so it says its own. */
+[data-palette="crimson"][data-scheme="dark"]:not(.tinted) { --accent: oklch(0.735 0.165 26); --accent-ink: oklch(0.17 0.05 26); }
+[data-palette="graphite"][data-scheme="dark"]:not(.tinted) { --accent: oklch(0.84 0.022 250); --accent-ink: oklch(0.2 0.012 250); --ink: oklch(0.945 0.006 250); --ink-soft: oklch(0.75 0.012 250); --fill: oklch(0.36 0.018 250); --fill-2: oklch(0.27 0.014 250); }
+
+/* Derived tokens, the same rule for every look. The old names stay so existing components keep working. */
+:root,
+[data-scheme] {
+  --soft: color-mix(in oklab, var(--accent) 10%, var(--card));
+  --gold-soft: color-mix(in oklab, var(--gold) 13%, var(--card));
+  --ink-faint: color-mix(in srgb, var(--ink-soft) 92%, var(--bg)); /* real 12 px text, also on --soft and --card-2: 85% was 3.9 to 1 there */
+  --accent-deep: color-mix(in srgb, var(--accent) 72%, #000);
+  --accent-tint: color-mix(in srgb, var(--accent) 13%, transparent);
+  --hover: var(--soft);
+  --field: var(--soft); /* what one writes in; a window that opens has its own (.float) */
+  --bg-deep: var(--card-2);
+  --area-updates: var(--updates);
+  --area-calendar: var(--ring-4);
+  --area-plan: var(--gold);
+  --area-wellbeing: var(--ring-3);
+  --area-fitness: var(--ring-3);
+  --area-learning: var(--ring-6);
+  --area-photos: var(--area-media);
+  --area-people: var(--ring-6);
+  --area-journal: var(--area-notes);
+  --area-jarvis: var(--area-notes);
+  --area-settings: var(--area-pc);
+  --ring-1: var(--accent);
+  --ring-2: var(--gold);
+  --focus: var(--accent);
+  --shadow-float: 0 1px 2px color-mix(in oklab, var(--shade) 8%, transparent), var(--shadow), 0 18px 40px -18px color-mix(in oklab, var(--shade) 35%, transparent); /* under what opens over the page; all else has the one shadow */
+  /* The material (Glass section below): plain cards here, glass as soon as <html> has data-glass, so from the first paint on. */
+  --glass: var(--card);
+  --glass-tint: var(--soft);
+  --glass-gold: var(--gold-soft);
+  --glass-float: var(--card);
+  --glass-solid: var(--card);
+  --glass-edge: var(--card-line);
+  --glass-see: none;
+  --glass-shine: 0 0 transparent;
+  --glass-blur: none;
+  --glass-bar: var(--card);
+  --glass-side: color-mix(in oklab, var(--card) 80%, transparent);
+  --glass-bar-edge: color-mix(in oklab, var(--card-line) 70%, transparent);
+  --scrim: color-mix(in oklab, var(--bg) 80%, transparent); /* over the page, behind a window */
+}
+/* In the dark a shadow is not seen, so what floats is one step lighter than the cards under it. */
+[data-scheme="dark"] { --glass-float: var(--card-2); --ink-faint: color-mix(in srgb, var(--ink-soft) 85%, var(--bg)); --accent-deep: oklch(from var(--accent) calc(l - 0.1) calc(c * 1.05) h); /* black in a pale accent made it a dull grey */ }
+
+:root {
+  --serif: "Instrument Serif", Georgia, serif;
+  --serif-clock: "Serif Clock", "Instrument Serif", Georgia, serif;
+  --sans: "Pound", "Gaegu", "Comic Sans MS", system-ui, "Microsoft YaHei UI", sans-serif;
+  --radius: 20px;
+  --radius-sm: 10px;
+  --radius-stat: 22px;
+  --spring: cubic-bezier(0.22, 1.2, 0.36, 1);
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+* { box-sizing: border-box; }
+
+/* Touch. Hover looks are kept off touch screens by the build (scripts/hover-gate.mjs), the long-press menu by the layout.
+   No blue flash on a tap, no double-tap wait. */
+html { -webkit-tap-highlight-color: transparent; text-size-adjust: 100%; }
+html, body { overscroll-behavior: none; } /* no pull to refresh */
+a, button, summary, label, input, [role="button"] { touch-action: manipulation; }
+/* What a mouse finds by hovering, like a row's delete cross, is always there on touch. */
+@media (hover: none) { button.x, button.ic { opacity: 1 !important; } }
+/* Fields at 16 px: easy to read on a phone. */
+@media (max-width: 720px), (pointer: coarse) {
+  input:not([type="checkbox"], [type="radio"], [type="range"]), textarea, select, [contenteditable="true"] { font-size: 16px !important; }
+}
+/* Phone size: what is pressed is 44 px. A small round button or a tick keeps its look and takes taps around it. */
+@media (max-width: 720px) {
+  input:not([type="checkbox"], [type="radio"], [type="range"]) { min-height: 44px !important; } /* pages set small ones for the mouse */
+  html .btn, html .btn.sm { min-height: 44px; } /* `html`: the plain .btn rules stand further down */
+  :where(input[type="checkbox"], input[type="radio"], button.x) { position: relative; }
+  input[type="checkbox"]::after, input[type="radio"]::after { content: ""; position: absolute; inset: -13px; }
+  button.x::after { content: ""; position: absolute; inset: -9px; }
+}
+
+html, body {
+  margin: 0;
+  height: 100%;
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 14.5px;
+  /* Gaegu has a small x-height: scale it to the x-height Inter had, so every px size in the app stays readable. */
+  font-size-adjust: ex-height 0.5;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+  user-select: none;
+  transition: background-color 400ms var(--ease), color 400ms var(--ease);
+}
+/* The page is one flat colour; the flat grounds of Settings > Wallpapers and Glass add to it with these tokens only. */
+/* The area's light on the page is body's own too: handed down, a new area styled every part of the new page a second time. */
+@property --tint { syntax: "*"; inherits: false; }
+@property --glow-1 { syntax: "*"; inherits: false; }
+@property --glow-2 { syntax: "*"; inherits: false; }
+@property --lights { syntax: "*"; inherits: false; }
+@property --lamp-1 { syntax: "*"; inherits: false; }
+@property --lamp-2 { syntax: "*"; inherits: false; }
+@property --lamps { syntax: "*"; inherits: false; }
+body {
+  background:
+    var(--page-pattern, none),
+    var(--lamps, none),
+    var(--lights, none),
+    var(--page, var(--bg));
+}
+
+/* The words that were found on the page (see $lib/shell/find.ts). On the root, which hands it down: with a colour from
+   a token, a rule for every element made each page change style the whole page twice more. The same for ::selection below. */
+:root::highlight(find), :root::highlight(seek) { background: color-mix(in oklab, var(--gold) 45%, transparent); color: var(--ink); }
+
+button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; }
+input, textarea, select { font: inherit; color: inherit; user-select: text; }
+/* A text box grows with what is typed, as in a notes app: no drag handle, and nothing to resize again next time. */
+textarea { field-sizing: content; resize: none; }
+progress { accent-color: var(--accent); }
+
+/* Form controls the browser would draw itself: checkbox, range and number, so none looks like a web page. */
+input[type="checkbox"] {
+  appearance: none; flex: none; display: inline-grid; place-content: center;
+  width: 18px; height: 18px; margin: 0; border-radius: 6px; cursor: pointer;
+  border: 1.5px solid var(--ink-faint); background: var(--card);
+  transition: background-color 120ms var(--ease-out), border-color 120ms var(--ease-out), transform 120ms var(--ease-out);
+}
+input[type="checkbox"]::before {
+  content: ""; width: 12px; height: 12px; background: var(--accent-ink);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E") center / contain no-repeat;
+  transform: scale(0); transition: transform 140ms var(--ease-out);
+}
+input[type="checkbox"]:checked { background: var(--accent); border-color: var(--accent); }
+input[type="checkbox"]:checked::before { transform: scale(1); }
+input[type="checkbox"]:active { transform: scale(0.9); }
+input[type="checkbox"]:disabled { opacity: 0.5; cursor: default; }
+
+input[type="range"] { appearance: none; height: 20px; background: none; cursor: pointer; }
+input[type="range"]::-webkit-slider-runnable-track { height: 6px; border-radius: 999px; background: color-mix(in srgb, var(--accent) 22%, var(--card-2)); }
+input[type="range"]::-webkit-slider-thumb {
+  appearance: none; width: 16px; height: 16px; margin-top: -5px; border-radius: 50%;
+  background: var(--accent); border: 2px solid var(--card); box-shadow: 0 1px 4px color-mix(in srgb, var(--shade) 30%, transparent);
+  transition: transform 120ms var(--ease-out);
+}
+input[type="range"]:active::-webkit-slider-thumb { transform: scale(1.15); }
+
+progress { appearance: none; height: 8px; border: 0; border-radius: 999px; overflow: hidden; background: color-mix(in srgb, var(--accent) 22%, var(--card-2)); }
+progress::-webkit-progress-bar { background: transparent; }
+progress::-webkit-progress-value { background: var(--accent); border-radius: 999px; transition: width 200ms var(--ease-out); }
+
+/* The app's date field (lib/ui/DatePop.svelte). */
+input[data-date] { width: 14ch; font-variant-numeric: tabular-nums; cursor: pointer; }
+
+/* Number fields have no spin arrows: type the number. */
+input[type="number"] { appearance: textfield; }
+input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-outer-spin-button { appearance: none; margin: 0; }
+
+.serif { font-family: var(--serif); font-size-adjust: none; font-weight: 400; }
+.serif-i { font-family: var(--serif); font-size-adjust: none; font-style: italic; font-weight: 400; letter-spacing: 0; }
+
+/* Cards */
+.card {
+  background: var(--glass-see) var(--glass);
+  border: 1px solid var(--glass-edge);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow), var(--glass-shine);
+  transition: background-color 400ms var(--ease), border-color 400ms var(--ease), transform 160ms var(--ease-out);
+}
+.card.tint { background: var(--glass-see) var(--glass-tint); border-color: transparent; }
+.card.gold { background: var(--glass-see) var(--glass-gold); border-color: transparent; }
+/* A large filled card: `class="card fill"`, `"stat fill"` or `"lead fill"`. In the dark the accent is lifted so that small words can be read,
+   and a whole card of it was the brightest thing at night. So there the card is the deep burgundy it is in the light, and everything on it
+   takes its colours from the card: the accent is the ground, its ink a warm white. A part writes no ground and no ink of its own. */
+:is(.card, .stat, .lead).fill { background: linear-gradient(150deg, var(--fill), var(--fill-2)) border-box; border-color: var(--fill-edge); color: var(--accent-ink); --viz: var(--accent-ink); --viz-track: color-mix(in srgb, var(--accent-ink) 22%, transparent); --focus: var(--accent-ink); }
+[data-scheme="dark"] :is(.card, .stat, .lead, .tile).fill, [data-scheme="dark"]:is(.card, .stat, .lead, .tile).fill { --accent: var(--fill); --accent-deep: var(--fill-2); --accent-ink: var(--fill-ink); --fill-label: oklch(from var(--g) 0.92 0.065 h); }
+
+/* The three flat grounds of Settings > Wallpapers. A still pattern or tint, drawn once with the page. The pictures are in lib/look. */
+/* Plain is the flat colour alone. Grain lays specks over it, light ones and dark ones, so both looks show them.
+   Tint adds two soft lights of the area's colour; a very faint noise over them breaks the colour steps, which showed as rings. */
+html[data-bg="grain"] { --page-pattern: image-set(url("/grain.png") 2x); }
+html[data-bg="tint"] { --page-pattern: image-set(url("/dither.png") 2x); }
+html[data-bg="tint"] body {
+  --tint: var(--accent);
+  --glow-1: color-mix(in srgb, var(--tint) 24%, transparent);
+  --glow-2: color-mix(in srgb, var(--tint) 14%, transparent);
+  --lights:
+    radial-gradient(1200px 600px at 100% -10%, var(--glow-1), transparent 60%),
+    radial-gradient(900px 600px at -10% 110%, var(--glow-2), transparent 60%);
+}
+html[data-bg="tint"][data-area="calendar"] body { --tint: var(--ring-4); }
+html[data-bg="tint"][data-area="plan"] body { --tint: var(--gold); }
+html[data-bg="tint"]:is([data-area="wellbeing"], [data-area="fitness"]) body { --tint: var(--ring-3); }
+html[data-bg="tint"][data-area="money"] body { --tint: var(--ring-5); }
+html[data-bg="tint"][data-area="shopping"] body { --tint: var(--area-shopping); }
+html[data-bg="tint"][data-area="learning"] body { --tint: var(--ring-6); }
+html[data-bg="tint"]:is([data-area="journal"], [data-area="notes"], [data-area="jarvis"]) body { --tint: var(--ring-4); }
+html[data-bg="tint"][data-area="updates"] body { --tint: var(--updates); }
+
+/* Glass. It is always on, frosted or liquid, and every surface is one of these five, in every look and on every background:
+   - .card, .stat, .btn and a part that stands on the page like them (--glass): clear glass. A flat ground is smooth, so it needs no
+     backdrop-filter there: a see-through fill looks the same and costs nothing. Over a wallpaper look.css blurs and bends what lies behind.
+   - .float: all that opens over the page (menus, pickers, dialogs, notices, the bell). Thicker glass with a real blur, because
+     words stand behind it. A part never writes its own ground, edge, shadow or blur.
+   - the sub-tabs (--glass-bar, with the same blur) and the sidebar (--glass-side, no blur: nothing passes under it).
+   - --glass-solid: the same tone, not see-through: a part on a picture, one that covers words of its own card, and the bars the
+     page scrolls under.
+   - .scrim: over the page, behind a window. No blur: the window on it has one.
+   --see is how much of the card's own colour stands in the glass: one value for the sidebar and all cards, from Settings > Wallpapers.
+   A part with its own look (a cover's colours in the player) has data-scheme too, so it gets the same glass. */
+html[data-look] { --see: calc(60% + var(--clear, 0%)); }
+html[data-look="liquid"] { --see: calc(46% + var(--clear, 0%)); }
+/* Light: the cards let more of the ground through and still stand out. */
+html[data-look][data-scheme="light"] { --see: calc(46% + var(--clear, 0%)); }
+html[data-look="liquid"][data-scheme="light"] { --see: calc(34% + var(--clear, 0%)); }
+html[data-glass], html[data-glass] [data-scheme] {
+  --glass: color-mix(in oklab, var(--card) var(--see), transparent);
+  --glass-tint: color-mix(in oklab, var(--soft) var(--see), transparent);
+  --glass-gold: color-mix(in oklab, var(--gold-soft) var(--see), transparent);
+  --glass-float: color-mix(in oklab, var(--card) 76%, transparent);
+  --glass-solid: color-mix(in oklab, var(--card) var(--see), var(--bg)); /* the same look, not see-through: a sticky row inside a card */
+  --glass-bar: var(--glass);
+  --glass-side: var(--glass-bar);
+  --glass-bar-edge: var(--glass-edge);
+  --glass-edge: rgb(255 255 255 / 0.75);
+  --glass-shine: inset 0 1px 0 rgb(255 255 255 / 0.9); /* a thin light on the top edge, with no blur: an inner glow cost more than all the rest of a card */
+  --glass-blur: blur(18px) saturate(1.4);
+}
+html[data-glass][data-scheme="dark"], html[data-glass] [data-scheme="dark"] {
+  --glass-float: color-mix(in oklab, var(--card-2) 80%, transparent);
+  --glass-edge: rgb(255 255 255 / 0.11);
+  --glass-shine: inset 0 1px 0 rgb(255 255 255 / 0.14);
+}
+/* The specks of Paper would show sharp through clear glass. Blurred they are the flat colour of the page, so that is what stands in the glass. */
+html[data-glass][data-bg="grain"], html[data-glass][data-bg="grain"] [data-scheme] {
+  --glass: var(--glass-solid);
+  --glass-tint: color-mix(in oklab, var(--soft) var(--see), var(--bg));
+  --glass-gold: color-mix(in oklab, var(--gold-soft) var(--see), var(--bg));
+}
+/* A filled card is coloured glass: the light on its top edge is fainter. */
+html[data-glass] .fill { --glass-shine: inset 0 1px 0 rgb(255 255 255 / 0.28); }
+/* Glass on glass is only a lighter pane. */
+html[data-glass] :is(.card, .float) :is(.card, .stat, .btn) { --glass: color-mix(in oklab, var(--card) 50%, transparent); --glass-see: none; }
+.float {
+  background: var(--glass-float); border: 1px solid var(--glass-edge);
+  box-shadow: var(--shadow-float), var(--glass-shine);
+  backdrop-filter: var(--glass-blur);
+  --field: color-mix(in oklab, var(--ink) 5%, var(--card-2)); /* what one writes in, seen on this ground in every look */
+  --bg-deep: var(--field);
+}
+.scrim { background: var(--scrim); box-shadow: var(--over) var(--scrim); }
+.scrim.clear { background: none; box-shadow: none; } /* its ground is a part of its own that fades alone, so nobody reads the page through the window */
+/* A field in the middle of the window with a list under it: Search. It opens in the upper third, so the list has
+   room and the field never moves while he types. --tall: the height that is left for the list. */
+.palette { position: fixed; z-index: 58; top: var(--from); left: 50%; translate: -50% 0; width: min(620px, calc(100vw - 48px)); --from: clamp(72px, 16vh, 190px); --tall: min(440px, calc(100vh - var(--from) - 100px)); overflow: hidden; border-radius: 22px; transform-origin: 50% 30px; }
+@media (max-width: 720px) { .palette { z-index: 40; left: 8px; right: 8px; width: auto; translate: none; --from: var(--top); --tall: 46dvh; } }
+/* A layer over the whole window. Its edge can end in the middle of a pixel (a screen of 1645.7 x 1028.6 points), and then the page shows
+   there as a thin line. Its own colour goes a little past each edge. */
+:root { --over: 0 0 0 4px; }
+:is(body, .layers) > .view { box-shadow: var(--over) rgb(12 6 8 / 0.94); } /* a big photo or clip */
+/* A window of a page has the room the page has, and lies under the menu: another name can be pressed while it is open, and it is still
+   open when he comes back (lib/shell/keep.svelte.ts). `--from`: how far from the top it opens. On a phone it lies over the bars. */
+@media (min-width: 721px) {
+  .shell .layers > .scrim { z-index: 8; grid-template: minmax(0, 1fr) / minmax(0, 1fr); padding: max(var(--top), var(--from, 0px)) 24px 24px; }
+  .shell.side .layers > .scrim { padding-left: calc(var(--side) + 24px); } /* only there it is a width: elsewhere --side is a colour */
+  .shell .layers > .scrim > .panel { max-width: 100%; max-height: 100%; }
+}
+/* While the page moves, what is fixed in it is measured from the page's own room (.stage), which starts beside the sidebar. So its layers
+   get a frame as large as the window. Not a rule for `.layers > *`: a rule under <html> that ends in a star has the whole page worked
+   out anew when it starts. In a half they have one already (shell/split.css). */
+html[data-stands] .side .stage:not(.duo) > .layers:not(:empty) { position: absolute; inset: 0 0 0 calc(-1 * var(--side)); contain: layout; }
+/* The frame makes one piece of what is in it: a big photo needs its number out here, or the marks of the tiles and the menu lie over it. */
+html[data-stands] .stage:not(.duo):has(> .layers > :is(.view, .reader, .cook, .pf, .film)), html[data-stands] .stage:not(.duo) > .layers:has(> :is(.view, .reader, .cook, .pf, .film)) { z-index: 50; }
+/* Tint with Glass: three still, soft lamps behind the cards in the middle, so the frosted glass has a colour to pick up. Part of
+   the page's own background: drawn once, no layer, no blur. Plain and Grain keep a flat page. */
+html[data-glass][data-bg="tint"] { --lamp-l: 0.8; --lamp-c: 0.12; --lamp-o: 0.47; --lamp-turn: 0; }
+html[data-glass][data-scheme="dark"][data-bg="tint"] { --lamp-l: 0.48; --lamp-c: 0.11; --lamp-o: 0.55; --lamp-turn: -18; }
+html[data-glass][data-bg="tint"] body {
+  --lamp-1: oklch(from var(--tint, var(--accent)) var(--lamp-l) var(--lamp-c) h / var(--lamp-o));
+  --lamp-2: oklch(from var(--gold) var(--lamp-l) var(--lamp-c) calc(h + var(--lamp-turn)) / var(--lamp-o));
+  --lamps:
+    radial-gradient(38vw 52vh at 24% 36%, var(--lamp-1), color-mix(in oklab, var(--lamp-1) 45%, transparent) 45%, transparent),
+    radial-gradient(40vw 54vh at 74% 54%, var(--lamp-2), color-mix(in oklab, var(--lamp-2) 45%, transparent) 45%, transparent),
+    radial-gradient(44vw 46vh at 42% 100%, var(--lamp-1), color-mix(in oklab, var(--lamp-1) 45%, transparent) 45%, transparent);
+}
+/* Mica (Windows 11): the desktop, blurred by Windows, shows behind the page. The page colour thins to let it through. */
+html[data-glass="mica"] { background: transparent; --page: color-mix(in oklab, var(--bg) 62%, transparent); }
+/* A light/dark switch takes pictures of the page (reveal() in theme.svelte.ts). The new one is solid: a see-through one would show the
+   old look under it. Under the old one a cover fades in, the colour Mica has there, and behind it Windows changes Mica. Nothing jumps.
+   data-under is the look of before. */
+html[data-glass="mica"][data-under] { --page: color-mix(in oklab, var(--bg) 62%, #f3f3f3); }
+html[data-glass="mica"][data-under][data-scheme="dark"] { --page: color-mix(in oklab, var(--bg) 62%, #202020); }
+html[data-glass="mica"][data-under]::view-transition { background: #f3f3f3; animation: under 150ms linear both; }
+html[data-glass="mica"][data-under="dark"]::view-transition { background: #202020; }
+@keyframes under { from { background-color: transparent; } }
+
+/* A page that is scrolled ends at the foot of what floats over it, the menu, the tabs and a strip of its own (lib/shell/strips.ts). A mask
+   and not a band: the ground, its light and the desktop behind Glass go on unchanged. The phone has no --foot, so no mask. */
+main.passed { mask: var(--strip, linear-gradient(transparent var(--foot), #000 calc(var(--foot) + 14px))); }
+main.passed::before { content: ""; position: sticky; z-index: 3; top: 0; display: block; height: var(--foot, 0px); margin-bottom: calc(-1 * var(--foot, 0px)); } /* what is not seen there is not pressed there */
+main.passed:has(.wash.strips) { mask: none; } /* the page of a title has a ground of its own (media/Tinted.svelte): it goes on over the strips */
+.wash.strips { z-index: 4; display: none; mask: linear-gradient(#000 var(--foot, -14px), transparent calc(var(--foot, -14px) + 14px)); }
+main.passed .wash.strips { display: block; }
+main :where(:focus-visible) { scroll-margin-top: calc(var(--top) + 8px); } /* a key never leads to something under the strips */
+
+/* The head of a page, one for all: title, line and buttons in one row, 48 px high. --top puts it 14 px under the tabs, so a title stands
+   at y = 126, or at 88 on a page without tabs. A long line takes two rows beside the title. With no room for all three the buttons go under it.
+   Phone size: the title, the line under it, the buttons under both.
+   <header class="page-head"><div><h1 class="page-title">Gym log</h1><p class="page-sub">..</p></div><div class="acts"><button class="btn pri">..</button></div></header> */
+.page-head { container: head / inline-size; position: relative; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; min-height: 48px; margin-bottom: 20px; }
+.page-head > :where(div:first-child) { flex: 1 1 0; min-width: min-content; display: flex; align-items: last baseline; gap: 0 14px; }
+.page-head > :where(:not(:first-child)) { flex: none; }
+.page-head > :where(:nth-child(2)) { margin-left: auto; }
+.page-head > .acts { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.eyebrow {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--eyebrow);
+}
+.page-title { flex: none; margin: 0; font-size: 40px; font-weight: 700; letter-spacing: -0.025em; line-height: 48px; white-space: nowrap; }
+.media-h { margin: 0; font-size: 24px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; } /* Watch, Read and Games: Movies, Anime, Plan to watch */
+.page-title .serif-i { font-size: 1.08em; line-height: 1; color: var(--accent); }
+.page-sub { min-width: 160px; margin: 0; font-size: 15.5px; line-height: 1.3; color: var(--ink-soft); text-wrap: pretty; }
+@container head (max-width: 860px) { .page-title { font-size: 32px; } .page-sub { font-size: 14px; } }
+@container head (max-width: 620px) { .page-sub { min-width: 200px; } } /* the drawing goes first, not the room of the line */
+/* Phone size: a small title, so the page itself starts higher. */
+@media (max-width: 720px) {
+  .page-head { min-height: 0; margin-bottom: 14px; gap: 10px; }
+  .page-head > :where(div:first-child) { display: block; flex: 1 1 100%; min-width: 0; } /* the title has its row; what stands beside it goes under */
+  .page-head > :where(:nth-child(2)) { margin-left: 0; }
+  .media-h { font-size: 18px; }
+  .page-title { margin: 2px 0 0; font-size: 20px; letter-spacing: -0.01em; line-height: 1.05; white-space: normal; overflow-wrap: anywhere; }
+  .page-sub { margin-top: 2px; font-size: 13.5px; line-height: inherit; }
+  .eyebrow { font-size: 11.5px; }
+  /* A row of choices with .swipe scrolls sideways in one line. */
+  html .swipe.swipe { flex-wrap: nowrap; justify-content: flex-start; width: auto; min-width: 0; max-width: 100%; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
+  .swipe > * { flex: none; white-space: nowrap; }
+}
+
+/* Buttons: .btn (card pill), .btn.pri (accent), .btn.gold, .btn.sm */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  min-height: 36px; padding: 8px 16px;
+  border-radius: 999px;
+  background: var(--glass); color: var(--ink);
+  border: 1px solid var(--card-line);
+  font-size: 14px; font-weight: 600; white-space: nowrap; text-decoration: none;
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--shade) 10%, transparent);
+  transition: transform 120ms var(--ease-out), background-color 150ms var(--ease-out);
+}
+.btn:active { transform: scale(0.97); }
+.btn:disabled { opacity: 0.5; cursor: default; transform: none; }
+
+.btn.pri { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); box-shadow: 0 2px 8px color-mix(in srgb, var(--accent) 30%, transparent); }
+.btn.gold { background: var(--gold); color: var(--gold-ink); border-color: var(--gold); }
+.btn.sm { min-height: 28px; padding: 4px 11px; font-size: 12.5px; }
+.btn svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+@media (hover: hover) and (pointer: fine) {
+  .btn:not(.pri, .gold):hover { background: var(--soft); }
+  .btn.pri:hover, .btn.gold:hover { filter: brightness(1.08); }
+}
+
+/* Tinted by a cover (lib/media/tints.svelte.ts): the element has data-scheme, so every token is made again from the cover's --p and --g.
+   .wash is its coloured ground. The lightness here keeps text at 4.5:1 (tests/tint-logic.test.mjs has the same numbers). */
+.tinted { color: var(--ink); }
+[data-scheme="light"].tinted { --ink-faint: var(--ink-soft); --tint-1: oklch(from var(--p) 0.9 min(c, 0.045) h); --tint-2: oklch(from var(--g) 0.925 min(c, 0.045) h); }
+[data-scheme="dark"].tinted { --ink-faint: var(--ink-soft); --tint-1: oklch(from var(--p) 0.29 min(c, 0.08) h); --tint-2: oklch(from var(--g) 0.26 min(c, 0.07) h); }
+html[data-glass] .tinted { --glass: inherit; --glass-tint: inherit; --glass-gold: inherit; --glass-float: inherit; --glass-solid: inherit; --glass-edge: inherit; --glass-see: inherit; --glass-shine: inherit; --glass-blur: inherit; }
+.wash { position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none; background: radial-gradient(110% 80% at 100% 0, var(--tint-2), transparent 65%), linear-gradient(var(--tint-1), var(--bg)); }
+
+/* Stat cards: <div class="stats"><div class="stat [fill]"><div class="stat-label">..</div><div class="stat-value">..</div><div class="stat-sub">..</div></div></div> */
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px; }
+.stat {
+  position: relative; overflow: hidden; min-width: 0;
+  padding: 15px 17px;
+  border: 1px solid var(--glass-edge); /* the edge every card has: without it a number card had no shape in the dark */
+  border-radius: var(--radius-stat);
+  background: var(--glass-see) var(--glass);
+  box-shadow: var(--shadow), var(--glass-shine);
+  transition: background-color 400ms var(--ease);
+}
+.stat-label { font-size: 12.5px; font-weight: 600; color: var(--accent); }
+.stat-value {
+  margin-top: 8px;
+  font-family: var(--serif); font-size-adjust: none; font-size: 38px; line-height: 1.05; letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.stat-sub { margin-top: 2px; font-size: 12.5px; color: var(--ink-soft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.stat.fill .stat-label { color: var(--fill-label); }
+.stat.fill .stat-sub { color: color-mix(in srgb, var(--accent-ink) 85%, transparent); }
+/* Phone size: two to a row, and an odd last one takes the row. */
+@media (max-width: 720px) {
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .stat { padding: 12px 14px; }
+  .stat:last-child:nth-child(odd) { grid-column: 1 / -1; }
+  .stat-value { margin-top: 4px; font-size: 30px; }
+  .stat-sub { white-space: normal; }
+  /* The ring sits in the corner at 30 px, and the label ends before it. `!important`: the ring has its size inline. */
+  .stats .stat > :is(.viz, .ring) { top: 10px; right: 10px; }
+  .stats .stat > * > .ring { width: 30px !important; height: 30px !important; }
+  .stats .stat:has(> * > .ring) > .stat-label { padding-right: 34px; }
+}
+
+/* A row of stats that still loads (`use:hold`, $lib/ui/hold.ts): labels show, numbers are bars in the card's own colour. */
+.wait :is(.stat-value, .stat-sub, .big, .foot) { -webkit-text-fill-color: transparent; white-space: nowrap; overflow: hidden; border-radius: 10px; background: color-mix(in oklab, var(--ink) 9%, transparent); background-clip: padding-box; }
+.wait .stat.fill :is(.stat-value, .stat-sub, .big, .foot) { background-color: color-mix(in oklab, var(--accent-ink) 16%, transparent); }
+.wait :is(.stat-value, .big) { width: 46%; }
+.wait :is(.stat-sub, .foot) { width: 68%; border-top: 3px solid transparent; border-bottom: 3px solid transparent; }
+
+/* The one rule for the frame around what has the focus: it shows only while he moves with Tab (`data-tab`, lib/ui/frame.ts), in the accent
+   and with round corners. The browser's own, black and square, never does. A component may move it with `outline-offset`, and a card
+   filled with colour gives it another ink with `--focus`; neither draws one (tests/frame.test.mjs). */
+:where(:focus-visible) { outline: none; }
+:where(html[data-tab] :focus-visible) { border-radius: 8px; }
+:where(html[data-tab]) :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+/* The hint in a field, on every page. */
+::placeholder { color: var(--ink-soft); opacity: 1; }
+/* A text field shows a soft ring in its own shape. One with no shape of its own gets round corners, so the ring is never square. */
+:where(input, textarea, select, [contenteditable="true"], .cm-editor) { border-radius: 8px; }
+:where(input:not([type="checkbox"], [type="radio"], [type="range"]), textarea) { padding: 2px 8px; }
+/* A text field, the same in every card, window and page. As high as a button. A part sets only how wide it is. */
+.field { min-width: 0; min-height: 36px; padding: 6px 12px; border: 0; border-radius: 10px; background: var(--field); color: var(--ink); }
+input:not([type="checkbox"], [type="radio"], [type="range"]):focus-visible, textarea:focus-visible, [contenteditable="true"]:focus-visible {
+  outline: 2px solid color-mix(in oklab, var(--accent) 55%, transparent); outline-offset: 1px;
+}
+/* A field with an icon or button inside it (.find): the ring goes around the whole field. */
+.find:has(> input:focus-visible) { outline: 2px solid color-mix(in oklab, var(--accent) 55%, transparent); outline-offset: 1px; }
+.find > input:focus-visible { outline: none; }
+:root::selection { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+
+/* The window entrance: the one orchestrated moment. Set --d for the stagger.
+   It plays once, when the window opens; after the first navigation (html[data-nav]) the page swap takes over. */
+.rise { animation: rise 380ms var(--ease-out) backwards; animation-delay: var(--d, 0ms); }
+@keyframes rise { from { opacity: 0; transform: translateY(8px); } }
+/* A <details> is shut with the press, and what is in it is still seen while it folds (lib/ui/fold.ts). */
+details[data-folding]::details-content { content-visibility: visible; }
+/* While something folds in it, a card is drawn by a plate under it that is as high as the card looks (lib/ui/fold.ts). */
+[data-plate] { isolation: isolate; transition: none !important; }
+[data-plate="on"] { background: none !important; border-color: transparent !important; box-shadow: none !important; backdrop-filter: none !important; }
+[data-plate="on"]:not(.selfglass)::before { backdrop-filter: none !important; }
+/* A notice that comes later than a press (a save that failed) glides in; what goes with a press glides by itself (lib/ui/glides.ts). */
+.problem[role="alert"] { animation: rise 220ms var(--ease-out) backwards; }
+html[data-nav] .rise { animation: none; }
+/* The opening (lib/shell/Opening.svelte): the greeting stands alone first. Then everything glides in slowly, one after the other, while the
+   greeting goes home. Until then each part waits at the start of its own move. */
+html[data-opening] .rise { animation: arrive 780ms var(--ease) backwards; animation-delay: calc(220ms + var(--d, 0ms) * 2.6); }
+/* The greeting passes over these lines on its way: they come right after it. */
+html[data-opening] .hello .sub { animation-delay: 700ms; }
+html[data-opening] .morning .rise { animation-delay: calc(300ms + var(--d, 0ms) * 1.8); }
+@keyframes arrive { from { opacity: 0; transform: translateY(26px); } }
+html[data-opening] .shell .chrome { animation: from-top 820ms var(--ease) backwards; }
+html[data-opening] .shell.side .chrome { animation-name: from-side; }
+html[data-opening] .shell .winbar { animation: from-top 700ms var(--ease) 200ms backwards; }
+@keyframes from-top { from { opacity: 0; transform: translateY(-22px); } }
+@keyframes from-side { from { opacity: 0; transform: translateX(-26px); } }
+html[data-opening="alone"] :is(.rise, .chrome, .winbar, [style*="scaleX("]) { animation-play-state: paused !important; }
+html[data-opening] :is(.hello, .morning) h1 { animation: none; opacity: 0; } /* the greeting that glides stands for it */
+/* A bar with an inline scaleX fills from 0 when the window opens, not on every visit: each one is a layer of its own for all that
+   time. Later changes use the bar's own transition, and one that has to grow on its first visit uses viz/morph.svelte.ts. */
+[style*="scaleX("] { animation: meter 800ms var(--ease) 80ms backwards; }
+html[data-nav] [style*="scaleX("] { animation: none; }
+@keyframes meter { from { transform: scaleX(0); } }
+
+/* Light/dark and palette changes (reveal() in theme.svelte.ts). Light/dark: the new look grows in a circle from the
+   switch, 600 ms. Palette: a 440 ms crossfade of the whole window. Colour fades are cut, so the new snapshot is already final. */
+::view-transition { pointer-events: none; }
+:root[data-recolor] { transition: none !important; } /* html's own colour fade would restyle the whole tree every frame */
+/* The page's colour lies on body alone while it runs. From body it goes to the window's ground, under both pictures: the new
+   colour showed through a see-through old picture at once. Any contain stops that. */
+:root[data-recolor] body { contain: style; }
+:root[data-recolor] *, :root[data-recolor] *::before, :root[data-recolor] *::after { transition: none !important; }
+::view-transition-group(root) { animation-duration: 440ms; animation-timing-function: cubic-bezier(0.45, 0, 0.25, 1); }
+:root[data-recolor="circle"]::view-transition-old(root) { animation: none; }
+:root[data-recolor="circle"]::view-transition-new(root) { animation: 760ms var(--ease) both recolor; }
+@keyframes recolor {
+  from { clip-path: circle(0 at var(--rx) var(--ry)); }
+  to { clip-path: circle(var(--rr) at var(--rx) var(--ry)); }
+}
+
+/* One scroll bar for the whole app. It takes 14 px: a thumb of 6 in the middle that grows to 10 under the mouse, and all 14 can be
+   grabbed. `.scrolls` puts it in its place, beside the edge of its card and clear of the text (below). */
+:root { --bar: 14px; }
+@media (max-width: 720px) { :root { --bar: 8px; } }
+::-webkit-scrollbar { width: var(--bar); height: var(--bar); }
+::-webkit-scrollbar-track { background: transparent; margin: var(--bar-end, 4px); }
+::-webkit-scrollbar-thumb { min-height: 40px; min-width: 40px; background: color-mix(in oklab, var(--ink) 38%, transparent) padding-box; border-radius: var(--bar); border: 4px solid transparent; }
+::-webkit-scrollbar-thumb:hover { background-color: color-mix(in oklab, var(--ink) 58%, transparent); border-width: 2px; }
+::-webkit-scrollbar-thumb:active { background-color: color-mix(in oklab, var(--ink) 72%, transparent); border-width: 2px; }
+@media (max-width: 720px) { ::-webkit-scrollbar-thumb { border-width: 2px; } }
+/* A box that scrolls. `--edge`: the room between its words and the edge of its card. The bar stands in that room, so the words are as
+   wide as without a bar and do not move when it comes. `whole`: the card itself scrolls, and its round corners stay clear of the bar. */
+html .scrolls.scrolls { scrollbar-gutter: stable; margin-right: calc(-1 * var(--edge, 0px)); padding-right: max(0px, var(--edge, 0px) - var(--bar)); }
+html .scrolls.whole { --bar-end: 14px; margin-right: 0; }
+/* A page scrolls with the wheel or two fingers and shows no bar (the user). Only a small box inside a page has one. */
+.nobar { scrollbar-width: none; }
+.nobar::-webkit-scrollbar { display: none; }
+::-webkit-scrollbar-corner { background: transparent; }
+/* The clear cross of a search field, in the ink instead of the system blue. */
+::-webkit-search-cancel-button { -webkit-appearance: none; width: 12px; height: 12px; cursor: pointer; background: var(--ink-faint); mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' stroke='%23000' stroke-width='2.2' stroke-linecap='round'%3E%3Cpath d='M4 4l8 8M12 4l-8 8'/%3E%3C/svg%3E") center / contain no-repeat; }
+
+/* Placeholders while a list loads: the same shape as what comes, with a soft sweep. */
+.skel { position: relative; overflow: hidden; border-radius: 10px; background: var(--hover); }
+.skel::after { content: ""; position: absolute; inset: 0; transform: translateX(-100%); background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--card) 55%, transparent), transparent); animation: skel 1.4s var(--ease-out) 6; } /* no endless motion: it keeps the whole window drawing (tests/motion-ends.test.mjs) */
+@keyframes skel { to { transform: translateX(100%); } }

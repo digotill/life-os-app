@@ -1,0 +1,74 @@
+/* The glass over a wallpaper, and the words on it. A flat ground needs none of this: app.css draws its glass. What the picture is, and how it is
+   drawn, stands in wall.svelte.ts and Paint.svelte. */
+
+/* The page's own colour lies on body while light turns to dark (`contain: style` in app.css). Without this it would cover the wallpaper. */
+html body { isolation: isolate; }
+
+/* ---- What a pane is made of. The blur stands on a layer of its own under the pane, never on the pane: a card with a backdrop-filter would hold
+   back its menus, and the next card would lie over them. The same list stands in lens.ts. `:where`: any rule of a part wins over it.
+   A pane in a pane is only a lighter one, with no blur. */
+@property --lens { syntax: "*"; inherits: false; }
+html[data-look] { --soften: 20px; }
+html[data-look="liquid"] { --soften: 5px; }
+:where(html[data-bg="pic"]) :where(.card, .stat, .pane):not(:where(.card *, .stat *, .pane *, .float *)) { position: relative; }
+:where(html[data-bg="pic"]) :where(.card:not(.scrolls, .growplate, .face), .stat, .pane):not(.selfglass):not(:where(.card *, .stat *, .pane *, .float *))::before,
+html[data-bg="pic"] .shell.side .chrome::before {
+  content: ""; position: absolute; z-index: -1; inset: -1px; border-radius: inherit; pointer-events: none;
+  --lens: inherit; backdrop-filter: blur(var(--soften)) var(--lens,) saturate(1.35);
+}
+html[data-bg="pic"] .shell.side .chrome::before { inset: 0; border-radius: 20px; }
+/* Within the edge: a pane that some part moves by itself has this layer over its ground for that moment (see veil.ts), and would lose its edge. */
+:where(html[data-bg="pic"][data-look="frosted"]) :where(.card, .stat, .pane):not(.selfglass)::before { inset: 0; }
+/* A card that scrolls as a whole would take that layer along, a torn ticket has a mask, `selfglass` draws something there itself, and these few hold no menu that leaves them. */
+html[data-bg="pic"] :is(.card.scrolls:not(.float), .card.face, .selfglass, [data-veil], .subs, .winbar .controls, .shell:not(.side) .chrome > .top) { backdrop-filter: blur(var(--soften)) var(--lens,) saturate(1.35); }
+html[data-bg="pic"] :is(.subs, .winbar .controls, .shell:not(.side) .chrome > .top) { background: var(--glass); }
+
+/* A pane that fades or is cut has the blur on itself meanwhile (veil.ts). */
+html[data-bg="pic"] [data-veil]:not(.selfglass)::before { backdrop-filter: none; }
+
+/* Liquid: bright rims, and no edge of its own. The bend is lens.ts. */
+html[data-look="liquid"][data-scheme="dark"], html[data-look="liquid"] [data-scheme="dark"] {
+  --glass-edge: transparent;
+  --glass-shine: inset 1.2px 1.2px 1px -0.4px rgb(255 255 255 / 0.5), inset -1.2px -1.2px 1px -0.4px rgb(255 255 255 / 0.28), inset 0 0 0 0.5px rgb(255 255 255 / 0.1), inset 0 10px 18px -12px rgb(255 255 255 / 0.2), inset 0 -12px 20px -14px rgb(255 255 255 / 0.1);
+}
+html[data-look="liquid"][data-scheme="light"], html[data-look="liquid"] [data-scheme="light"] {
+  --glass-edge: transparent;
+  --glass-shine: inset 1.5px 1.5px 1px -0.5px #fff, inset -1.5px -1.5px 1px -0.5px rgb(255 255 255 / 0.9), inset 0 0 0 0.5px rgb(0 0 0 / 0.07), inset 0 -10px 18px -12px rgb(0 0 0 / 0.1);
+}
+html[data-look="liquid"] :is(.subs, .pane, .winbar .controls, .shell:not(.side) .chrome > .top), html[data-look="liquid"] .shell.side .chrome::before { box-shadow: var(--shadow), var(--glass-shine); }
+
+/* Every card with a colour of its own is the same frosted glass, with the colour lying in it: deeper where the words start. That is the large
+   filled card, and `pane dyed` for one with another colour, such as the banner of Media: it says which with `--dye` and `--dye-2`. */
+html[data-scheme="dark"] { --dye-from: 74%; --dye-to: 40%; }
+html[data-scheme="light"] { --dye-from: 86%; --dye-to: 74%; }
+html[data-bg="pic"] :is(.card, .stat, .lead).fill, html[data-bg="pic"] .pane.dyed {
+  background: linear-gradient(105deg, color-mix(in oklab, var(--dye, var(--fill)) var(--dye-from), transparent), color-mix(in oklab, var(--dye-2, var(--dye, var(--fill-2))) var(--dye-to), transparent)) border-box;
+  border-color: color-mix(in oklab, var(--dye, var(--fill)) 60%, transparent);
+}
+
+/* ---- Words on a picture. They get more ink in both looks, in the light also what has a colour. */
+html[data-bg="pic"][data-scheme="light"], html[data-bg="pic"] [data-probe][data-scheme="light"] { --ink-soft: oklch(from var(--p) 0.3 min(c, 0.03) h); --ink-faint: oklch(from var(--p) 0.38 min(c, 0.03) h); --gold: oklch(from var(--g) min(l, 0.4) c h); --bad: #83201f; --accent: oklch(from var(--p) min(l, 0.4) c h); --card-line: rgb(0 0 0 / 0.13); }
+html[data-bg="pic"][data-scheme="dark"] { --ink-soft: oklch(from var(--p) 0.8 0.025 h); }
+html[data-bg="pic"][data-palette="graphite"][data-scheme="dark"] { --ink-soft: oklch(0.79 0.012 250); }
+/* What never lies bare on a picture, such as a long list: `pane bare` gives it the same glass there, and nothing on a flat ground. It is as
+   wide as the cards beside it. For a page that needs them: `--between`, the room between two columns of glass, and `--pane-x` and `--pane-y`,
+   the room in such a pane. On a flat ground there are none of them. */
+html[data-bg="pic"] { --between: 18px; --pane-x: 20px; --pane-y: 14px; }
+html[data-bg="pic"] .fold.pane.bare + .fold { margin-top: 14px; }
+html[data-bg="pic"] .pane.bare { padding: var(--pane-y) var(--pane-x); border: 1px solid var(--glass-edge); border-radius: 20px; background: var(--glass); box-shadow: var(--shadow), var(--glass-shine); }
+
+/* A scrolled page ends under a strip of the wallpaper (Backdrop.svelte), not by a mask: glass in a masked page sees nothing behind it. */
+html[data-bg="pic"] main.passed { mask: none; isolation: isolate; }
+html[data-bg="pic"] .ticket .half { filter: none; }
+
+/* What comes in with the window glides only, and the wallpaper over the page fades away meanwhile: glass that is half clear has no blur. */
+@keyframes glide { from { transform: translateY(var(--from, 8px)); } }
+@keyframes lid { from { visibility: visible; opacity: 1; } to { visibility: visible; opacity: 0; } }
+html[data-bg="pic"]:not([data-nav]) .rise { animation-name: glide; }
+html[data-bg="pic"][data-opening] .rise { --from: 26px; }
+html[data-bg="pic"]:not([data-nav]) .room > .lid { animation: lid 480ms var(--ease) backwards; }
+html[data-bg="pic"][data-opening="alone"] .room > .lid { animation-play-state: paused; }
+
+/* A slow scene plays behind the page Wallpapers: a moving picture under a blur costs too much, so the glass is only nearly closed meanwhile. */
+html[data-film] :is(.card, .stat, .pane, .subs, .chrome > .top, .winbar .controls, .chrome), html[data-film] :is(.card, .stat, .pane, .chrome)::before { backdrop-filter: none !important; }
+html[data-film] { --see: 88% !important; }

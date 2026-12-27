@@ -1,0 +1,286 @@
+{
+ "lessons": [
+  {
+   "id": "04.02",
+   "title": "Keyboard shortcuts",
+   "en": "Keyboard shortcuts",
+   "body": [
+    {
+     "p": "A shortcut is for what you do often."
+    },
+    {
+     "h": "In short"
+    },
+    {
+     "ul": [
+      "Say it beside the button."
+     ]
+    }
+   ],
+   "tasks": [
+    {
+     "q": "Which key closes a window in the page?",
+     "answer": [
+      {
+       "p": "Escape."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "04.03",
+   "title": "Chain commands",
+   "en": "Chain commands",
+   "body": [
+    {
+     "p": "`&&` goes on only when the first one worked."
+    },
+    {
+     "h": "In short"
+    },
+    {
+     "ul": [
+      "A pipe gives the words of one to the next."
+     ]
+    }
+   ],
+   "tasks": [
+    {
+     "q": "What does `&&` do?",
+     "answer": [
+      {
+       "p": "It runs the second when the first worked."
+      }
+     ]
+    },
+    {
+     "q": "What does `|` do?",
+     "answer": [
+      {
+       "p": "It joins the output to the next input."
+      }
+     ]
+    },
+    {
+     "q": "What does `;` do?",
+     "answer": [
+      {
+       "p": "It runs both, whatever happened."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "05.00",
+   "title": "Module 05 summary",
+   "en": "Module 05 summary",
+   "body": [
+    {
+     "p": "Where a program runs while you build it."
+    },
+    {
+     "h": "In short"
+    },
+    {
+     "ul": [
+      "On your own computer, on a test server, and for everybody."
+     ]
+    }
+   ],
+   "tasks": []
+  },
+  {
+   "id": "05.01.01",
+   "title": "Environments",
+   "en": "Environments",
+   "body": [
+    {
+     "p": "The same code with other settings."
+    },
+    {
+     "h": "In short"
+    },
+    {
+     "ul": [
+      "Test data stays on the test server."
+     ]
+    }
+   ],
+   "tasks": [
+    {
+     "q": "What differs?",
+     "answer": [
+      {
+       "p": "The settings."
+      }
+     ]
+    },
+    {
+     "q": "What never goes to a test server?",
+     "answer": [
+      {
+       "p": "Real data of people."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "05.01.02",
+   "title": "Read an error",
+   "en": "Read an error",
+   "body": [
+    {
+     "p": "Start at the first line that is yours."
+    },
+    {
+     "h": "In short"
+    },
+    {
+     "ul": [
+      "The last error is often only a result of the first."
+     ]
+    }
+   ],
+   "tasks": [
+    {
+     "q": "Which error do you repair first?",
+     "answer": [
+      {
+       "p": "The first one."
+      }
+     ]
+    },
+    {
+     "q": "What is a stack trace?",
+     "answer": [
+      {
+       "p": "The calls that led to the error."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "05.01",
+   "title": "Branches",
+   "en": "Branches",
+   "body": [
+    {
+     "p": "A branch is a line of work of its own."
+    },
+    {
+     "h": "In short"
+    },
+    {
+     "ul": [
+      "Join it when its tests are green."
+     ]
+    },
+    {
+     "code": "git switch -c better-search"
+    }
+   ],
+   "tasks": [
+    {
+     "q": "What does `git switch -c` do?",
+     "answer": [
+      {
+       "p": "It makes a branch and goes there."
+      }
+     ]
+    },
+    {
+     "q": "When do you join it?",
+     "answer": [
+      {
+       "p": "When it works and somebody has looked."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "05.02",
+   "title": "Restart without a gap",
+   "en": "Restart without a gap",
+   "body": [
+    {
+     "p": "Start the new one, then stop the old one."
+    },
+    {
+     "h": "In short"
+    },
+    {
+     "ul": [
+      "A check says when the new one is ready."
+     ]
+    }
+   ],
+   "tasks": [
+    {
+     "q": "Why start first?",
+     "answer": [
+      {
+       "p": "So that one of them always answers."
+      }
+     ]
+    },
+    {
+     "q": "Who asks if it is ready?",
+     "answer": [
+      {
+       "p": "The load balancer."
+      }
+     ]
+    },
+    {
+     "q": "What if it never is?",
+     "answer": [
+      {
+       "p": "The old one stays."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "05.03",
+   "title": "Live reload",
+   "en": "Live reload",
+   "body": [
+    {
+     "p": "The page changes while you type."
+    },
+    {
+     "h": "In short"
+    },
+    {
+     "ul": [
+      "State may be lost, so save it."
+     ]
+    }
+   ],
+   "tasks": [
+    {
+     "q": "What is lost?",
+     "answer": [
+      {
+       "p": "What the page held in memory."
+      }
+     ]
+    },
+    {
+     "q": "What stays?",
+     "answer": [
+      {
+       "p": "What was saved."
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

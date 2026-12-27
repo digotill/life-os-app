@@ -1,0 +1,26 @@
+/* The one look of day, week, month and year. What is planned is a full fill of its colour (`--cal`), a stretch of days fills its days
+   with its own (`--tone`). `.planned` and `.stretch` draw them, so no view picks a strength of its own. */
+:root { --planned: 30%; --stretch: 20%; }
+[data-scheme="dark"] { --planned: 42%; --stretch: 26%; }
+.planned { background: color-mix(in oklab, var(--cal) var(--planned), var(--card)); color: var(--ink); }
+.stretch { background-color: color-mix(in oklab, var(--tone) var(--stretch), transparent); }
+
+/* An all-day bar, for week and month. A real start or end is round and inset; a side where the run goes on past the week is flat
+   and reaches the edge. */
+.daybar {
+  min-width: 0; padding: 0 10px;
+  display: flex; flex-wrap: wrap; align-items: center; align-content: flex-start; gap: 40px 6px; /* its height is one line: a time that has no room beside the name wraps out of sight as a whole */
+  border-radius: 0;
+  text-align: left;
+  white-space: nowrap; overflow: hidden;
+  transition: background-color 150ms var(--ease-out);
+}
+.daybar.head { margin-left: 3px; border-top-left-radius: 999px; border-bottom-left-radius: 999px; }
+.daybar.tail { margin-right: 3px; border-top-right-radius: 999px; border-bottom-right-radius: 999px; }
+.daybar.open { outline: 1.5px solid var(--cal); outline-offset: -1.5px; }
+.daybar:focus-visible { outline-offset: -2px; }
+.daybar b { flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; font-weight: 700; }
+.daybar .when { flex: none; font-weight: 500; font-variant-numeric: tabular-nums; }
+@media (hover: hover) and (pointer: fine) {
+  .daybar:hover { background: color-mix(in oklab, var(--cal) calc(var(--planned) + 10%), var(--card)); }
+}

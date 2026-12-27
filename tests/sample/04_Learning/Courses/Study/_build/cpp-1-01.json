@@ -1,0 +1,24 @@
+{"lessons": [
+  {
+    "id": "1.1",
+    "title": "Vectors and loops",
+    "en": "Vectors and loops",
+    "body": [
+      {"p": "A `std::vector` is a list that grows. A range-based `for` loop visits each item."}
+    ],
+    "tasks": [],
+    "problems": [
+      {
+        "id": "cpp-1-1-a",
+        "lang": "cpp",
+        "title": "Sum of a vector",
+        "q": "Write `int sum(const std::vector<int>& v)` that returns the sum. An empty vector gives 0.",
+        "starter": "#include <vector>\n\nint sum(const std::vector<int>& v) {\n    // your code\n}\n",
+        "tests": "TEST(empty) { EQ(sum({}), 0); }\nTEST(three) { EQ(sum({1, 2, 3}), 6); }\n",
+        "hint": "A range-based for loop.",
+        "solution": "#include <vector>\n\nint sum(const std::vector<int>& v) {\n    int total = 0;\n    for (int x : v) total += x;\n    return total;\n}\n",
+        "why": "The loop visits each number once and adds it to `total`."
+      }
+    ]
+  }
+]}

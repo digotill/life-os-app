@@ -1,0 +1,25 @@
+{"lessons": [
+  {
+    "id": "1.1",
+    "title": "Functions and tables",
+    "en": "Functions and tables",
+    "body": [
+      {"p": "A **function** takes values and returns a value. A `table` holds many values."}
+    ],
+    "tasks": [],
+    "problems": [
+      {
+        "id": "lua-1-1-a",
+        "lang": "lua",
+        "title": "Add two numbers",
+        "q": "Write `add(a, b)` that returns the sum of `a` and `b`.",
+        "starter": "function add(a, b)\n  -- your code\nend\n",
+        "tests": "test(\"small\", function() eq(add(1, 2), 3) end)\ntest(\"negative\", function() eq(add(-1, 1), 0) end)\n",
+        "hint": "Use `return a + b`.",
+        "solution": "function add(a, b)\n  return a + b\nend\n",
+        "why": "`+` adds the two numbers, and `return` gives the result back.",
+        "steps": "function add(a, b)\n  local sum = a + b  -- keep the result\n  return sum\nend\n"
+      }
+    ]
+  }
+]}

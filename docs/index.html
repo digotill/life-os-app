@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Life OS</title>
+<meta name="description" content="One calm desktop app for the whole of a life. Plain files, no account, no server.">
+<style>
+@font-face { font-family: Hand; src: url(fonts/gaegu-latin-400-normal.woff2); }
+@font-face { font-family: Hand; src: url(fonts/gaegu-latin-700-normal.woff2); font-weight: 700; }
+@font-face { font-family: Thin; src: url(fonts/instrument-serif-latin-400-italic.woff2); font-style: italic; }
+:root { --paper: #fdf3e7; --ink: #2a1a1d; --soft: #6b5456; --wine: #5a1526; --line: #e6d5c3; }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 21px/1.45 Hand, system-ui, sans-serif; }
+a { color: var(--wine); text-underline-offset: 4px; }
+i { font-family: Thin, serif; color: var(--wine); }
+h1, h2, p { margin: 0; text-wrap: balance; }
+.in { width: min(1180px, 100% - 40px); margin-inline: auto; }
+header { padding: clamp(48px, 9vh, 110px) 0 44px; }
+h1 { font-size: clamp(44px, 8vw, 92px); line-height: 1; letter-spacing: -.02em; }
+h1 i { font-weight: 400; }
+header p { max-width: 34em; margin: 22px 0 28px; color: var(--soft); }
+.go { display: inline-flex; align-items: center; min-height: 48px; padding: 0 24px; border-radius: 24px; background: var(--wine); color: #fff6ec; font-weight: 700; text-decoration: none; transition: transform .15s ease-out; }
+.go:active { transform: scale(.97); }
+.go:focus-visible, a:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+img { display: block; width: 100%; height: auto; border-radius: 18px; box-shadow: 0 24px 60px -24px #2a1a1d66; }
+section { padding: clamp(56px, 9vw, 110px) 0 0; }
+h2 { font-size: clamp(32px, 4.4vw, 52px); line-height: 1.05; }
+section p { max-width: 36em; margin: 14px 0 28px; color: var(--soft); }
+.dark { margin-top: clamp(56px, 9vw, 110px); padding: clamp(56px, 8vw, 96px) 0; background: #1a0d11; color: #f8e9dc; }
+.dark p { max-width: 36em; margin: 14px 0 28px; color: #cbb5ad; }
+.dark i { color: #f4a3b5; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
+.how { display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; border-top: 1px solid var(--line); margin-top: 28px; padding-top: 28px; }
+.how b { font-size: 24px; } .how p { margin: 6px 0 0; }
+footer { padding: 64px 0 56px; color: var(--soft); }
+@media (max-width: 720px) { .two, .how { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header class="in">
+  <h1>Life OS, <i>one calm place</i></h1>
+  <p>A desktop app for the whole of a life: calendar, plans, money, habits, journal, photos, films and games. All of it in plain files on your own computer.</p>
+  <a class="go" href="https://github.com/digotill/life-os-app">See the code</a>
+</header>
+<main>
+  <div class="in"><img src="pictures/overview.jpg" width="1800" height="1128" alt="The Overview page: what is next today, four things to do, habits and the next trip"></div>
+  <section class="in">
+    <h2>See where the <i>money</i> went</h2>
+    <p>It reads your bank statement on your own computer, sorts each payment by rules you can change, and tells you what is left for a day.</p>
+    <img loading="lazy" src="pictures/money.jpg" width="1800" height="1128" alt="The Money page: what came in, what went out and what is left each day">
+  </section>
+  <div class="dark"><div class="in">
+    <h2>Made to be <i>looked at</i></h2>
+    <p>Wallpapers, frosted or liquid glass, ten colours, light and dark. Try them live, on your own page.</p>
+    <img loading="lazy" src="pictures/wallpapers.jpg" width="1800" height="1128" alt="The wallpaper editor with its live preview">
+  </div></div>
+  <section class="in">
+    <h2>Every day, <i>in one glance</i></h2>
+    <p>Type "essay friday 15:00 for 45m" and it stands in the calendar.</p>
+    <div class="two">
+      <img loading="lazy" src="pictures/calendar.jpg" width="1800" height="1128" alt="A week in the calendar">
+      <img loading="lazy" src="pictures/plan.jpg" width="1800" height="1128" alt="Plan: a to-do list, projects and goals">
+    </div>
+  </section>
+  <section class="in">
+    <h2>How it is <i>built</i></h2>
+    <div class="how">
+      <div><b>Rust and Svelte</b><p>Tauri 2 for the window and the files, Svelte 5 for the pages, and no component library.</p></div>
+      <div><b>Plain Markdown</b><p>One line for each thing. Open any file in Notepad, change it, and the app keeps up.</p></div>
+      <div><b>Private</b><p>No account and no server. Speech and faces are worked out on your own computer.</p></div>
+    </div>
+  </section>
+</main>
+<footer class="in">Windows 11. MIT licence. All names and sums in the pictures are made up. <a href="https://github.com/digotill/life-os-app">GitHub</a></footer>
+</body>
+</html>

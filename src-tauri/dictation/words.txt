@@ -1,0 +1,88 @@
+# Words Life OS fixes in code, before and after the model. One line per word: what to write = what speech-to-text may hear.
+# The right side is a regular expression, case is ignored, | separates the ways it may be heard. Lines starting with # are notes.
+# [commands] are slash commands: "slash session end" and "/session end" both become /session-end.
+# [words] holds whole words that it hears wrong, no pieces of letters: a short name in capitals is heard letter by letter by itself, "p z g" for PZG.
+# [prioritise] holds one word or name a line: a heard word a letter or two off it is written this way. Settings > Dictation edits all of this.
+
+[commands]
+session-end = session[ -]?end|end[ -]?session|session and|session ends?
+code-review = code[ -]?review
+pr = p\.? ?r\.?|pull requests?|pr's
+msg = msg|m s g|message|messages
+grill = grill|grille|grills
+implement = implement|implements
+test = tests?
+explain = explain|explains
+tidy = tidy|tidy up
+sync = sync|sink|synch
+simplify = simplify
+ship = ship
+steward = steward
+loop = loop
+schedule = schedule
+init = init
+clear = clear
+compact = compact
+model = model
+config = config
+resume = resume
+review = review
+help = help
+
+[words]
+PRs = pull requests|pr's|piars|pi ars
+PR = pull request|pr|piar|pi ar|pê erre|pene|pn
+Erakantos = erakantos|erakanthos|eracantos|eracontos|erake antos|erakan tos|eragantos
+DK = dk|tk
+PZG = punexgames|pune x games|punex games
+pzgme = pzg me|pzgme
+PZG = pzg|pzgs
+GLA = green lake adventures|gla
+playclient = play client|playclient
+thanatos = thanatos|tanatos|thanatus|thanatose|tanatus|thanathos|thanajos|thanos diz
+floren = floren|flaren|flyrin|flairen|fly ren|fliren|flyrean|flyron|florene|florin
+kabura = kabura|kabora|ka bura|kabbura|kaburah
+samba = samba|sambah|sam ba|sambba
+bossa = bossa|bosa|bóssa|bosser
+# From Handy's custom words, so Hub's own dictation spells these names right too.
+# Only misheard forms: the right spelling itself is left alone, so file names like CLAUDE.md keep their case.
+Leovanna = leovana|reovana|reovanna|tovana|tovanna
+Valheim = valhein|val heim|vaheim
+Jarvis = javis|jarvys|jervis
+Claude = claud
+claude code = cloud code|clod code|claud code|claude code
+CLAUDE.md = claude dot md|claude\.md|claude md
+.lua = dot lua
+.md = dot md
+alt+space = alt space|alt plus space|alt\+space
+ctrl+space = control space|ctrl space|control plus space|ctrl\+space
+C# = c sharp
+NPC = npc
+NPCs = npcs
+UI = ui
+GPU = gpu
+CPU = cpu
+API = api
+JSON = json
+URL = url
+github = git hub
+windhawk = wind hawk|windhawk|win hawk|win win hawk
+time played = time plate
+app updates = apt updates
+ollama = o llama|ollama
+ai = inteligência artificial|ai
+test server = servidor de testes|servidor de teste
+# Parakeet in Portuguese.
+bug fixes = pug fixes|plug fixes
+bug fix = pug fix|plug fix
+te disse = digisse|digesse
+
+[prioritise]
+Erakantos
+windhawk
+Leovanna
+Valheim
+thanatos
+floren
+kabura
+samba

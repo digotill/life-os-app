@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0"><channel><title>Sample Games</title><link>https://sample-games.example/</link>
+<item><title><![CDATA[Moss Kingdom 2 launches March 5, 2027]]></title><description><![CDATA[Moss Kingdom 2 comes to PC and consoles on March 5, 2027.]]></description><link>https://sample-games.example/moss-2</link><pubDate>Tue, 22 Dec 2026 06:01:00 GMT</pubDate></item>
+<item><title><![CDATA[Big Sample Two is out now]]></title><description><![CDATA[The game is out for PC.]]></description><link>https://sample-games.example/big-two</link><pubDate>Tue, 22 Dec 2026 06:01:00 GMT</pubDate></item>
+<item><title><![CDATA[Copper Cart announced for PC]]></title><description><![CDATA[A small game.]]></description><link>https://sample-games.example/copper</link><pubDate>Tue, 22 Dec 2026 06:01:00 GMT</pubDate></item>
+<item><title><![CDATA[Old Tower releases January 5]]></title><description><![CDATA[Told a week ago.]]></description><link>https://sample-games.example/tower</link><pubDate>Mon, 14 Dec 2026 09:00:00 GMT</pubDate></item>
+</channel></rss>

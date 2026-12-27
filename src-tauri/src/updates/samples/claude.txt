@@ -1,0 +1,115 @@
+Here is the page.
+{
+ "world": [
+  {
+   "link": "https://en.wikipedia.org/wiki/2026_Sampleland_landslide",
+   "line": "A landslide destroys two villages in Sampleland and kills at least 23 people.",
+   "topic": "Disasters",
+   "deaths": true,
+   "more": [
+    "It happened on 21 December 2026 after six days of heavy rain.",
+    "1,400 people lost their homes and sleep in schools.",
+    "Rescue teams have reached the second village.",
+    "Countries nearby sent help."
+   ],
+   "new": "rescue teams reach the second village, 1,400 people sleep in schools"
+  },
+  {
+   "link": "https://www.reuters.com/world/sample-pause-2026-12-22/",
+   "line": "Sample and Example agree to stop fighting for ten days from 24 December.",
+   "topic": "War",
+   "deaths": false,
+   "more": [
+    "The war began in 2024.",
+    "More than 2 million people have left their homes.",
+    "Both sides met in Geneva."
+   ],
+   "new": "they agree to a pause of ten days"
+  },
+  {
+   "link": "https://en.wikipedia.org/wiki/2026_Exampleland_general_election",
+   "line": "The Blue Party wins the election in Exampleland, and Maria Modelo will lead the country.",
+   "topic": "Politics",
+   "deaths": false,
+   "more": [
+    "The party won 142 of 300 seats.",
+    "71% of the people voted."
+   ]
+  },
+  {
+   "link": "https://www.un.org/en/sea",
+   "line": "47 countries sign a treaty that protects the deep sea.",
+   "topic": "Nature",
+   "deaths": false,
+   "more": []
+  },
+  {
+   "link": "https://invented.example/story",
+   "line": "A story that no source gave.",
+   "topic": "War",
+   "deaths": false,
+   "more": []
+  },
+  {
+   "link": "https://en.wikipedia.org/wiki/Sample_Probe",
+   "line": "The spacecraft Sample Probe lands on an asteroid and sends its first pictures.",
+   "topic": "Science",
+   "deaths": false,
+   "more": [
+    "It was launched in 2023.",
+    "It landed on 19 December 2026."
+   ]
+  }
+ ],
+ "brazil": [
+  {
+   "link": "https://agenciabrasil.ebc.com.br/saude/noticia/2026-12/exemplo-vacinacao",
+   "line": "Brazil starts to give 40 million flu vaccines on 11 January.",
+   "topic": "Health",
+   "deaths": false,
+   "more": [
+    "Older people and children come first."
+   ]
+  },
+  {
+   "link": "https://agenciabrasil.ebc.com.br/economia/noticia/2026-12/exemplo-reduz-juros",
+   "line": "Brazil's central bank lowers its interest rate to 11.5% a year.",
+   "topic": "Money",
+   "deaths": false,
+   "more": [
+    "It is the third cut in a row."
+   ]
+  }
+ ],
+ "ai": [
+  {
+   "link": "https://huggingface.co/sample-lab/Exemplo-30B",
+   "line": "A new open model from Sample Lab writes code and answers in 40 languages.",
+   "topic": "New models",
+   "kind": "model",
+   "deaths": false,
+   "more": [
+    "Anyone can download it.",
+    "It was made for code and long texts."
+   ]
+  },
+  {
+   "link": "https://openai.com/index/sample-news",
+   "line": "OpenAI shows a new way to search through your own files.",
+   "topic": "AI companies",
+   "kind": "news",
+   "deaths": false,
+   "more": [
+    "It starts in January."
+   ]
+  },
+  {
+   "link": "https://huggingface.co/sample-lab/Pintura-XL",
+   "line": "Pintura XL makes pictures from a sentence and can write text in them.",
+   "topic": "Pictures and sound",
+   "kind": "make",
+   "deaths": false,
+   "more": []
+  }
+ ]
+}

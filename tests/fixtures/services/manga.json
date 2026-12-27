@@ -1,0 +1,9 @@
+{"data":{"Page":{"media":[
+ {"id":951,"title":{"english":"Paper Harbour","romaji":"Kami no Minato"},"synonyms":[],"status":"RELEASING","startDate":{"year":2020},"episodes":null,"chapters":null,"isAdult":false,
+  "coverImage":{"large":"https://s4.anilist.co/file/anilistcdn/media/manga/cover/medium/bx951.jpg"},
+  "externalLinks":[
+   {"url":"https://mangaplus.shueisha.co.jp/titles/100951","site":"Manga Plus","type":"STREAMING","language":"English","notes":null,"isDisabled":false},
+   {"url":"https://mangaplus.shueisha.co.jp/titles/200951","site":"Manga Plus","type":"STREAMING","language":"Portuguese","notes":null,"isDisabled":false},
+   {"url":"https://www.viz.com/paper-harbour","site":"Viz","type":"STREAMING","language":"English","notes":null,"isDisabled":false},
+   {"url":"https://paper.example/","site":"Official Site","type":"INFO","language":"Japanese","notes":null,"isDisabled":false}],
+  "streamingEpisodes":[]}]}}}

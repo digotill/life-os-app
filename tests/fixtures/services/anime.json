@@ -1,0 +1,21 @@
+{"data":{"Page":{"media":[
+ {"id":901,"title":{"english":"The Lantern Road","romaji":"Toukou no Michi"},"synonyms":["Lantern Road"],"status":"FINISHED","startDate":{"year":2023},"episodes":12,"chapters":null,"isAdult":false,
+  "coverImage":{"large":"https://s4.anilist.co/file/anilistcdn/media/anime/cover/medium/bx901.jpg"},
+  "externalLinks":[
+   {"url":"http://www.crunchyroll.com/the-lantern-road","site":"Crunchyroll","type":"STREAMING","language":null,"notes":null,"isDisabled":false},
+   {"url":"https://www.netflix.com/title/901","site":"Netflix","type":"STREAMING","language":"English","notes":"Dub <b>only</b>","isDisabled":false},
+   {"url":"https://www.netflix.com/title/902","site":"Netflix","type":"STREAMING","language":"Japanese","notes":null,"isDisabled":false},
+   {"url":"https://www.amazon.com/dp/B0901","site":"Amazon Prime Video","type":"STREAMING","language":null,"notes":null,"isDisabled":false},
+   {"url":"https://www.netflix.com.evil.example/title/1","site":"Free Anime Here","type":"STREAMING","language":null,"notes":null,"isDisabled":false},
+   {"url":"javascript:alert(1)","site":"","type":"STREAMING","language":null,"notes":null,"isDisabled":false},
+   {"url":"https://www.hidive.com/tv/x","site":"HIDIVE","type":"STREAMING","language":null,"notes":null,"isDisabled":true},
+   {"url":"https://x.example/lantern","site":"Twitter","type":"SOCIAL","language":null,"notes":null,"isDisabled":false},
+   {"site":"No link","type":"STREAMING"}, null, 7],
+  "streamingEpisodes":[
+   {"title":"Episode 2 - Rain","url":"http://www.crunchyroll.com/the-lantern-road/episode-2-rain-2"},
+   {"title":"Episode 1 - Dust","url":"https://www.crunchyroll.com/the-lantern-road/episode-1-dust-1"},
+   {"title":"Episode 3 - Wind","url":"https://pirate.example/3"},
+   {"title":"Special","url":"https://www.crunchyroll.com/the-lantern-road/special"}, {"title":4}]},
+ {"id":902,"title":{"english":"The Lantern Road Season 2","romaji":null},"synonyms":[],"status":"RELEASING","startDate":{"year":2026},"episodes":null,"isAdult":false,"coverImage":{"large":"http://elsewhere.example/a.jpg"},"externalLinks":null,"streamingEpisodes":null},
+ {"id":903,"title":{"english":"Not For This App","romaji":null},"synonyms":[],"isAdult":true,"externalLinks":[]},
+ {"id":904,"title":{},"isAdult":false}, {"isAdult":false}, null]}}}

@@ -1,0 +1,220 @@
+{
+ "lessons": [
+  {
+   "id": "00.01",
+   "title": "OBS recording tutorial",
+   "en": "OBS recording tutorial",
+   "body": [
+    {
+     "p": "How to record your screen while you follow the course."
+    },
+    {
+     "h": "In short"
+    },
+    {
+     "ul": [
+      "Set the canvas and the output to `1920x1080`.",
+      "Record a short test and listen to the sound."
+     ]
+    }
+   ],
+   "tasks": [],
+   "video": "Video 001"
+  },
+  {
+   "id": "00.02",
+   "title": "Course introduction",
+   "en": "Course introduction",
+   "body": [
+    {
+     "p": "A small web client, built from an empty folder."
+    },
+    {
+     "h": "In short"
+    },
+    {
+     "ul": [
+      "Each lesson adds one thing that works.",
+      "The code of a lesson is in a branch of its own."
+     ]
+    }
+   ],
+   "tasks": [],
+   "video": "Video 002"
+  },
+  {
+   "id": "01.01",
+   "title": "Core loop",
+   "en": "Core loop",
+   "body": [
+    {
+     "p": "A page draws, waits for an event, and draws again."
+    },
+    {
+     "h": "In short",
+     "src": "src/main.ts, start()"
+    },
+    {
+     "ul": [
+      "The browser calls you, you never wait in a loop.",
+      "Work that takes long keeps the page from drawing."
+     ]
+    },
+    {
+     "code": "function tick() {\n  draw();\n  requestAnimationFrame(tick);\n}"
+    }
+   ],
+   "tasks": [
+    {
+     "q": "Why does a long loop freeze the page?",
+     "answer": [
+      {
+       "p": "The same thread draws the page."
+      }
+     ]
+    },
+    {
+     "q": "What does `requestAnimationFrame` wait for?",
+     "answer": [
+      {
+       "p": "The next time the screen is drawn."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "01.02",
+   "title": "Folder structure",
+   "en": "Folder structure",
+   "body": [
+    {
+     "p": "Files that change together stand together."
+    },
+    {
+     "h": "In short"
+    },
+    {
+     "ul": [
+      "`src/lib` holds what more than one page uses.",
+      "`src/routes` holds a folder for each page.",
+      "`static` is copied as it is."
+     ]
+    }
+   ],
+   "tasks": [
+    {
+     "q": "Where does a button go that two pages use?",
+     "answer": [
+      {
+       "p": "In `src/lib`."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "01.03",
+   "title": "Terminal and live reload",
+   "en": "Terminal and live reload",
+   "body": [
+    {
+     "p": "The dev server sends a changed file to the open page."
+    },
+    {
+     "h": "In short"
+    },
+    {
+     "ul": [
+      "Start it once and leave it running.",
+      "A change of the settings needs a new start."
+     ]
+    }
+   ],
+   "tasks": [
+    {
+     "q": "Which command starts the server?",
+     "answer": [
+      {
+       "p": "`npm run dev`."
+      }
+     ]
+    },
+    {
+     "q": "When must you start it again?",
+     "answer": [
+      {
+       "p": "After a change of its own settings."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "02.01",
+   "title": "The modular system",
+   "en": "The modular system",
+   "body": [
+    {
+     "p": "A module shows a few names and hides the rest."
+    },
+    {
+     "h": "In short"
+    },
+    {
+     "ul": [
+      "Import what you need by its name.",
+      "Two modules that import each other are one module."
+     ]
+    }
+   ],
+   "tasks": [
+    {
+     "q": "What does `export` do?",
+     "answer": [
+      {
+       "p": "It lets other files import the name."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "02.02",
+   "title": "Loading a module",
+   "en": "Loading a module",
+   "body": [
+    {
+     "p": "A module runs once, at its first import."
+    },
+    {
+     "h": "In short"
+    },
+    {
+     "ul": [
+      "The order of the imports is the order they run in.",
+      "`import()` loads a module later, when it is needed."
+     ]
+    }
+   ],
+   "tasks": [
+    {
+     "q": "How often does a module run?",
+     "answer": [
+      {
+       "p": "Once."
+      }
+     ]
+    },
+    {
+     "q": "What does `import()` give back?",
+     "answer": [
+      {
+       "p": "A promise."
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

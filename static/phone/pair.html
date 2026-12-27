@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#f7f0e6" />
+    <link rel="icon" href="/phone/192.png" />
+    <title>Pair this phone, Life OS</title>
+    <style>
+      :root { color-scheme: light dark; --bg: #f7f0e6; --card: #fffdf9; --ink: #2b2420; --soft: #6b5f57; --line: #dccfc0; --accent: #a3402b; }
+      @media (prefers-color-scheme: dark) { :root { --bg: #171310; --card: #221c18; --ink: #f3ebe3; --soft: #b5a99f; --line: #41372f; --accent: #e08a70; } }
+      body { margin: 0; min-height: 100dvh; display: grid; place-items: center; background: var(--bg); color: var(--ink); font: 16px/1.45 system-ui, sans-serif; }
+      main { width: min(360px, calc(100vw - 48px)); }
+      img { width: 64px; height: 64px; border-radius: 16px; }
+      h1 { margin: 16px 0 8px; font-size: 26px; }
+      p { margin: 0 0 20px; color: var(--soft); }
+      label { display: block; margin-bottom: 16px; font-weight: 600; }
+      input { box-sizing: border-box; width: 100%; min-height: 48px; margin-top: 6px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--ink); font: inherit; }
+      #code { font-size: 26px; letter-spacing: 0.3em; }
+      button { width: 100%; min-height: 48px; border: 0; border-radius: 12px; background: var(--accent); color: var(--bg); font: inherit; font-weight: 700; }
+      button:disabled { opacity: 0.5; }
+      #said { margin-top: 16px; color: var(--ink); }
+    </style>
+  </head>
+  <body>
+    <main>
+      <img src="/phone/192.png" alt="" />
+      <h1>Pair this phone</h1>
+      <p>On the laptop, open Settings, Phone, and press Show a code. Type it here.</p>
+      <form>
+        <label>Code<input id="code" inputmode="numeric" autocomplete="off" pattern="[0-9]{6}" maxlength="6" required /></label>
+        <label>Name of this phone<input id="name" value="Phone" maxlength="40" required /></label>
+        <button>Pair</button>
+        <p id="said" role="alert"></p>
+      </form>
+    </main>
+    <script>
+      var said = document.getElementById("said"), form = document.querySelector("form"), button = document.querySelector("button");
+      // A phone the laptop removed forgets everything it kept.
+      fetch("/who", { cache: "no-store" }).then(function (r) { return r.json(); }).then(async function (who) {
+        if (who.paired) return location.replace("/");
+        if (!who.removed) return;
+        said.textContent = "This phone was removed on the laptop. What it kept is gone.";
+        localStorage.clear();
+        sessionStorage.clear();
+        for (var k of await caches.keys()) await caches.delete(k);
+        for (var s of await navigator.serviceWorker.getRegistrations()) await s.unregister();
+      }).catch(function () {});
+      form.onsubmit = async function (e) {
+        e.preventDefault();
+        button.disabled = true;
+        said.textContent = "";
+        try {
+          var res = await fetch("/pair", { method: "POST", headers: { "Content-Type": "application/json", "X-LifeOS": "1" }, body: JSON.stringify({ code: document.getElementById("code").value, name: document.getElementById("name").value }) });
+          var v = await res.json();
+          if (v.ok) return location.replace("/");
+          said.textContent = v.err;
+        } catch (err) { said.textContent = "The laptop did not answer. Try again."; }
+        button.disabled = false;
+      };
+    </script>
+  </body>
+</html>

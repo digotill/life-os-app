@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The pill, like water</title>
+<!-- The new motion of volume and brightness, drawn on a canvas. The first script holds the numbers and the steps of
+     src-tauri/src/pill/liquid.rs and splash.rs. tests/pill-water.json holds what both must give. No file is loaded, so the
+     page opens with a double click. -->
+<style>
+  :root {
+    --bg: #f6efe6; --card: #fffaf3; --ink: #2f1c1c; --soft: #7a625c; --line: #2f1c1c1f; --accent: #5a1b2a; --accent-ink: #fff;
+    font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; color: var(--ink); background: var(--bg); color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #171112; --card: #221a1b; --ink: #f4e9e4; --soft: #b7a29c; --line: #f4e9e422; --accent: #f3a5b1; --accent-ink: #2d0f15; color-scheme: dark; }
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body { max-width: 1040px; margin: 0 auto; padding: 32px 20px 64px; font-size: 15px; line-height: 1.5; }
+  h1 { font: 500 34px/1.15 Georgia, "Times New Roman", serif; }
+  h1 i { color: var(--accent); }
+  p { max-width: 64ch; color: var(--soft); margin-top: 8px; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 20px; }
+  .screen { position: relative; height: 200px; border-radius: 16px; overflow: hidden; border: 1px solid var(--line); font-size: 13px; line-height: 1.55; padding: 14px 18px; }
+  .page { background: #fff; color: #23252b; }
+  .night { background: #0f1115; color: #c9cede; font-family: Consolas, monospace; }
+  canvas { position: absolute; left: 0; bottom: 0; width: 100%; height: 100%; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 20px; padding: 16px; margin-top: 16px; display: flex; flex-wrap: wrap; gap: 16px 32px; }
+  .lab { font-size: 12px; font-weight: 600; color: var(--soft); margin-bottom: 6px; }
+  .set { display: flex; flex-wrap: wrap; gap: 8px; }
+  button { font: inherit; font-weight: 600; color: inherit; background: none; border: 1px solid var(--line); border-radius: 999px; padding: 8px 18px; min-height: 44px; cursor: pointer; touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; transition: transform 120ms; }
+  button:active { transform: scale(0.96); }
+  button[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: transparent; }
+  button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  @media (max-width: 720px) {
+    body { padding: 18px 14px 40px; } h1 { font-size: 28px; }
+    .two { grid-template-columns: 1fr; gap: 10px; margin-top: 14px; } .screen { height: 122px; }
+    .card { padding: 14px; gap: 12px; } .card > div { width: 100%; } .set button { flex: 1; padding: 8px 10px; white-space: nowrap; }
+  }
+</style>
+</head>
+<body>
+<h1>The pill, <i>like water</i></h1>
+<p>Press a button, or hold Up or Down as you hold the key. After the last press the level stays 0.7 seconds, then it closes.</p>
+
+<div class="two">
+  <div class="screen page">The train to the coast leaves at nine. Bring the blue bag, the map and two apples. We walk along the river until the old mill, eat there, and take the bus back before it gets dark.<canvas id="on-light"></canvas></div>
+  <div class="screen night">fn walk(steps: u32) -&gt; Path {<br>&nbsp;&nbsp;let mut path = Path::new();<br>&nbsp;&nbsp;for step in 0..steps {<br>&nbsp;&nbsp;&nbsp;&nbsp;path.push(turn(step, WIND));<canvas id="on-dark"></canvas></div>
+</div>
+
+<div class="card">
+  <div><div class="lab">Volume</div><div class="set"><button id="down">Down</button><button id="up">Up</button><button id="mute">Mute</button></div></div>
+  <div><div class="lab">A key by itself</div><div class="set"><button id="held">Held key</button><button id="spam">Up and down</button></div></div>
+  <div><div class="lab">Brightness</div><div class="set"><button id="darker">Darker</button><button id="lighter">Lighter</button></div></div>
+  <div><div class="lab">Look closer</div><div class="set"><button id="slow" aria-pressed="false">Quarter speed</button><button id="big" aria-pressed="false">Large</button></div></div>
+</div>
+
+<script id="water">
+// ---- The same numbers as the Rust code. Lengths in points, times in seconds.
+const FEEL = { COME: [900, 0.86], WIDTH: [700, 0.9], TEXT: [1600, 1], BACK: [6400, 1], DRAIN: [260, 1], TURN: [160, 0.7], PUSH: [900, 0.5] };
+const LIQUID = { LONG: 96, THICK: 6, CELL: 2, WAVE: 170, DRAG: 9, PULL: 160, POUR: 5, RATE: 38, NEAR: 8, WIDE: 6, MOST: 14, HIGH: 6.5, LOW: 2.6, FILM: 2, TAIL: 20, DRY: 9, BUMP: 5 };
+const DROP = { LEAD: 0.26, SPLASH: 0.36, END: 0.7, WORDS: 0.14, SINK: 0.05, SIZE: 10, GONE: 0.06, MEET: 24, FALL: 18, PUSH: 220, FAR: 4 };
+/** Where each droplet flies from the drop (right, down), and its size. For a level that went up; mirrored when it went down. */
+const BEADS = [[-50, -10, 2.6], [-31, -25, 4], [-17, -11, 2], [-4, -31, 3], [15, -21, 4.8], [33, -29, 2.4], [47, -8, 3.6]];
+const H = 36;
+
+const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+const cubic = (t) => (t < 0.5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2);
+const sine = (t) => (1 - Math.cos(Math.PI * t)) / 2;
+
+class Spring {
+  constructor(x, f, eps) { this.x = x; this.v = 0; this.to = x; this.eps = eps; this.go(x, f); }
+  go(to, [k, z]) { this.to = to; this.k = k; this.c = 2 * z * Math.sqrt(k); }
+  get done() { return Math.abs(this.x - this.to) < this.eps && Math.abs(this.v) < this.eps * 10; }
+  step(dt) {
+    const n = Math.max(1, Math.ceil(dt / 0.002)), h = dt / n;
+    for (let i = 0; i < n; i++) { this.v += (-this.k * (this.x - this.to) - this.c * this.v) * h; this.x += this.v * h; }
+    if (this.done) { this.x = this.to; this.v = 0; }
+  }
+}
+
+/** The level as a liquid in its bar. Its place is always the true level, only the surface moves. */
+class Liquid {
+  constructor() {
+    const n = LIQUID.LONG / LIQUID.CELL + 1;
+    this.level = null; this.muted = false; this.toward = 1; this.u = Array(n).fill(0); this.v = Array(n).fill(0); this.pour = 0; this.tail = 0; this.dry = new Spring(0, FEEL.DRAIN, 0.004);
+  }
+  /** Where the liquid ends. */
+  get front() { return this.level > 0 ? Math.max(LIQUID.LONG * this.level, LIQUID.THICK) : 0; }
+  get last() { return clamp(Math.floor(this.front / LIQUID.CELL), 1, this.u.length - 1); }
+  /** A new level. Says at which end it pushed against the wall: -1, 0 or 1. */
+  go(level, muted) {
+    const was = this.level ?? level, old = this.front, mute = muted !== this.muted, first = this.level === null;
+    this.level = level; this.muted = muted; this.dry.go(muted ? 1 : 0, FEEL.DRAIN);
+    if (first) this.dry.x = this.dry.to;
+    const steps = (level - was) * 50;
+    if (steps) {
+      this.toward = Math.sign(steps);
+      this.feed(steps * LIQUID.POUR);
+      this.tail = steps < 0 ? Math.min(old + this.tail - this.front, LIQUID.TAIL) : Math.max(0, this.tail + old - this.front);
+      return 0;
+    }
+    if (mute) { this.toward = muted ? -1 : 1; if (!muted) this.feed(LIQUID.BUMP); return 0; }
+    if (first) return 0;
+    this.feed(LIQUID.BUMP);
+    if (level > 0 && level < 1) return 0;
+    return (this.toward = level > 0 ? 1 : -1);
+  }
+  /** More of it to pour in at the front, or to draw out. It comes in over a few pictures, so nothing jumps. */
+  feed(by) { this.pour = clamp(this.pour + by, -LIQUID.MOST, LIQUID.MOST); }
+  step(dt) {
+    this.dry.step(dt);
+    this.tail *= Math.exp(-LIQUID.DRY * dt);
+    if (this.tail < 0.3) this.tail = 0;
+    const n = Math.max(1, Math.ceil(dt / 0.002)), h = dt / n, { u, v } = this, last = this.last, pull = (LIQUID.WAVE / LIQUID.CELL) ** 2;
+    const near = u.map((_, i) => Math.exp(-(((i * LIQUID.CELL - this.front + LIQUID.NEAR) / LIQUID.WIDE) ** 2)));
+    for (let s = 0; s < n; s++) {
+      const now = this.pour * LIQUID.RATE * h; this.pour -= now;
+      for (let i = 0; i <= last; i++) v[i] += (pull * (u[Math.max(i - 1, 0)] + u[Math.min(i + 1, last)] - 2 * u[i]) - LIQUID.PULL * u[i] - LIQUID.DRAG * v[i]) * h;
+      for (let i = 0; i <= last; i++) u[i] += v[i] * h + now * near[i];
+    }
+    // Beyond the front there is none: what comes there goes on as the front is.
+    for (let i = last + 1; i < u.length; i++) { u[i] = u[last]; v[i] = v[last]; }
+    if (Math.abs(this.pour) < 0.05 && u.every((x) => Math.abs(x) < 0.04) && v.every((x) => Math.abs(x) < 1.5)) { u.fill(0); v.fill(0); this.pour = 0; }
+  }
+  get still() { return !this.tail && !this.pour && this.dry.done && this.u.every((x) => !x) && this.v.every((x) => !x); }
+  /** Half the thickness at `x`. */
+  half(x) {
+    const at = clamp(x / LIQUID.CELL, 0, this.u.length - 1), i = Math.min(Math.floor(at), this.u.length - 2), u = this.u[i] + (this.u[i + 1] - this.u[i]) * (at - i);
+    const wave = u > 0 ? LIQUID.HIGH * Math.tanh(u / LIQUID.HIGH) : LIQUID.LOW * Math.tanh(u / LIQUID.LOW);
+    // It runs dry from the front.
+    const dry = sine(clamp(this.dry.x * 1.6 - 0.6 * (1 - clamp(x / Math.max(this.front, 1)))));
+    return (LIQUID.THICK + wave + (LIQUID.FILM - LIQUID.THICK - wave) * dry) / 2;
+  }
+  /** Its edge as points around, from the middle of the bar's left end. */
+  outline() {
+    const f = this.front;
+    if (!f) return [];
+    const a = this.half(0), b = this.half(f), ra = Math.min(a, f / 2), rb = Math.min(b, f / 2), top = [];
+    for (let i = 0; i <= 8; i++) { const t = (i / 8) * Math.PI / 2; top.push([ra - ra * Math.cos(t), a * Math.sin(t)]); }
+    for (let x = LIQUID.CELL * Math.ceil((ra + 0.01) / LIQUID.CELL); x < f - rb; x += LIQUID.CELL) top.push([x, this.half(x)]);
+    for (let i = 8; i >= 0; i--) { const t = (i / 8) * Math.PI / 2; top.push([f - rb + rb * Math.cos(t), b * Math.sin(t)]); }
+    return [...top.map(([x, y]) => [x, -y]), ...top.reverse().map(([x, y]) => [x, y])];
+  }
+  /** The thin tail that it leaves behind when it draws back. */
+  trace() {
+    if (!this.tail) return [];
+    const from = Math.max(1, this.front - 2), long = this.front + this.tail - from, top = [];
+    for (let i = 0; i <= 6; i++) { const t = i / 6; top.push([from + long * t, 0.5 + 1.2 * (1 - t) ** 2]); }
+    return [...top.map(([x, y]) => [x, -y]), ...top.reverse().map(([x, y]) => [x, y])];
+  }
+}
+
+/** The capsule: its ends from the middle, its height, how much the words and the glass show. */
+const full = (w) => ({ l: -w / 2, r: w / 2, h: H, words: 1, body: 1 });
+
+/** Closes like a drop of water. One end leads, both meet, and the drop splashes. */
+class Close {
+  constructor(from, toward) { this.from = from; this.toward = toward; this.t = 0; }
+  get meet() { return (this.from.l + this.from.r) / 2 + this.toward * DROP.MEET; }
+  shape() {
+    const { from: f, t, toward } = this, lead = cubic(clamp(t / DROP.LEAD)), trail = cubic(clamp(t / DROP.SPLASH));
+    const [pl, pr] = toward > 0 ? [lead, trail] : [trail, lead];
+    return {
+      l: f.l + (this.meet - DROP.SIZE / 2 - f.l) * pl, r: f.r + (this.meet + DROP.SIZE / 2 - f.r) * pr,
+      h: f.h + (DROP.SIZE - f.h) * sine(clamp((t - DROP.SINK) / (DROP.SPLASH - DROP.SINK))),
+      words: f.words * (1 - sine(clamp(t / DROP.WORDS))), body: f.body * (1 - clamp((t - DROP.SPLASH) / DROP.GONE)),
+    };
+  }
+  /** The droplets now: right and down from the middle, radius, how much they show. */
+  beads() {
+    const lin = clamp((this.t - DROP.SPLASH) / (DROP.END - DROP.SPLASH)), p = 1 - (1 - lin) ** 3;
+    if (!lin || lin === 1) return [];
+    return BEADS.map(([dx, dy, size]) => [this.meet + this.toward * dx * p, dy * p + DROP.FALL * lin * lin, size * (1 - 0.6 * lin), 1 - lin * lin]);
+  }
+  get done() { return this.t >= DROP.END; }
+}
+
+/** The whole capsule: full, closing, or on its way back from wherever it was. */
+class Shell {
+  constructor() { this.close = null; this.back = null; this.push = [new Spring(0, FEEL.PUSH, 0.03), new Spring(0, FEEL.PUSH, 0.03)]; }
+  shape(w) {
+    const s = this.back ? Object.fromEntries(Object.entries(this.back.at).map(([k, s]) => [k, s.x])) : this.close ? this.close.shape() : full(w);
+    const [a, b] = this.push.map((p) => DROP.FAR * Math.tanh(p.x / DROP.FAR));
+    return { ...s, l: s.l - a, r: s.r + b };
+  }
+  /** A press against the wall: the end of the capsule gives a little. */
+  bump(side) { const p = this.push[side > 0 ? 1 : 0]; p.v = Math.min(p.v + DROP.PUSH, DROP.PUSH); }
+  leave(w, toward) { this.close = new Close(this.shape(w), toward); this.back = null; }
+  /** Something new to say: back to the full pill, with the place and the speed it has. */
+  open(w) {
+    if (!this.close || this.back) return;
+    const now = this.close.shape(), to = full(w), t = this.close.t; this.close.t = Math.max(0, t - 0.004);
+    const old = this.close.shape(), at = {}; this.close.t = t;
+    for (const k in now) { const s = new Spring(now[k], FEEL.BACK, k === "words" || k === "body" ? 0.004 : 0.05); s.v = t > 0.004 ? (now[k] - old[k]) / 0.004 : 0; s.to = to[k]; at[k] = s; }
+    this.back = { at, t: 0 };
+  }
+  /** The droplets still fly when it comes back, and are gone at once. */
+  beads() { const more = this.back ? clamp(1 - this.back.t / 0.08) : 1; return (this.close?.beads() ?? []).map(([x, y, r, a]) => [x, y, r, a * more]); }
+  step(dt, w) {
+    this.push.forEach((p) => p.step(dt));
+    if (this.close) this.close.t += dt;
+    if (!this.back) return;
+    const to = full(w); this.back.t += dt;
+    for (const k in to) { this.back.at[k].to = to[k]; this.back.at[k].step(dt); }
+    if (Object.values(this.back.at).every((s) => s.done)) this.back = this.close = null;
+  }
+  get gone() { return !!this.close && !this.back && this.close.done; }
+}
+</script>
+
+<script>
+const $ = (s) => document.getElementById(s);
+const STAY = 0.7, CX = 230, CY = 36, WIN = [460, 72];
+// ---- The colours of look.rs, for the cream palette.
+const num = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+const mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+const lin = (v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+const lum = ([r, g, b]) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+const css = (c, a) => `rgba(${c.map(Math.round).join(",")},${a})`;
+const TINT = (() => { const c = mix(num("#41131e"), num("#2b0d14"), 0.5), g = 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]; return mix(c, [g, g, g], 0.35); })();
+const INK = [255, 255, 255], WARM = num("#ffd08a"), WATER = mix(TINT, INK, 0.38);
+const firm = (light) => { let a = 0.45; while (a < 0.92 && 1.05 / (lum(mix([light, light, light], TINT, a)) + 0.05) < 4.5) a += 0.02; return a; };
+
+class Pill {
+  constructor() {
+    this.on = false; this.kind = 0; this.p = new Spring(0, FEEL.COME, 0.002); this.w = new Spring(H, FEEL.WIDTH, 0.05); this.shell = new Shell();
+    this.liquid = { 4: new Liquid(), 6: new Liquid() }; this.turn = new Spring(0, FEEL.TURN, 0.004); this.fades = {}; this.hide = 0;
+  }
+  say(kind, percent, muted) {
+    const l = this.liquid[kind];
+    // Windows tells the same brightness twice. That is no press.
+    if (kind === 4 || l.level !== percent / 100) { const wall = l.go(percent / 100, muted); if (wall) this.shell.bump(wall); }
+    if (kind === 6) { if (!this.on) this.turn.x = this.turn.x || percent / 100; this.turn.to = percent / 100; }
+    if (!this.on) { this.on = true; this.p.x = this.p.v = 0; this.w.x = H; this.w.v = 0; this.fades = {}; this.shell = Object.assign(new Shell(), { push: this.shell.push }); }
+    if (this.kind !== kind || !this.fades[kind]) { for (const k in this.fades) this.fades[k].go(0, FEEL.BACK); this.fades[kind] = new Spring(0, FEEL.TEXT, 0.005); this.fades[kind].to = 1; }
+    this.kind = kind; this.percent = { ...this.percent, [kind]: percent }; this.w.to = 197; this.p.to = 1; this.hide = STAY; this.shell.open(197);
+  }
+  step(dt) {
+    if (!this.on) return;
+    if ((this.hide -= dt) <= 0 && !this.shell.close) this.shell.leave(this.w.x, this.liquid[this.kind].toward);
+    [this.p, this.w, this.turn, ...Object.values(this.fades)].forEach((s) => s.step(dt));
+    this.liquid[4].step(dt); this.liquid[6].step(dt); this.shell.step(dt, this.w.x);
+    if (this.shell.gone) { this.on = false; this.kind = 0; }
+  }
+  draw(g, light) {
+    if (!this.on) return;
+    const s = this.shell.shape(this.w.x), a = clamp(this.p.x) * clamp(s.body), size = 0.85 + 0.15 * this.p.x, dark = light < 128;
+    g.save(); g.translate(CX, CY); g.scale(size, size);
+    const cap = (grow) => { const h = Math.max(0.1, s.h + 2 * grow), w = Math.max(h, s.r - s.l + 2 * grow); g.beginPath(); g.roundRect((s.l + s.r - w) / 2, -h / 2, w, h, h / 2); };
+    if (a > 0.004) {
+      const shade = a * clamp((s.h - DROP.SIZE) / (H - DROP.SIZE));
+      g.save(); g.shadowColor = `rgba(0,0,0,${0.32 * shade})`; g.shadowBlur = 10 * g.getTransform().a; g.shadowOffsetY = 2 * g.getTransform().a; g.fillStyle = "#000"; g.globalAlpha = a; cap(0); g.fill(); g.restore();
+      g.fillStyle = css([light, light, light], a); cap(0); g.fill();
+      g.fillStyle = css(TINT, a * firm(light)); g.fill();
+      const sheen = g.createLinearGradient(0, -s.h / 2, 0, s.h / 2); sheen.addColorStop(0, css(INK, 0.07 * a)); sheen.addColorStop(0.6, css(INK, 0)); g.fillStyle = sheen; g.fill();
+      const rim = g.createLinearGradient(0, -s.h / 2, 0, s.h / 2); rim.addColorStop(0, css(INK, 0.28 * a)); rim.addColorStop(0.35, css(INK, 0.16 * a)); g.strokeStyle = rim; g.lineWidth = 1; cap(-0.5); g.stroke();
+      g.strokeStyle = `rgba(0,0,0,${0.25 * a})`; g.lineWidth = 0.5; cap(0.25); g.stroke();
+      // The glass turns to water as it gets small, so the drop shows on white and on black.
+      g.fillStyle = css(WATER, a * (1 - clamp((s.h - DROP.SIZE) / (H - DROP.SIZE)))); cap(0); g.fill();
+      g.save(); cap(0); g.clip();
+      for (const [k, f] of Object.entries(this.fades)) this.row(g, +k, a * clamp(s.words) * clamp(f.x));
+      g.restore();
+    }
+    for (const [x, y, r, shows] of this.shell.beads()) bead(g, x, y, r, shows);
+    g.restore();
+  }
+  row(g, kind, a) {
+    if (a < 0.004) return;
+    const l = this.liquid[kind], x = -197 / 2 + 16;
+    g.globalAlpha = a; g.fillStyle = g.strokeStyle = css(INK, 1); g.font = "600 14px 'Segoe UI Variable Text','Segoe UI',system-ui,sans-serif"; g.textBaseline = "middle";
+    if (kind === 6) sun(g, x + 8, this.turn.x); else speaker(g, x, l.level, l.muted);
+    const bar = x + 24, shape = (points, dx, dy) => { g.beginPath(); points.forEach(([x, y], i) => g[i ? "lineTo" : "moveTo"](bar + x + dx, y + dy)); g.closePath(); g.fill(); };
+    g.globalAlpha = a * 0.22; g.beginPath(); g.roundRect(bar, -LIQUID.THICK / 2, LIQUID.LONG, LIQUID.THICK, LIQUID.THICK / 2); g.fill();
+    const edge = l.outline(), solid = 1 - 0.5 * clamp(l.dry.x), c = kind === 6 ? WARM : INK;
+    if (edge.length) {
+      g.globalAlpha = a * 0.2 * solid; g.fillStyle = "#000"; shape(edge, 0, 1);
+      const deep = g.createLinearGradient(bar, 0, bar + l.front, 0); deep.addColorStop(0, css(c, 0.72)); deep.addColorStop(1, css(c, 1)); g.globalAlpha = a * solid; g.fillStyle = deep;
+      shape(edge, 0, 0);
+    }
+    if (l.tail) { g.globalAlpha = a * 0.55 * solid; g.fillStyle = css(c, 1); shape(l.trace(), 0, 0); }
+    g.globalAlpha = a * (l.muted ? 0.5 : 1); g.fillStyle = css(INK, 1); g.fillText(`${this.percent[kind]}%`, bar + LIQUID.LONG + 8, 0.5);
+    g.globalAlpha = 1;
+  }
+}
+/** A droplet, with a little light on it. */
+function bead(g, x, y, r, a) {
+  g.fillStyle = css(WATER, a); g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+  g.fillStyle = css(INK, 0.3 * a); g.beginPath(); g.arc(x - 0.3 * r, y - 0.35 * r, 0.3 * r, 0, 7); g.fill();
+}
+function sun(g, x, level) {
+  g.save(); g.translate(x, 0); g.beginPath(); g.arc(0, 0, 2.9 + 0.5 * level, 0, 7); g.fill(); g.rotate(level * Math.PI / 2);
+  const long = 0.6 + 2.8 * clamp(level);
+  for (let i = 0; i < 8; i++) { g.rotate(Math.PI / 4); g.beginPath(); g.roundRect(-0.7, -(4.8 + long), 1.4, long, 0.7); g.fill(); }
+  g.restore();
+}
+function speaker(g, x, level, muted) {
+  g.save(); g.translate(x, -8); g.lineWidth = 1.4; g.lineCap = g.lineJoin = "round";
+  g.stroke(new Path2D("M1.500 6v4h2.500L7.500 13V3L4 6z")); const n = muted ? 0 : Math.ceil(level * 3 - 0.0001);
+  if (muted) g.stroke(new Path2D("M10.500 6.200 14 9.800M14 6.200 10.500 9.800"));
+  ["M9.600 6.800a2 2 0 0 1 0 2.400", "M11.300 5.200a4.500 4.500 0 0 1 0 5.600", "M13 3.600a7 7 0 0 1 0 8.800"].slice(0, n).forEach((d) => g.stroke(new Path2D(d)));
+  g.restore();
+}
+
+const pill = new Pill(), grounds = [[$("on-light"), 236], [$("on-dark"), 24]], look = { slow: 1, big: false };
+function draw() {
+  for (const [c, light] of grounds) {
+    const box = c.getBoundingClientRect(), d = devicePixelRatio || 1, w = Math.round(box.width * d), h = Math.round(box.height * d);
+    if (c.width !== w || c.height !== h) [c.width, c.height] = [w, h];
+    const g = c.getContext("2d"), z = (look.big ? Math.min(2.2, box.width / 215) : 1) * d;
+    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, w, h); g.setTransform(z, 0, 0, z, w / 2 - CX * z, h - (look.big ? WIN[1] - 8 : WIN[1] + 6) * z); pill.draw(g, light);
+  }
+}
+
+// ---- The keys: 2% on the grid for each press, as in volume.rs.
+let volume = 44, muted = false, bright = 60, goal = 60, clock = 0, waits = [];
+const later = (s, f) => waits.push([clock + s, f]);
+function key(by) { volume = clamp(volume + 2 * by, 0, 100); if (by > 0) muted = false; pill.say(4, volume, muted); }
+function mute() { muted = !muted; pill.say(4, volume, muted); }
+/** Windows glides the screen in small steps of its own. */
+function glide(by) { const run = goal !== bright; goal = clamp(goal + by, 0, 100); if (!run) slide(); }
+function slide() { if (bright === goal) return; bright += Math.sign(goal - bright); pill.say(6, bright, false); later(0.016, slide); }
+let held;
+for (const [id, by] of [["up", 1], ["down", -1]]) {
+  const b = $(id), stop = () => { clearInterval(held); clearTimeout(held); };
+  b.onpointerdown = () => { stop(); key(by); held = setTimeout(() => (held = setInterval(() => key(by), 33 * look.slow)), 350); };
+  b.onpointerup = b.onpointerleave = b.onpointercancel = stop; b.oncontextmenu = (e) => e.preventDefault();
+  b.onclick = (e) => { if (!e.detail) key(by); }; // the space bar and Enter
+}
+$("mute").onclick = mute;
+$("held").onclick = () => { waits = []; const by = volume < 50 ? 1 : -1; for (let i = 0; i < 30; i++) later(i / 30, () => key(by)); };
+$("spam").onclick = () => { waits = []; for (let i = 0; i < 60; i++) later(i / 60, () => key(i % 20 < 10 ? 1 : -1)); };
+$("lighter").onclick = () => glide(10); $("darker").onclick = () => glide(-10);
+$("slow").onclick = () => { look.slow = look.slow === 1 ? 4 : 1; $("slow").ariaPressed = String(look.slow === 4); };
+$("big").onclick = () => { look.big = !look.big; $("big").ariaPressed = String(look.big); };
+
+function step(dt) { clock += dt; const due = waits.filter(([t]) => t <= clock); waits = waits.filter(([t]) => t > clock); due.forEach(([, f]) => f()); pill.step(dt); }
+let last = performance.now(), run = true;
+requestAnimationFrame(function frame(now) { const dt = Math.min(1 / 30, (now - last) / 1000) / look.slow; last = now; if (run) { step(dt); draw(); } requestAnimationFrame(frame); });
+</script>
+</body>
+</html>
