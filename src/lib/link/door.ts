@@ -19,7 +19,6 @@ type Kept = { key: string; read: Read; value: unknown };
 const HERE: Record<string, unknown> = {
   window_glass: false, tasks_waiting: 0, dictation_recording: false, private_state: { has_pin: true, open: false, lock: "off", left: 0, why: "" }, private_lock: null,
   spell_other: [], foryou_playing: null, phone_info: { exists: false, waiting: 0, filed: [] }, tasks_admin_info: { set: false, current: false }, pill_over: null,
-  pet_state: null, pet_do: null,
   convert_status: { busy: false, current: "", pct: 0, queued: [], failed: [], done: [] },
   yt_status: { busy: false, current: "", title: "", pct: 0, speed: "", eta: "", queued: [], failed: [], done: [] },
   yt_check: "", capture_last: 0, pill_say: false, pill_unsay: null, pill_said: [], health_check: [], backup_info: { dir: "", last: null },

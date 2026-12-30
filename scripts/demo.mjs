@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 /** For the build (vite.config.js): files are asked for beside app.html, and a fresh start goes back to app.html. */
 export const relative = (file) => file.replace(/^[^]*?(?=<style|$(?![^]))/, words); // the build finds what stands in a style by itself
 const words = (code) => code
-  .replace(/(["'`(])\/(wall|grain|dither|gym|theory|cat)(?=[/."])/g, "$1./$2")
+  .replace(/(["'`(])\/(wall|grain|dither|gym|theory)(?=[/."])/g, "$1./$2")
   .replaceAll('"/tests/sample/"', '(globalThis.__here + "tests/sample/")')
   .replace(/\blocation\.(?:reload\(\)|replace\("\/"\))/g, "globalThis.__again()");
 export const anywhere = () => ({ name: "demo", enforce: /** @type {const} */ ("pre"), transform: (code, id) => (/[\\/]src[\\/].*\.(ts|svelte)(\?|$)/.test(id) && !id.includes("type=style") ? { code: relative(code), map: null } : null) });

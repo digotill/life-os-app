@@ -23,7 +23,7 @@ Each one may stop without a word. The page then stands without it, and nothing e
 
 ## Settings keys
 
-All 95 keys of `settings.json`, at version 23.4.5. Each one is on the allowlist in `settings.rs` `merge()`, with a check of its value. A key that is missing there is refused, so a key that is lost there stops its switch. `tests/settings-keys.test.mjs` holds this list and the allowlist together.
+All 82 keys of `settings.json`, at version 23.4.5. Each one is on the allowlist in `settings.rs` `merge()`, with a check of its value. A key that is missing there is refused, so a key that is lost there stops its switch. `tests/settings-keys.test.mjs` holds this list and the allowlist together.
 
 | Key | What it holds |
 |---|---|
@@ -60,12 +60,9 @@ All 95 keys of `settings.json`, at version 23.4.5. Each one is on the allowlist 
 | `foryou_claude`, `shopping_claude` | For you and Shopping may ask Claude |
 | **Dictation** | |
 | `dictation_claude`, `dictation_live`, `dictation_commands` | The clean-up with Claude, words that come while speaking, spoken slash commands |
-| **PC, pill, cat** | |
+| **PC, pill** | |
 | `capture`, `playtime`, `updates_auto` | Screenshots, clips and recording; the time in games; apps that update by themselves |
 | `pill`, `pill_blur`, `pill_says` | The colours of the pill, the blur behind it, what it says |
-| `pet_on`, `pet`, `pet_size`, `pet_solid`, `pet_own` | The cat: on, which animal, how large, how solid, an own one |
-| `pet_collar`, `pet_wear`, `pet_dye`, `pet_daily` | Its collar, clothes and their colour, another one each day |
-| `pet_pace`, `pet_ball`, `pet_off`, `pet_games` | Its mood, the ball as pointer, moves that are off, whether it goes away in games |
 | **Of older versions** | Nothing reads them, and an old file with them is no error |
 | `daylight`, `daylight_sun`, `delight`, `updates_claude`, `jarvis_quick`, `tab_icons`, `tab_icons_phone`, `shopping_wait` | |
 

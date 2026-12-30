@@ -198,19 +198,6 @@ fn wait(app: tauri::AppHandle, rx: mpsc::Receiver<Ring>) {
     }
 }
 
-/// A song plays: in a music player, or in Life OS itself. A film or a call in a browser is none. Asked now and then, so it holds the list of Windows open.
-pub(crate) fn song() -> bool {
-    static LIST: Mutex<Option<Manager>> = Mutex::new(None);
-    if made_up().is_some() { return false; }
-    let m = { let mut l = LIST.lock().unwrap_or_else(|e| e.into_inner()); if l.is_none() { *l = manager(); } l.clone() };
-    let Some(m) = m else { return false };
-    m.GetSessions().is_ok_and(|v| v.into_iter().any(|s| {
-        if !s.GetPlaybackInfo().and_then(|i| i.PlaybackStatus()).is_ok_and(|s| s == Status::Playing) { return false; }
-        let id = s.SourceAppUserModelId().map(|h| h.to_string()).unwrap_or_default();
-        plays_music(&id) || ours(&id, "", "") && soon!(s.TryGetMediaPropertiesAsync()).and_then(|p| p.Title().ok()).is_some_and(|t| t.to_string().contains(OURS))
-    }))
-}
-fn plays_music(id: &str) -> bool { ["Spotify", "YouTube Music", "Apple Music", "Media Player", "TIDAL", "Deezer"].contains(&named(id).as_str()) || ["foobar", "winamp", "musicbee", "aimp", "itunes"].iter().any(|n| id.to_lowercase().contains(n)) }
 
 // ---- The test window ----
 
@@ -299,11 +286,6 @@ mod tests {
         for (id, name) in [("Spotify.exe", "Spotify"), ("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify", "Spotify"), ("Chrome", "Chrome"), ("MSEdge", "Edge"), ("308046B0AF4A39CB", "Firefox"), ("Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic", "Media Player"), (r"C:\Tools\foobar2000.exe", "Foobar2000"), ("Some.Player_abc!App", "Another player"), ("", "Another player"), ("AB12CD34EF56AB12", "Another player"), (r"C:\Tools\école.exe", "École"), ("École", "École"), ("É", "Another player"), ("音楽", "音楽"), ("ßa", "SSa")] { assert_eq!(named(id), name, "{id}"); }
     }
 
-    #[test]
-    fn the_cat_dances_to_songs_and_not_to_a_lecture() {
-        assert!(["SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify", "Spotify.exe", r"C:\Tools\foobar2000.exe"].iter().all(|id| plays_music(id)));
-        assert!(["Chrome", "MSEdge", "308046B0AF4A39CB", "VLC", ""].iter().all(|id| !plays_music(id)));
-    }
 
     #[test]
     fn the_one_that_plays_is_first() {

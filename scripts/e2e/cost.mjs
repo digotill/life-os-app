@@ -52,7 +52,7 @@ const ev = async (x) => (await call("Runtime.evaluate", { expression: x, awaitPr
 const go = (to) => ev(`(() => { const e = Object.assign(document.createElement("a"), { href: ${JSON.stringify(to)} }); document.body.append(e); e.click(); e.remove(); })()`);
 
 const WHEEL = ["/photos", "/notes", "/media/watch", "/media/read"];
-const PAGES = ["/", "/calendar/week", "/plan", "/media/watch", "/media/read", "/media/lyrics", "/games", "/photos", "/photos/clips", "/people", "/notes", "/money", "/wellbeing/self-care", "/pc/apps", "/pc/activity", "/pc/cat", "/settings/wallpapers", "/settings/screensaver"];
+const PAGES = ["/", "/calendar/week", "/plan", "/media/watch", "/media/read", "/media/lyrics", "/games", "/photos", "/photos/clips", "/people", "/notes", "/money", "/wellbeing/self-care", "/pc/apps", "/pc/activity", "/settings/wallpapers", "/settings/screensaver"];
 const out = {}, size = await ev("({ w: innerWidth, h: innerHeight, dpr: devicePixelRatio })");
 console.log(`window ${size.w} x ${size.h} at ${size.dpr}`);
 for (const to of opt("only") ? opt("only").split(",") : PAGES) {

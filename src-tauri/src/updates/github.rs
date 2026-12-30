@@ -16,7 +16,7 @@ const FOUND: usize = 12;
 const BUILT: [&str; 3] = ["topic:tauri", "topic:svelte", "topic:motion"];
 
 /// A part of Life OS or of the day that a project could serve, by the words that tell it: the first that fits counts.
-const USES: [(&str, &str, &[&str]); 16] = [
+const USES: [(&str, &str, &[&str]); 15] = [
     ("Gym projects", "It could go into Gym in Life OS.", &["gym", "workout", "exercise", "fitness", "muscle"]),
     ("Pictures and video", "You could make AI pictures or videos with it.", &["comfyui", "text to image", "image generation", "image generator", "text to video", "video generation", "ai video", "ai image", "diffusion", "anime", "upscaling", "upscaler", "video editing", "video editor", "animation channels"]),
     ("Food projects", "It could go into Meals in Life OS.", &["recipe", "nutrition", "meal", "calorie", "cooking", "grocery"]),
@@ -26,7 +26,6 @@ const USES: [(&str, &str, &[&str]); 16] = [
     ("For your PC", "You could use it on your laptop.", &["windows 11", "taskbar", "file manager", "file explorer", "launcher", "desktop app", "windows app", "screen recorder", "download manager", "web browser", "windows 10"]),
     ("Voice projects", "It could help Jarvis in Life OS to hear or to speak.", &["voice", "speech", "dictation", "tts", "transcription", "text to speech"]),
     ("Notes and planning", "It could go into Plan in Life OS.", &["calendar", "todo", "note", "note taking", "notion", "task manager", "planner", "pomodoro"]),
-    ("Desktop pets", "It could go with the cat in Life OS.", &["cat", "desktop pet", "mascot"]),
     ("Games on GitHub", "It is for games: to play one, or to make one.", &["game", "emulator", "game engine", "unity", "unreal"]),
     ("3D projects", "You could make or show things in 3D with it.", &["3d", "blender", "cad", "gltf", "three js", "threejs"]),
     ("Looks and motion", "It could make Life OS look or move better.", &["ui", "animation", "motion", "shader", "design", "component", "icon", "font", "wallpaper", "interaction"]),
@@ -213,7 +212,7 @@ mod tests {
         assert_ne!(usefor("Run Windows programs on Android windows 11").map(|u| u.0), Some("For your PC"));
         assert_eq!(usefor("A screen recorder with a voice, for Mac and Windows").map(|u| u.0), Some("For your PC"));
         assert_eq!(usefor("Video skill with recipe cards for video editing").map(|u| u.0), Some("Pictures and video"));
-        assert_eq!(usefor("A library for building concatenated strings"), None, "cat is no part of a word");
+        assert_eq!(usefor("A library for building concatenated strings"), None, "a part of a word counts for nothing");
     }
 
     #[test]

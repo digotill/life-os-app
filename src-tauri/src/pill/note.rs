@@ -274,8 +274,6 @@ impl Line {
         Do::Show { note: x.note, new: x.left.is_none() }
     }
 
-    /// When the running focus session ends.
-    pub fn focus(&self) -> Option<u64> { self.planned.iter().find(|p| p.topic == FOCUS).and_then(|p| p.at) }
 
     /// How long the pill can sleep, in milliseconds. None: until something is said.
     pub fn sleep(&self, now: u64) -> Option<u64> {

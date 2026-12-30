@@ -67,13 +67,11 @@ export function open(first = "") {
   idle.screens.push(++idle.times);
   idle.open = true;
   if (!onPhone()) invoke("private_shut").catch(() => {}); // what is behind the PIN locks with it (private.rs)
-  if (!onPhone()) invoke("pet_scene", { on: true }).catch(() => {}); // the cat rests, so the scene runs smoothly
 }
 export function close(at?: { x: number; y: number }) {
   if (!idle.open) return;
   spotted.at = at;
   idle.open = false;
-  if (!onPhone()) invoke("pet_scene", { on: false }).catch(() => {});
   gone = performance.now();
   use();
 }

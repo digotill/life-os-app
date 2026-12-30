@@ -48,7 +48,6 @@ const ALL: Area[] = [
 ];
 
 for (const a of ALL) if (a.id === "games") { a.subs[0].label = "Installed"; a.subs.push({ href: "/games/discover", label: "Discover" }); }
-for (const a of ALL) if (a.id === "pc") a.subs.splice(-1, 0, { href: "/pc/cat", label: "Cat" });
 
 /** What a right click can hide (shell/hide.ts): the names and the tabs under them. Overview itself always shows, and so does Settings. */
 export const SWITCHES = [...ALL.filter((a) => a.id !== "overview" && !a.always).map((a) => a.id), ...ALL.filter((a) => a.subs.length > 1 && !a.one && !a.always).flatMap((a) => a.subs.map((s) => s.href)).filter((h) => h !== "/")];
@@ -57,7 +56,6 @@ export const SWITCHES = [...ALL.filter((a) => a.id !== "overview" && !a.always).
 const onPhone = typeof document !== "undefined" && "web" in document.documentElement.dataset;
 if (onPhone) for (const a of ALL) a.subs = a.subs.filter((s) => !["/pc/settings", "/people", "/jarvis/brain", "/map"].includes(s.href));
 if (onPhone) for (const a of ALL) a.subs = a.subs.filter((s) => s.href !== "/media/lyrics");
-if (onPhone) for (const a of ALL) a.subs = a.subs.filter((s) => s.href !== "/pc/cat");
 /** The names in the menu, in its order. The sections of one's own are among them (`setOwn`). */
 export const AREAS = ALL.filter((a) => a.subs.length);
 

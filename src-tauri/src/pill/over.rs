@@ -1,10 +1,10 @@
-//! The cat and the pill above Start. Windows keeps Start, Search and the message panel above every normal program. Only a program with "UI
+//! The pill above Start. Windows keeps Start, Search and the message panel above every normal program. Only a program with "UI
 //! access" may lie over them, and Windows gives that to a file that asks for it in its manifest, is signed by someone this PC trusts, and lies
 //! in Program Files. Life OS itself never gets it. A press in Settings asks for administrator rights once, and puts a small helper there
-//! (over/main.rs, 200 lines that only show pictures), with such a manifest and a signature made on this PC. The key of that signature is
+//! (over/main.rs, some lines that only show the pill), with such a manifest and a signature made on this PC. The key of that signature is
 //! thrown away at once, so nothing else can ever be signed with it. The same press off takes all of it away: helper, folder and certificate.
-//! Life OS draws, and the helper shows it: the cat as pixels in shared memory, the pill as a surface of the graphics chip. When the helper
-//! does not run, both show in windows of Life OS itself, as before.
+//! Life OS draws, and the helper shows it: a surface of the graphics chip. When the helper does not run, the pill shows in a window of
+//! Life OS itself, as before.
 
 #[path = "../../over/words.rs"]
 mod words;
@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
-use std::sync::atomic::{AtomicIsize, AtomicU32, Ordering::Relaxed};
+use std::sync::atomic::{AtomicIsize, Ordering::Relaxed};
 use std::time::Duration;
 use windows::Win32::Foundation::*;
 use windows::Win32::System::LibraryLoader::{BeginUpdateResourceW, EndUpdateResourceW, UpdateResourceW};
@@ -40,8 +40,8 @@ fn exe() -> PathBuf { dir().join("life-os-over.exe") }
 // ---- What Life OS tells the helper ----
 
 /// The memory that both see, and the bell that wakes the helper.
-struct Link { words: &'static Words, pictures: *mut u8, bell: HANDLE }
-// SAFETY: the memory stays until Life OS ends. Its numbers are atomic, and only the thread of the cat writes the pictures.
+struct Link { words: &'static Words, bell: HANDLE }
+// SAFETY: the memory stays until Life OS ends. Its numbers are atomic.
 unsafe impl Send for Link {}
 unsafe impl Sync for Link {}
 static LINK: OnceLock<Option<Link>> = OnceLock::new();
@@ -52,12 +52,12 @@ impl Link {
     fn new() -> Option<Link> {
         let [memory, bell] = words::names(std::process::id()).map(HSTRING::from);
         unsafe {
-            let map = CreateFileMappingW(INVALID_HANDLE_VALUE, None, PAGE_READWRITE, 0, words::ALL as u32, &memory).ok()?;
-            let at = MapViewOfFile(map, FILE_MAP_ALL_ACCESS, 0, 0, words::ALL).Value;
+            let map = CreateFileMappingW(INVALID_HANDLE_VALUE, None, PAGE_READWRITE, 0, words::HEAD as u32, &memory).ok()?;
+            let at = MapViewOfFile(map, FILE_MAP_ALL_ACCESS, 0, 0, words::HEAD).Value;
             if at.is_null() { return None; }
             let bell = CreateEventW(None, false, false, &bell).ok()?;
             // New memory is all zeros, which is "nothing said yet".
-            Some(Link { words: &*(at as *const Words), pictures: at as *mut u8, bell })
+            Some(Link { words: &*(at as *const Words), bell })
         }
     }
     fn ring(&self) { let _ = unsafe { SetEvent(self.bell) }; }
@@ -71,26 +71,12 @@ fn helper() -> Option<&'static Link> {
     LINK.get()?.as_ref()
 }
 
-/// The helper runs.
-pub fn runs() -> bool { helper().is_some() }
 /// The pill can lie over what is in front.
 pub fn reaches() -> bool { helper().is_some_and(|l| pill_of(l).is_some()) }
 /// Some when the helper can show a pill: true when Windows leaves it out of screen copies.
 fn pill_of(l: &Link) -> Option<bool> { l.words.ready.hear(&mut 0).filter(|r| r[2] == 1).map(|r| r[1] == 1) }
 pub fn pill_hidden() -> Option<bool> { pill_of(helper()?) }
 
-/// Shows a picture of the cat there. False: the helper does not run, or the picture is too big for it.
-pub fn cat(px: &[u8], (w, h): (usize, usize), at: POINT) -> bool {
-    static WHICH: AtomicU32 = AtomicU32::new(0);
-    let Some(l) = helper().filter(|_| px.len() == w * h * 4 && px.len() <= words::PICTURE) else { return false };
-    let which = WHICH.fetch_xor(1, Relaxed) ^ 1;
-    // SAFETY: both pictures lie inside the memory, and only the thread of the cat comes here.
-    unsafe { std::ptr::copy_nonoverlapping(px.as_ptr(), l.pictures.add(words::HEAD + which as usize * words::PICTURE), px.len()) };
-    l.words.cat.say([1, at.x, at.y, w as i32, h as i32, which as i32]);
-    l.ring();
-    true
-}
-pub fn cat_gone() { if let Some(l) = helper() { l.words.cat.say([0; 6]); l.ring(); } }
 
 /// Shows the pill there: its place and size, and the surface it is drawn on. `made` is another number for each new surface.
 pub fn pill(r: RECT, surface: HANDLE, made: i32) -> bool {
@@ -115,7 +101,6 @@ fn serve(exe: &Path) -> bool {
     let Some(l) = LINK.get_or_init(Link::new) else { return false };
     // What an earlier one was told counts no more.
     l.words.ready.say([0; 3]);
-    l.words.cat.say([0; 6]);
     l.words.pill.say([0; 7]);
     l.words.click.say([0; 7]);
     if shell(exe, &std::process::id().to_string()).is_err() { return false; }
@@ -171,7 +156,7 @@ pub fn remove() -> Result<(), String> {
 
 /// Asks the helper to end, and waits until its file is free. Windows lets only an administrator do this.
 fn close() {
-    for class in [words::CAT, "LifeOSDesktop.PillOver"].map(HSTRING::from) {
+    for class in [words::PILL, "LifeOSDesktop.PillOver"].map(HSTRING::from) {
         for _ in 0..30 {
             let Ok(w) = (unsafe { FindWindowW(&class, None) }) else { break };
             let _ = unsafe { PostMessageW(Some(w), WM_CLOSE, WPARAM(0), LPARAM(0)) };
@@ -215,7 +200,7 @@ fn powershell(script: &str) -> Result<(), String> {
 
 /// The switch in Settings. `set`: the helper is on this PC. `runs`: it runs and speaks with us.
 #[tauri::command(async)]
-pub fn pill_over() -> Value { json!({ "set": exe().is_file(), "runs": unsafe { FindWindowW(&HSTRING::from(words::CAT), None) }.is_ok() }) }
+pub fn pill_over() -> Value { json!({ "set": exe().is_file(), "runs": unsafe { FindWindowW(&HSTRING::from(words::PILL), None) }.is_ok() }) }
 
 /// Turns it on or off. Windows asks him for administrator rights.
 #[tauri::command(async)]

@@ -33,7 +33,6 @@ const ONE = ["/calendar/details", "/photos/screenshots", "/photos/albums", "/pho
 ONE.push("/plan/dump", "/jarvis/brain", "/jarvis/settings", "/map");
 ONE.push("/plan/clock");
 ONE.push("/media/lyrics");
-ONE.push("/pc/cat");
 ONE.push("/learning/driving");
 
 test("no two icons are the same, and each main page has three to choose from", () => {

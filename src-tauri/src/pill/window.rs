@@ -350,7 +350,6 @@ pub(super) fn run(rx: Receiver<PillEvent>, ready: SyncSender<Option<u32>>) {
                 Do::Show { mut note, new } => {
                     // His own window is in front: it says this itself, in its middle (shell/Bell.svelte reads said.json).
                     note.here = new && note.kind.news() && !note.answer && !o.quiet && own_window();
-                    if note.here { crate::pet::react("post"); } // no pill, so the cat by the mouse brings it
                     // Over a game a press goes through it, but what rings can be stopped anywhere.
                     if note.here { line.clicked(super::unix_ms()); } else { pill.note(&note, new, !o.quiet || note.kind == Kind::Alarm); }
                     if new {
@@ -361,7 +360,6 @@ pub(super) fn run(rx: Receiver<PillEvent>, ready: SyncSender<Option<u32>>) {
             }
             book.extend(line.take_missed());
         }
-        crate::pet::perch::focus(line.focus(), super::unix_ms());
         let moving = pill.tick(now);
         if pill.stale && !pill.visible { unsafe { pill.prepare() }; }
         if pill.visible {
@@ -857,13 +855,11 @@ impl Pill {
             PillEvent::Volume { percent, muted } => {
                 let percent = percent.min(100);
                 self.flow(VOLUME, percent, muted);
-                crate::pet::perch::level(percent, muted);
                 [self.label(volume_glyph(percent, muted), true, 24.0, 1.0), Some(Item::Bar(VOLUME)), self.number(percent, if muted { 0.5 } else { 1.0 })].into_iter().flatten().collect()
             }
             PillEvent::Brightness { percent } => {
                 let percent = percent.min(100);
                 self.flow(LIGHT, percent, false);
-                crate::pet::perch::light(percent);
                 self.sun.target = percent as f32 / 100.0;
                 [Some(Item::Sun), Some(Item::Bar(LIGHT)), self.number(percent, 1.0)].into_iter().flatten().collect()
             }
@@ -1065,23 +1061,6 @@ impl Pill {
         let _ = unsafe { SetWindowPos(self.hwnd, Some(HWND_TOPMOST), r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOACTIVATE | SWP_SHOWWINDOW) };
     }
 
-    /// Tells the cats where it stands and what it shows. Some numbers, nothing that waits.
-    fn tells(&self) {
-        use crate::pet::perch::{Pill as Stands, Shows, stands};
-        let shows = match self.kind {
-            _ if self.shell.leaving() || self.p.target == 0.0 => Shows::Nothing,
-            1 if self.shimmer => Shows::Waits,
-            1 => Shows::Talks,
-            2 => Shows::Done,
-            4 => Shows::Volume,
-            6 => Shows::Light,
-            NOTE => Shows::Note,
-            _ => Shows::Other,
-        };
-        let s = self.dpi / 96.0;
-        let y = self.at.top as f32 + CY * s;
-        stands(Stands { shows, voice: self.lvl, mid: (self.at.left + self.at.right) / 2, top: (y - H / 2.0 * s) as i32, bottom: (y + H / 2.0 * s) as i32, half: (self.w.x.max(H) / 2.0 * s) as i32 });
-    }
 
     /// Off the screen, and nothing is left that would keep a note waiting.
     fn gone(&mut self) {
@@ -1089,7 +1068,6 @@ impl Pill {
             let _ = ShowWindow(self.hwnd, SW_HIDE);
         }
         super::over::pill_gone();
-        crate::pet::perch::gone();
         clickable(self.hwnd, false, 0.0, 0.0, 1.0);
         // Nothing of the screen stays in memory.
         (self.behind, self.lightest) = (None, None);
@@ -1174,7 +1152,6 @@ impl Pill {
             self.gone();
             return false;
         }
-        self.tells();
         self.watch.picture(Instant::now(), moving);
         moving
     }

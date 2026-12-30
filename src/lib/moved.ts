@@ -29,7 +29,7 @@ export const MOVED: Record<string, string> = {
 };
 
 /** Places on a page that is still there, which stand on another page now. */
-const SPOTS: Record<string, string> = { "/settings#s-feeds": "/updates", "/plan#goals": "/plan#projects", "/settings#s-jarvis": "/jarvis/settings", "/settings#s-key": "/jarvis/settings#s-key", "/settings#s-make": "/jarvis/settings#s-make", "/jarvis#s-key": "/jarvis/settings#s-key", "/jarvis#s-make": "/jarvis/settings#s-make", "/jarvis#s-shopping": "/shopping", "/settings#s-shopping": "/shopping", "/settings#s-cat": "/pc/cat", "/pc/settings#s-cat": "/pc/cat", "/pc/settings#s-pet": "/pc/cat", "/settings#s-talk": "/pc/settings#s-talk", "/settings#s-pages": "/settings", "/settings#s-phone": "/settings" };
+const SPOTS: Record<string, string> = { "/settings#s-feeds": "/updates", "/plan#goals": "/plan#projects", "/settings#s-jarvis": "/jarvis/settings", "/settings#s-key": "/jarvis/settings#s-key", "/settings#s-make": "/jarvis/settings#s-make", "/jarvis#s-key": "/jarvis/settings#s-key", "/jarvis#s-make": "/jarvis/settings#s-make", "/jarvis#s-shopping": "/shopping", "/settings#s-shopping": "/shopping", "/settings#s-talk": "/pc/settings#s-talk", "/settings#s-pages": "/settings", "/settings#s-phone": "/settings" };
 
 /** The address today: what stands after `?` or `#` comes along, and an address that did not move stays as it is. */
 export function nowAt(href: string): string {

@@ -43,7 +43,6 @@ test("each of the 35 pages of before leads to a page, by a tab or from Search", 
   assert.equal(before.length, 35);
   for (const p of [...before, "/wellbeing", "/life/papers", "/notes/papers", "/wellbeing/health", "/wellbeing/health/doctor", "/settings", "/start"]) { assert.ok([nowAt(p), pageOf(nowAt(p))].some((h) => hrefs.includes(h)), `${p} is lost`); assert.ok(routes.has(pageOf(nowAt(p))), p); }
   assert.equal(nowAt("/calendar/today"), "/", "Today is part of Overview");
-  assert.equal(nowAt("/pc/settings#s-pet"), "/pc/cat", "the cat has its own page");
   assert.equal(new Set(before.map(nowAt)).size, 29, "more old pages on one address"); // App updates is a line on Apps, the time played a part of Games, goals and the vision board went into Plan, the jobs of the house into Self-care
   assert.equal(nowAt("/pc/playtime"), "/games");
   assert.equal(nowAt("/shopping/have"), "/shopping", "the clothes went");

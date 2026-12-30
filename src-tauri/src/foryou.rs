@@ -783,7 +783,7 @@ const ASK: &str = "Local\\LifeOSDesktop.ForYou\0"; // set by the page's button
 const PLAYING: &str = "Local\\LifeOSDesktop.Playing\0"; // there while a video plays in the window
 const PICKING: &str = "Local\\LifeOSDesktop.Picking\0"; // there while a run goes on; it goes with its process, also after a crash
 
-/// The name of an event in this process. A test copy has names of its own: a scene in its window sent the cat of the real one away.
+/// The name of an event in this process. A test copy has names of its own: a scene in its window does nothing to the real one.
 fn named(name: &str, test: bool) -> String { if test { format!("{}.Test\0", name.trim_end_matches('\0')) } else { name.into() } }
 
 /// A named Windows event: made here, or None when `make` is false and no process has it.

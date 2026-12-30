@@ -10,7 +10,7 @@ export const ICONS: Record<string, Drawing> = {
   box: from("/notes/papers", 1), folder: from("/plan#projects"), puzzle: from("/pc/apps", 1), tools: from("/settings", 1), mouse: from("pc", 1), keyboard: from("/settings#dict"),
   code: from("/learning#coding"), work: from("/learning#work"), plant: from("/overview/habits", 1), home: from("/", 0), heart: from("wellbeing"), star: from("/overview/today", 1), book: from("/media/read", 0),
   pen: from("/learning", 1), camera: from("/photos", 1), music: from("/updates#music"), map: from("/travel", 1), tag: from("/shopping", 1), money: from("/money", 0), food: from("/wellbeing/meals", 1),
-  coffee: from("/journal/reset", 0), gift: from("/games/discover", 1), idea: from("/learning", 0), animal: from("/settings#cat"), football: from("/updates#football"), science: from("/updates#science"), ticket: from("/media/watch", 1),
+  coffee: from("/journal/reset", 0), gift: from("/games/discover", 1), idea: from("/learning", 0), animal: from("/settings#animal"), football: from("/updates#football"), science: from("/updates#science"), ticket: from("/media/watch", 1),
 };
 
 const WORDS: [RegExp, string][] = [

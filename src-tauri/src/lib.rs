@@ -24,7 +24,6 @@ mod claude;
 mod code;
 mod learning;
 mod perf;
-mod pet;
 mod phone;
 mod pictures;
 mod devices;
@@ -394,7 +393,6 @@ fn run_ui() {
             cut::media_uncut,
             doubles::doubles_state, doubles::doubles_hold, doubles::doubles_list, doubles::doubles_moments, doubles::doubles_count, doubles::doubles_keep, doubles::doubles_clean, doubles::doubles_back,
             photos::photos_long,
-            pet::pet_state, pet::pet_set, pet::pet_faces, pet::pet_do, pet::pet_scene, pet::pet_still,
             learning::theory::theory_state, learning::theory::theory_save,
             music::music_lyrics,
             discover::discover_list, discover::discover_fresh, discover::discover_kind, discover::discover_find, discover::discover_game, discover::discover_picture,
@@ -533,7 +531,6 @@ pub fn run() {
         Some("--ui") => { calendar::start_test(); return run_ui() }
         Some("--pill-demo") => return pill::demo(),
         Some("--pill-time") => return pill::time(),
-        Some("--pet-time") => return pet::time(),
         Some("--pill-over-set" | "--pill-over-drop") => {
             let done = if arg.as_deref() == Some("--pill-over-set") { pill::over::install() } else { pill::over::remove() };
             if let Err(e) = done { eprintln!("Failed: {e}"); std::process::exit(1) }
@@ -609,7 +606,6 @@ pub fn run() {
             // Only the installed app holds keys, updates apps, counts playtime, reminds, listens for Alt+Space, finishes deletes in the calendar and makes better previews by itself. A test build does not.
             if !apps::PRETEND.load(std::sync::atomic::Ordering::Relaxed) { settings::start_with_windows(); dictation::start(); pc::start(); health::start(); apps::start(); remind::start(); clock::ring::start(); calendar::start(); previews::start(); faces::start(); scanner::keep(); private::start(); }
             else { calendar::start_test(); }
-            if !apps::PRETEND.load(std::sync::atomic::Ordering::Relaxed) { pet::start(); }
             if !apps::PRETEND.load(std::sync::atomic::Ordering::Relaxed) { doubles::start(); }
             if !quiet {
                 let _ = open_ui(&[]);
@@ -641,7 +637,6 @@ fn quit_all(app: &AppHandle) {
             let _ = c.kill(); // one that has no window yet
         }
         claude::used::settle();
-        pet::window::stop();
         app.exit(0);
     });
 }

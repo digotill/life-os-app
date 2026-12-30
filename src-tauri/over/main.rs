@@ -1,5 +1,5 @@
-//! `life-os-over.exe`: the only part of Life OS that may lie above Start (src/pill/over.rs puts it on this PC). It shows two pictures that Life
-//! OS made, the cat and the pill, and tells of a click on the pill. It reads no file, no setting and no key, and starts nothing. Kept so small,
+//! `life-os-over.exe`: the only part of Life OS that may lie above Start (src/pill/over.rs puts it on this PC). It shows the
+//! pill that Life OS draws, and tells of a click on the pill. It reads no file, no setting and no key, and starts nothing. Kept so small,
 //! and with nothing but Windows itself in it, because Windows gives it a right that normal programs do not have.
 //! `life-os-over.exe <process>` serves that Life OS and ends with it. `--check` only answers whether Windows gave it the right: 0 is yes.
 #![windows_subsystem = "windows"]
@@ -9,14 +9,13 @@ use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicI32, AtomicIsize, Ordering::Relaxed};
 use std::time::{Duration, Instant};
-use words::{HEAD, PICTURE, Words};
+use words::{HEAD, Words};
 
 type Handle = *mut c_void;
-#[repr(C)] #[derive(Clone, Copy, Default)] struct Point { x: i32, y: i32 }
+#[repr(C)] #[derive(Clone, Copy, Default)] struct Point { _x: i32, _y: i32 }
 #[repr(C)] #[derive(Default)] struct Rect { left: i32, top: i32, right: i32, bottom: i32 }
 #[repr(C)] struct Msg { hwnd: Handle, msg: u32, wp: usize, lp: isize, time: u32, at: Point, more: u32 }
 #[repr(C)] struct Class { style: u32, heard: unsafe extern "system" fn(Handle, u32, usize, isize) -> isize, a: i32, b: i32, instance: Handle, icon: Handle, cursor: Handle, brush: Handle, menu: *const u16, name: *const u16 }
-#[repr(C)] struct Bitmap { size: u32, w: i32, h: i32, planes: u16, bits: u16, packed: u32, bytes: u32, a: i32, b: i32, c: u32, d: u32, colour: u32 }
 #[repr(C)] struct Guid(u32, u16, u16, [u8; 8]);
 
 #[link(name = "user32")]
@@ -30,7 +29,6 @@ unsafe extern "system" {
     fn ShowWindow(w: Handle, how: i32) -> i32;
     fn SetWindowPos(w: Handle, after: isize, x: i32, y: i32, cx: i32, cy: i32, how: u32) -> i32;
     fn GetWindowRect(w: Handle, r: *mut Rect) -> i32;
-    fn UpdateLayeredWindow(w: Handle, screen: Handle, at: *const Point, size: *const Point, from: Handle, start: *const Point, key: u32, blend: *const u32, how: u32) -> i32;
     fn SetLayeredWindowAttributes(w: Handle, key: u32, alpha: u8, how: u32) -> i32;
     fn SetWindowDisplayAffinity(w: Handle, how: u32) -> i32;
     fn GetWindowLongPtrW(w: Handle, which: i32) -> isize;
@@ -46,11 +44,6 @@ unsafe extern "system" {
 }
 #[link(name = "gdi32")]
 unsafe extern "system" {
-    fn CreateCompatibleDC(dc: Handle) -> Handle;
-    fn CreateDIBSection(dc: Handle, info: *const Bitmap, usage: u32, bits: *mut *mut c_void, section: Handle, offset: u32) -> Handle;
-    fn SelectObject(dc: Handle, o: Handle) -> Handle;
-    fn DeleteObject(o: Handle) -> i32;
-    fn DeleteDC(dc: Handle) -> i32;
     fn CreateRoundRectRgn(l: i32, t: i32, r: i32, b: i32, w: i32, h: i32) -> Handle;
 }
 #[link(name = "kernel32")]
@@ -116,26 +109,6 @@ fn window(class: &str, more: u32) -> Handle {
 /// Above all others of its layer again. Without a move, a size or the focus.
 fn raise(w: Handle) { unsafe { SetWindowPos(w, -1, 0, 0, 0, 0, 0x0613) }; }
 
-/// The two pictures of the cat as Windows wants them. They lie in the shared memory itself, so nothing is copied.
-struct Sheets { size: Point, dc: [Handle; 2], map: [Handle; 2] }
-impl Sheets {
-    fn new(memory: Handle, w: i32, h: i32) -> Option<Sheets> {
-        if w < 1 || h < 1 || w as i64 * h as i64 * 4 > PICTURE as i64 { return None; }
-        let info = Bitmap { size: 40, w, h: -h, planes: 1, bits: 32, packed: 0, bytes: 0, a: 0, b: 0, c: 0, d: 0, colour: 0 };
-        let mut s = Sheets { size: Point { x: w, y: h }, dc: [null_mut(); 2], map: [null_mut(); 2] };
-        for i in 0..2 {
-            let mut bits = null_mut();
-            unsafe {
-                s.dc[i] = CreateCompatibleDC(null_mut());
-                s.map[i] = CreateDIBSection(s.dc[i], &info, 0, &mut bits, memory, (HEAD + i * PICTURE) as u32);
-                if s.map[i].is_null() { return None; }
-                SelectObject(s.dc[i], s.map[i]);
-            }
-        }
-        Some(s)
-    }
-}
-impl Drop for Sheets { fn drop(&mut self) { for i in 0..2 { unsafe { DeleteDC(self.dc[i]); DeleteObject(self.map[i]); } } } }
 
 // ---- What the pill is drawn on ----
 
@@ -177,35 +150,25 @@ fn main() {
     if arg == "--check" { std::process::exit(if allowed() { 0 } else { 1 }); }
     let Ok(pid) = arg.parse::<u32>() else { return };
     let [memory, bell] = words::names(pid).map(|n| wide(&n));
-    // SAFETY: the memory is as long as `words::ALL`, and stays until the end. Only Life OS of the same age has it under this name.
-    let (life, memory, bell, words) = unsafe {
+    // SAFETY: the memory is as long as `words::HEAD`, and stays until the end. Only Life OS of the same age has it under this name.
+    let (life, bell, words) = unsafe {
         let (life, memory, bell) = (OpenProcess(0x0010_0040, 0, pid), OpenFileMappingW(6, 0, memory.as_ptr()), OpenEventW(0x0010_0000, 0, bell.as_ptr()));
         if life.is_null() || memory.is_null() || bell.is_null() { return; }
         let at = MapViewOfFile(memory, 6, 0, 0, HEAD);
         if at.is_null() { return; }
-        (life, memory, bell, &*(at as *const Words))
+        (life, bell, &*(at as *const Words))
     };
     unsafe { SetProcessDpiAwarenessContext(-4) };
-    let (cat, pill) = (window(words::CAT, 0), window("LifeOSDesktop.OverPill", 0x0020_0000)); // the pill is drawn by the graphics chip alone
+    let pill = window(words::PILL, 0x0020_0000); // the pill is drawn by the graphics chip alone
     // Not in screenshots, as the pill of Life OS itself.
     let hidden = unsafe { SetLayeredWindowAttributes(pill, 0, 255, 2); SetWindowDisplayAffinity(pill, 0x11) } != 0;
     let mut hung = Hung::new(pill);
-    // Without a pill it still shows the cat.
-    words.ready.say([cat as usize as i32, hidden as i32, hung.is_some() as i32]);
+    words.ready.say([pill as usize as i32, hidden as i32, hung.is_some() as i32]);
 
-    let (mut cats, mut pills, mut clicks) = (0, 0, 0);
-    let (mut sheets, mut shown, mut made): (Option<Sheets>, _, _) = (None, [false; 2], 0);
+    let (mut pills, mut clicks) = (0, 0);
+    let (mut shown, mut made) = (false, 0);
     let mut raised = Instant::now();
     loop {
-        if let Some([on, x, y, w, h, which]) = words.cat.hear(&mut cats) {
-            if on != 0 {
-                if sheets.as_ref().is_none_or(|s| (s.size.x, s.size.y) != (w, h)) { sheets = Sheets::new(memory, w, h); }
-                // 255 in the third byte: whole. 1 in the last: each pixel says how solid it is.
-                if let Some(s) = &sheets { unsafe { UpdateLayeredWindow(cat, null_mut(), &Point { x, y }, &s.size, s.dc[which as usize & 1], &Point::default(), 0, &0x01ff_0000, 2) }; }
-                if !shown[0] { unsafe { ShowWindow(cat, 4) }; raise(cat); }
-            } else { unsafe { ShowWindow(cat, 0) }; sheets = None; }
-            shown[0] = on != 0;
-        }
         if let Some([half, tall, l, t, r, b, round]) = words.click.hear(&mut clicks) {
             for (at, n) in CLICK.iter().zip([half, tall]) { at.store(n, Relaxed); }
             unsafe {
@@ -218,14 +181,14 @@ fn main() {
         if let Some([on, x, y, w, h, surface, which]) = words.pill.hear(&mut pills) {
             if on != 0 && made != which && let Some(hung) = &mut hung { made = which; hung.show(life, surface); }
             unsafe { if on != 0 { SetWindowPos(pill, -1, x, y, w, h, 0x0050) } else { ShowWindow(pill, 0) } }; // shows, and never takes the focus
-            shown[1] = on != 0;
+            shown = on != 0;
         }
-        // Others of the same layer, such as the magnifier, may have come over them.
-        if shown != [false; 2] && raised.elapsed() > Duration::from_millis(400) {
+        // Others of the same layer, such as the magnifier, may have come over it.
+        if shown && raised.elapsed() > Duration::from_millis(400) {
             raised = Instant::now();
-            for (w, shown) in [cat, pill].into_iter().zip(shown) { if shown { raise(w); } }
+            raise(pill);
         }
-        let ms = if shown[1] { 400 } else { u32::MAX };
+        let ms = if shown { 400 } else { u32::MAX };
         if unsafe { MsgWaitForMultipleObjects(2, [life, bell].as_ptr(), 0, ms, 0x04ff) } == 0 { return; } // Life OS has ended
         let mut m = Msg { hwnd: null_mut(), msg: 0, wp: 0, lp: 0, time: 0, at: Point::default(), more: 0 };
         unsafe { while PeekMessageW(&mut m, null_mut(), 0, 0, 1) != 0 { DispatchMessageW(&m); } }

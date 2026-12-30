@@ -19,7 +19,6 @@ const HIDDEN_BY = {
   "lib/life/places.svelte.ts": "routes/map/+page.svelte", // and the event card, which asks onPhone too
   "lib/map/Map.svelte": "routes/map/+page.svelte",
   "lib/people/api.ts": "routes/people/+page.svelte",
-  "lib/pc/Pet.svelte": "routes/pc/cat/+page.svelte",
   "lib/pc/bin.ts": "routes/pc/bin/+page.svelte",
   "lib/calendar/store.svelte.ts": "lib/calendar/Gate.svelte",
   "lib/calendar/home.svelte.ts": "lib/calendar/Gate.svelte",

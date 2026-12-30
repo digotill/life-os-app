@@ -123,7 +123,6 @@ fn merge(mut map: Map<String, Value>, key: &str, value: Value) -> Result<Map<Str
         // the folder backups go to, from the Windows folder picker
         "backup_dir" => value.as_str().is_some_and(|s| s.len() < 400 && std::path::Path::new(s).is_absolute()),
         "glass" | "alarm_loud" | "alarm_awake" | "phone_photos" | "word_glow" | "sounds" | "music_lately" | "calendar_scroll" | "autocorrect" | "dictation_claude" | "dictation_live" | "dictation_commands" | "jarvis_claude" | "position" | "say_leave" | "jarvis_calendar" | "jarvis_picture" | "jarvis_memory" | "jarvis_now" | "jarvis_plan" | "shopping_claude" | "foryou_claude" | "updates_auto" | "playtime" => value.is_boolean(),
-        "pet_on" | "pet" | "pet_size" | "pet_collar" | "pet_pace" | "pet_ball" | "pet_off" | "pet_daily" | "pet_solid" | "pet_wear" | "pet_dye" | "pet_games" | "pet_own" => crate::pet::valid(key, &value),
         "capture" => crate::pc::valid_settings(&value),
         // other folders for screenshots and clips; new files go to the first one
         "media_folders" => crate::captures::valid(&value),
@@ -522,7 +521,7 @@ mod tests {
 pub(crate) fn shake(g: &mut crate::fuzz::Gen, t: &str) {
     let w = g.word();
     let v = serde_json::from_str::<Value>(t).unwrap_or_else(|_| json!([w, 1, null, { "a": w }]));
-    for k in ["hidden_pages", "cards", "calendar_colors", "user_name", "home_dir", "capture", "media_folders", "pill_says", "music_folders", "updates_cities", "updates_topics", "news_countries", "rss_feeds", "countdown", "make_folders", "wall_edges", "wall_tune", "idle_minutes", "pill", "services_country", "pet"] {
+    for k in ["hidden_pages", "cards", "calendar_colors", "user_name", "home_dir", "capture", "media_folders", "pill_says", "music_folders", "updates_cities", "updates_topics", "news_countries", "rss_feeds", "countdown", "make_folders", "wall_edges", "wall_tune", "idle_minutes", "pill", "services_country"] {
         for v in [v.clone(), json!(w), json!([w]), json!({ "a": w, "top": "#é12345" }), json!("#é1234"), json!(u64::MAX), json!(-1)] { g.run("merge", || drop(merge(Map::new(), k, v))); }
     }
     g.run("onto", || drop(onto(&json!([w]), v.clone(), &json!(["b"]))));

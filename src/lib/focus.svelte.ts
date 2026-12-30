@@ -7,7 +7,6 @@ import { logFocus } from "$lib/plan";
 import { focused, hm, lengthOf, type Session } from "$lib/plan-logic";
 import { Kept, slept } from "$lib/focus-kept";
 import { sound } from "$lib/delight";
-import { pet } from "$lib/delight";
 import { say, unsay, pageSound } from "$lib/pill";
 import { link } from "$lib/link/link.svelte";
 import { Noise } from "$lib/noise";
@@ -95,7 +94,6 @@ class Focus {
     const s = focused(this.start, this.end, this.end);
     this.#halt();
     if (pageSound(this.#pill)) sound("timer");
-    pet("clap");
     this.last = `${hm(this.minutes)} done`;
     this.#log(s);
   }
@@ -255,7 +253,7 @@ class Music {
     el.addEventListener("play", () => { if (this.#out === one && !el.paused && !this.#on && !this.#ends && focus.running) void this.play(); });
     return one;
   }
-  /** "Life OS" at the end tells it from other players (`music/now.rs`). It has no mark of a song, as the cat would dance to it for the whole session. */
+  /** "Life OS" at the end tells it from other players (`music/now.rs`). */
   about() { return { title: `${this.sound?.name} in Life OS`, artist: "Focus" }; }
   /** It is silent at once, without its fade, while Jarvis listens. Gives what lets it go on, if it was not stopped meanwhile. */
   hush() {

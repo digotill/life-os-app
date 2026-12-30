@@ -272,7 +272,6 @@ mod tests {
         for c in [
             // machine tasks, install and admin
             "tasks_waiting", "task_decide", "task_admin_approve", "tasks_admin_info", "tasks_admin_setup", "pill_over", "pill_over_set",
-            "pet_state", "pet_set", "pet_faces", "pet_do", "pet_scene", "pet_still",
             "music_lyrics",
             "sponsor_find",
             // programs, folders, web pages, code

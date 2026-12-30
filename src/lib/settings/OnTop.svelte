@@ -1,5 +1,5 @@
-<!-- The one switch that lays the cat and the pill over all windows, the Start menu too. It stands only in PC > Settings.
-     A small helper that Windows lets lie there shows both (pill/over.rs). Windows asks for administrator rights, and only at the press. -->
+<!-- The one switch that lays the pill over all windows, the Start menu too. It stands only in PC > Settings.
+     A small helper that Windows lets lie there shows it (pill/over.rs). Windows asks for administrator rights, and only at the press. -->
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
   import Row from "./Row.svelte";
@@ -26,7 +26,7 @@
 </script>
 
 {#if over}
-  <Row label="Cat and pill always on top" help={says}>
-    <Switch label="Cat and pill always on top" on={asked ?? over.set} disabled={asked !== null} onchange={above} />
+  <Row label="Pill always on top" help={says}>
+    <Switch label="Pill always on top" on={asked ?? over.set} disabled={asked !== null} onchange={above} />
   </Row>
 {/if}

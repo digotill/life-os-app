@@ -13,8 +13,8 @@ export type Song = { path: string; title: string; artist: string; /** the song's
 export type Album = { id: string; name: string; by: string; cover: string; /** the name of a cover that came from the web, "" for one out of the songs */ web?: string; songs: Song[] };
 
 export const OWN = "life-os";
-/** Stands at the end of the title we give Windows, a letter nobody sees: so the list of foreign players can leave our own songs out, and the cat
-    dances to them (`src-tauri/src/music/now.rs`). */
+/** Stands at the end of the title we give Windows, a letter nobody sees: so the list of foreign players can leave our own songs out
+    (`src-tauri/src/music/now.rs`). */
 const MARK = "\u2063";
 const KEEP = "music.own";
 /** So many songs in a row that cannot play end the list. */

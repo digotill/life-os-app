@@ -36,7 +36,7 @@ Nothing to install. It has made-up data, and what you change stays in your own t
 - **Two pages at once.** Drag a name of the menu to a side of the window.
 - **Talk instead of type.** Hold Alt+Space in any app. The speech model runs on your computer.
 - **Keep papers safe.** Documents and private photos are behind a PIN, and encrypted once you save a rescue file.
-- **Make it yours.** Wallpapers, frosted or liquid glass, ten colours, a choice of fonts, light and dark, cards you move where you want them, pages of your own, and a small cat above the taskbar if you like one.
+- **Make it yours.** Wallpapers, frosted or liquid glass, ten colours, a choice of fonts, light and dark, cards you move where you want them, and pages of your own.
 
 An assistant, news picks and shopping advice can use Claude with your own key. They are optional, and all else works without it.
 
