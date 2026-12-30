@@ -15,7 +15,9 @@ export async function open(url, args = [], every = "") {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "life-os-page-"));
   const p = spawn(EXE, ["--headless=new", ...(process.platform === "win32" ? [] : ["--no-sandbox"]), "--no-first-run", "--disable-sync", "--disable-features=msImplicitSignin", "--mute-audio", "--no-proxy-server", "--remote-debugging-port=0", `--user-data-dir=${dir}`, "--window-size=1200,800", ...args, "about:blank"], { stdio: "ignore" });
   const file = path.join(dir, "DevToolsActivePort");
-  for (let i = 0; i < 150 && !(fs.existsSync(file) && fs.readFileSync(file, "utf8").includes("\n")); i++) await sleep(100);
+  const up = () => fs.existsSync(file) && fs.readFileSync(file, "utf8").includes("\n");
+  for (let i = 0; i < 450 && !up(); i++) await sleep(100); // several at once on a small machine take long
+  if (!up()) { p.kill("SIGKILL"); throw new Error("the browser did not start in 45 s"); } // left running, it would hold the test for ever
   const port = fs.readFileSync(file, "utf8").split("\n")[0];
   const tabs = async () => (await fetch(`http://127.0.0.1:${port}/json`)).json();
   const ws = new WebSocket((await tabs()).find((t) => t.type === "page").webSocketDebuggerUrl);

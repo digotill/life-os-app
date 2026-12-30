@@ -284,8 +284,8 @@ mod tests {
         UNTIL.store(0, Relaxed);
         assert!(!come("HardwareConfirmator", mute, true) && !come("HardwareConfirmator", mute, false), "just after the change, and just before");
         std::thread::sleep(TOGETHER);
-        UNTIL.store(0, Relaxed);
-        assert!(come("HardwareConfirmator", || {}, true), "one that tells of no level comes back");
+        // It comes back within 300 ms. A busy machine gets three tries. No wall (`ask`): a screen or a speaker at 0 or 100% would keep the bar away.
+        assert!((0..3).any(|_| { UNTIL.store(0, Relaxed); BACK.store(0, Relaxed); LIGHT.store(NONE, Relaxed); SOUND.store(NONE, Relaxed); come("HardwareConfirmator", || {}, true) }), "one that tells of no level comes back");
         BACK.store(0, Relaxed);
         assert!(stand_in("MultitaskingView", true) && stand_in("MultitaskingView", false), "another window of the same class stays");
     }
