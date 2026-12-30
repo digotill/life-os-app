@@ -2,7 +2,7 @@
      The tabs of the page go between them (ui/PageTabs.svelte), also with a scroll over them, with Ctrl and a scroll anywhere, and with two
      fingers. -->
 <script lang="ts">
-  import { fmtDate } from "$lib/fmt";
+  import { fmtDate, newZone } from "$lib/fmt";
   import { onMount, tick, untrack } from "svelte";
   import { onNavigate } from "$app/navigation";
   import { fade } from "svelte/transition";
@@ -31,11 +31,14 @@
   import { Turn, turnIn } from "./turn";
   import { loads, stepOf, wheelSteps, wider, yearFrom, type CalView } from "./view";
   import YearView from "./YearView.svelte";
+  import { zone } from "./zone";
   import { closes } from "$lib/shell/first.svelte";
   import { leaves } from "$lib/shell/keep.svelte";
   import { atOnce } from "$lib/ui/glides";
   import { drawn } from "$lib/motion";
+  import { dateField } from "$lib/ui/DatePop.svelte";
   import { pop } from "$lib/ui/pop";
+  import { room } from "$lib/ui/room";
   import { prefs } from "$lib/prefs.svelte";
 
   let { view, onview, fresh = false, onfresh }: {
@@ -49,6 +52,7 @@
   const KEYS = [
     ["D  W  M  Y  E", "Day, week, month, year or details"],
     ["Ctrl and scroll", "The next wider or narrower one; also a scroll over Day, Week, Month, Year"],
+    ["Scroll", "The next day, week or month"],
     ["T", "Today; again scrolls to now"],
     ["J  K  or  →  ←", "Next or previous"],
     ["C", "New event"],
@@ -85,9 +89,20 @@
   beside.load();
   look(); // also when the events are here: what OneDrive kept twice can change
   // On a new day the page that stood on today goes along. Another day that was picked stays, and an event that is being made keeps its day.
-  let today = ymd(new Date());
+  let today = ymd(new Date()), at = zone();
+  /** Another time zone while the window cannot start afresh (zone.ts): the day on screen is a midnight of the old one, a day early
+   *  here. An open card has the old hours: it closes, and its words wait for the next one. */
+  function landed() {
+    if (zone() === at) return;
+    at = zone();
+    newZone();
+    draft = todo = cal.birthday = null;
+    [clock, day] = [new Date(), pickedDay()];
+    today = ymd(clock);
+  }
   $effect(() => {
     const t = setInterval(() => {
+      landed();
       clock = new Date();
       const now = ymd(clock);
       if (now === today || draft) return;
@@ -169,6 +184,17 @@
       const v = wider(view, r > 1 ? -1 : 1);
       if (v) setView(v, true);
     };
+    // A plain scroll turns the page, where nothing under the mouse can scroll by itself.
+    const turns = wheelSteps(50, 420);
+    const plain = (e: WheelEvent) => {
+      if (e.ctrlKey || e.shiftKey || e.defaultPrevented || !prefs.calScroll || list || !["day", "week", "month"].includes(view) || cal.hold || draft || todo || cal.birthday) return;
+      const at = e.target as Element;
+      if (!at.closest?.("[data-body]")) return;
+      for (let n: Element | null = at; n; n = n.parentElement) if (n.scrollHeight > n.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(n).overflowY)) return;
+      const dir = turns(Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY, e.timeStamp);
+      if (dir) go(dir, true);
+    };
+    box!.addEventListener("wheel", plain, { passive: true });
     box!.addEventListener("wheel", ctrl, { passive: false });
     box!.addEventListener("touchstart", down, { passive: true });
     box!.addEventListener("touchmove", move, { passive: true });
@@ -183,6 +209,7 @@
     draft = null;
     todo = cal.birthday = null;
     grows.stop();
+    atOnce(); // one move only: the strip, or the slide
     const change = () => { day = to; return tick(); };
     if (!seen || !dir || !box) { strip.stop(); return change(); }
     // The hours and the month run on a strip. A list and the year slide in.
@@ -190,6 +217,8 @@
     else change();
     return tick().then(() => turnIn(box!.querySelectorAll<HTMLElement>("[data-turn]"), dir));
   }
+  /** The day that was picked under the title. */
+  const jump = (v: string) => { const to = midnight(parse(v)); turn(to, Math.sign(+to - +day), true); };
   const go = (dir: number, seen = false) => { if (view !== "details") turn(stepOf(view, day, dir), dir, seen); };
   async function goToday(e?: MouseEvent) {
     const now = midnight(new Date()), from = +range()[0];
@@ -252,13 +281,13 @@
 
 <svelte:window
   onkeydown={keydown}
-  onfocus={() => { beside.again(); look(); }}
+  onfocus={() => { landed(); beside.again(); look(); }}
   onpointerdown={(e) => sheet && !(e.target as HTMLElement).closest(".sheet, .keys") && (sheet = false)}
 />
 
 <div class="calpage" style:--born={prefs.calColors[colorId("birthdays")]} style:--todo={prefs.calColors[colorId("tasks")]} style:--todo-ink={prefs.calColors[colorId("tasks")] && "#fff"} class:fill={(view === "month" && !list) || (gate && view !== "year" && view !== "details")} class:hours={hours && !gate} bind:this={box} use:swipeAcross={{ turn: (d) => go(d, true), busy: () => cal.hold }}>
   <header class="page-head rise">
-    <h1 class="page-title">
+    <h1 class="page-title" class:goes={view !== "details"}>
       {#if view === "details"}
         In your calendar
       {:else if view === "week"}
@@ -274,6 +303,7 @@
       {:else}
         {fmt(start, { month: "short", year: "numeric" })} to <span class="serif-i">{fmt(addMonths(start, 11), { month: "short", year: "numeric" })}</span>
       {/if}
+      {#if view !== "details"}<svg class="down" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6.2L8 10l4-3.8" /></svg><input class="jump" readonly required data-date use:dateField={[ymd(day), jump]} aria-label="Go to a day" />{/if}
     </h1>
     <div class="tools" class:lone={view === "details"}>
       {#if view !== "details"}
@@ -294,7 +324,7 @@
 
   {#if gate && !(view === "details" && cardOn())}<p class="nocal rise" style="--d: 30ms">There is no calendar here yet. {#if view !== "details"}<a href="/calendar/details">Set it up</a>{/if}</p>{/if}
   {#if home.own && home.twice.length}
-    <section class="card gatecard twice scrolls whole rise" data-tell="What OneDrive kept twice, and what you can do." role="status" style="--d: 30ms">{#each home.twice as l (l)}<p>{l}</p>{/each}</section>
+    <section class="card gatecard twice scrolls whole rise" role="status" style="--d: 30ms">{#each home.twice as l (l)}<p>{l}</p>{/each}</section>
   {/if}
   {#if view === "details"}
     <div data-body class="rise" style="--d: 60ms"><Details bind:draft {cal} {beside} {clock} {gate} onday={openDay} /></div>
@@ -303,20 +333,20 @@
   {:else if view === "year"}
     <div data-body class="rise" style="--d: 60ms"><YearView bind:this={year} bind:whole {cal} {beside} {start} {day} {clock} {gate} onday={openDay} onmonth={openMonth} /></div>
   {:else if list}
-    <div class="body rise" data-body data-turn data-tell={view === "month" ? "The month; press a day to see its plan." : "Your days in a list; press an event to open it."} style="--d: 60ms">
+    <div class="body rise" data-body data-turn style="--d: 60ms">
       <PhoneCalendar bind:this={mobile} bind:draft bind:day {cal} {beside} month={view === "month"} {clock} onday={openDay} ontodo={openTodo} />
     </div>
   {:else if view === "month"}
-    <div class="body rise" data-body data-tell="The whole month; press a day to open it." style="--d: 60ms">
+    <div class="body rise" data-body style="--d: 60ms">
       <MonthGrid bind:this={month} bind:draft {cal} {beside} {day} {clock} onday={openDay} ontodo={openTodo} />
     </div>
   {:else}
     <div class="timewrap" class:beside={view === "day"} data-body>
-      <section class="card body timecard rise" data-room data-tell="Your hours; drag over free time to add an event." data-real="It goes into your real calendar." style="--d: 60ms">
+      <section class="card body timecard rise" data-room style="--d: 60ms">
         <TimeGrid bind:this={grid} bind:draft {cal} {beside} {days} {clock} onday={openDay} ontodo={openTodo} />
       </section>
       {#if view === "day"}
-        <aside class="side rise nobar" data-tell="What lasts all day, and to-dos to drag into the hours." style="--d: 90ms" aria-label="All day and to-dos">
+        <aside class="side rise nobar" style="--d: 90ms" aria-label="All day and to-dos">
           <div class="cards" data-turn>
             {#key day.getTime()}
               <DaySide {cal} {beside} {day} {clock} open={draft?.id} onevent={(ev, el) => grid?.openCard(ev, el)} ontodo={openTodo} onpull={(e, t) => grid?.pull(e, t)} />
@@ -327,7 +357,7 @@
     </div>
   {/if}
 
-  <footer class="foot">
+  <footer class="foot" class:under={view === "details"}>
     {#if cal.phase === "ready"}
       {#if view !== "details"}<Legend {cal} />{/if}
       {#if cal.offline}<button class="chip" onclick={cal.load}>{cal.offlineNote}</button>{:else if cal.unread}<button class="chip" onclick={cal.load}>Your events could not be read · Try again</button>{/if}
@@ -335,7 +365,7 @@
     <div class="keys-at">
       <button class="keys" aria-expanded={sheet} onclick={() => (sheet = !sheet)}>Keys</button>
       {#if sheet}
-        <div class="sheet float" role="dialog" aria-label="Keyboard shortcuts" transition:pop>
+        <div class="sheet float" role="dialog" aria-label="Keyboard shortcuts" use:room transition:pop>
           {#each KEYS as [k, what] (k)}
             <span class="k">{k}</span><span>{what}</span>
           {/each}
@@ -366,6 +396,11 @@
 
   .page-head { gap: 10px 12px; margin-bottom: 10px; }
   .page-title { flex: 1 1 0; min-width: max-content; font-size: 34px; font-variant-numeric: tabular-nums; }
+  /* The title is the way to any day: a calendar opens under it. Its field lies over the words, unseen. */
+  .goes { position: relative; flex: 0 1 auto; padding-right: 26px; border-radius: 10px; }
+  .down { position: absolute; right: 2px; top: 50%; width: 18px; margin-top: -8px; fill: none; stroke: var(--ink-soft); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .jump { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+  :global(html[data-tab]) .goes:has(> input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }
   .tools { flex: 1 1 0; display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
   button { border-radius: 10px; min-height: 28px; transition: transform 160ms var(--ease-out), background-color 150ms var(--ease-out), opacity 150ms var(--ease-out); }
   button:active { transform: scale(0.97); }
@@ -408,10 +443,13 @@
   .keys { padding: 0 12px; border-radius: 999px; font-size: 12.5px; font-weight: 600; color: var(--ink-soft); background: var(--hover); }
   .sheet {
     position: absolute; right: 0; bottom: calc(100% + 8px); z-index: 10; transform-origin: bottom right;
-    display: grid; grid-template-columns: auto 1fr; gap: 8px 16px; align-items: baseline;
-    width: 390px; padding: 14px 16px; border-radius: 14px;
+    display: grid; grid-template-columns: auto 1fr auto 1fr; gap: 8px 16px; align-items: baseline;
+    width: 720px; padding: 14px 16px; border-radius: 14px;
     font-size: 12px; color: var(--ink-soft);
   }
+  @container (max-width: 800px) { .sheet { grid-template-columns: auto 1fr; width: 390px; } } /* two rows of keys side by side are half as high, so they fit under a short list */
+  .foot.under { margin-top: 20px; } /* under a page as long as its list: a group of its own */
+  .under .sheet { top: calc(100% + 8px); bottom: auto; transform-origin: top right; } /* over the empty page, not over the list */
   .k { font-weight: 600; color: var(--ink); white-space: pre; font-variant-numeric: tabular-nums; }
 
   .body { position: relative; }
@@ -462,6 +500,8 @@
   }
 
   .note {
+    pointer-events: none; /* it can lie over a line of Details */
+    text-shadow: none; /* the glow of words on the wallpaper is for a light ground */
     position: absolute; left: 50%; bottom: 44px; z-index: 8;
     transform: translateX(-50%);
     margin: 0; padding: 8px 14px;

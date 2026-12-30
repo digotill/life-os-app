@@ -3,6 +3,7 @@
 import { prefs } from "$lib/prefs.svelte";
 import { rateOf } from "$lib/prefs-logic";
 import { boxOf } from "$lib/shell/half-place";
+import { invoke } from "@tauri-apps/api/core";
 
 // Wood: short knocks of filtered noise, made on the spot. No sound files to ship.
 let ac: AudioContext | undefined, rest: ReturnType<typeof setTimeout>;
@@ -41,6 +42,9 @@ export function sound(s: Sound) {
   } catch {}
 }
 
+/** The cat by the mouse is glad too (src-tauri/src/pet has the names). Without a cat nothing happens. */
+export const pet = (act: "love" | "clap" | "stretch" | "dizzy") => void invoke("pet_do", { act }).catch(() => {});
+
 /** The tick grows a little and settles. Skipped where the page pops it already. */
 function pop(el: Element) {
   if (el.getAnimations().length) return;
@@ -63,6 +67,7 @@ const ring = (x: number, y: number) =>
 
 /** A burst of paper bits from a point of the window (`boxOf`): all of Top 3 done. */
 export function confetti(x: number, y: number) {
+  pet("love");
   const cs = getComputedStyle(document.documentElement);
   const colors = ["--accent", "--gold", "--ring-3", "--ring-4", "--ring-6"].map((v) => cs.getPropertyValue(v));
   for (let i = 0; i < 40; i++) {

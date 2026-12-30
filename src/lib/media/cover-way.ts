@@ -1,10 +1,11 @@
-// An album that opens in its page comes out of its cover, and goes back into it. Pictures fly themselves, the first six of them (spill.ts).
+// An album that opens in its page comes out of its cover, and goes back into it. Pictures fly themselves, all that the window shows (spill.ts).
 // For an album with words a card grows out of the cover (shell/plate.ts) with its picture on it, and that fades as the words come.
 //   const way = new CoverWay();                      as the page starts, `new CoverWay(true)` for words
 //   const land = way.leave(name, opens, view);       before the view changes: `view` is what the album shows, when it is the one that goes
 //   ...the change, await tick()...  land(view)       with the new view of an album that opens
 // One number moves it, 0 is the cover and 1 the open album, so the way back turns from where it is, and so does another press on the cover.
 import { here } from "$lib/shell/keep.svelte";
+import { onceDrawn } from "$lib/evenly";
 import { layPlate, rectOf, round, there } from "$lib/shell/plate";
 import { onScreen } from "./fly";
 import { built, drawn, flight, MOST, spill } from "./spill";
@@ -80,6 +81,7 @@ export class CoverWay {
     const own = this.#area(el), a = at ? through(at, own, x) : cover!, s = spring(x, v, 1), { root, plate, parts } = layPlate(own, 24, "1", "card", this.#over);
     if (pic) plate.append(pic.e);
     const runs = run([...parts(a, own, r, (x) => 1 - part(x, WORDS, 0.98)), ...(pic ? [[pic.e, pic.look(own, a, own, r)] as Look] : []), [el, (x) => ({ opacity: part(x, WORDS, 0.98), transform: "none" })]], s);
+    if (!at) onceDrawn(runs);
     const way = { spring: s, runs };
     this.#start({ name, way, at: () => mixBox(a, own, now(way).x), end: () => { for (const a of runs) a.cancel(); root.remove(); free(); } });
   }
@@ -151,7 +153,7 @@ export class CoverWay {
       this.#over(root);
       const r = rectOf(root);
       copies.forEach((e, i) => { e.style.left = `${tiles[i].own.left - r.left}px`; e.style.top = `${tiles[i].own.top - r.top}px`; root.prepend(e); }); // the first one on top
-      const s = spring(x, v, 0), way = { spring: s, runs: run(copies.map((e, i): [HTMLElement, (x: number) => Keyframe] => [e, (x) => flight(to, tiles[i].own, i, x)]), s) };
+      const s = spring(x, v, 0), way = { spring: s, runs: run(copies.map((e, i): [HTMLElement, (x: number) => Keyframe] => [e, (x) => flight(to, tiles[i].own, i, x, copies.length)]), s) };
       const done = this.#start({ name, way, end: () => { for (const a of way.runs) a.cancel(); root.remove(); } });
       this.#follow(cover, to, done, (x, y) => { root.style.translate = `${x}px ${y}px`; });
     };

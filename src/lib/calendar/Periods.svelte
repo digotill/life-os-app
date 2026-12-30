@@ -43,7 +43,7 @@
   const fits = $derived(!!form && !!periodName(form.name) && !!form.from && !!form.to && form.to >= form.from);
   const same = $derived(!!form?.ev && form.name === was.name && form.from === was.from && form.to === was.to);
 
-  // A press beside the card closes it, and what was typed waits for its next opening. Escape, Cancel and a save drop it.
+  // A press beside the card saves it. Escape, Cancel and a save drop what was typed.
   // svelte-ignore state_referenced_locally
   const kept = card && words(card.q?.key ?? null);
   if (kept) onDestroy(kept.close);
@@ -82,8 +82,8 @@
     shown = q.key;
   }
 
-  async function send(e: SubmitEvent) {
-    e.preventDefault();
+  async function send(e?: SubmitEvent) {
+    e?.preventDefault();
     if (!form || !fits || sending) return;
     if (same) return void close();
     const f = form, days = daysBetween(parseTime(f.from, true), parseTime(f.to, true)) + 1;
@@ -111,7 +111,14 @@
     $effect(() => { if (!sending) kept!.set(form && (form.name !== was.name || form.from !== was.from || form.to !== was.to) ? { name: form.name, from: form.from, to: form.to } : undefined); });
     $effect(() => onBack(close));
   }
-  const beyond = (e: Event) => card && !sending && !(e.target as HTMLElement).closest?.(".percard, .selmenu") && card.shut();
+  const beyond = (e: Event) => card && !sending && !(e.target as HTMLElement).closest?.(".percard, .selmenu") && away();
+  /** Leaving the card saves what was typed. What is only half there waits for its next opening, and a line says so. */
+  function away() {
+    if (!kept?.get()) return card!.shut();
+    if (fits) return void send();
+    cal.say(form?.name.trim() ? `“${form.name.trim()}” is not saved. Its days are not right yet.` : "The period is not saved. It has no name yet.");
+    card!.shut();
+  }
   const count = (n: number) => `${n} ${n === 1 ? "day" : "days"}`;
 </script>
 
@@ -119,7 +126,7 @@
 
 {#snippet says(q: Quiet<Ev>)}
   <p class="says">
-    {#if q.trip}It comes from Travel.<button class="btn sm" onclick={() => goto("/travel")}>Open Travel</button>
+    {#if q.trip}It comes from Travel.<button class="btn sm" onclick={() => goto(`/travel?trip=${encodeURIComponent(q.trip!)}`)}>Open Travel</button>
     {:else}It is made of events.<button class="btn sm" onclick={() => onday(q.from)}>Open its first day</button>{/if}
   </p>
 {/snippet}
@@ -148,7 +155,7 @@
     {#if card.q && shown}<b class="name serif-i">{card.q.name}</b>{@render says(card.q)}{/if}
   </div>
 {:else}
-<section class="card periods" data-tell={beside.quiet.length ? "Long stretches of days; press one to change it." : "Long stretches of days will stand here, like a holiday."}>
+<section class="card periods">
   <header><h2>Periods</h2>{#if !gate && !form}<button class="btn sm pri newp" onclick={add}>+ New period</button>{/if}</header>
   {@render fields()}
   <ul class="list">

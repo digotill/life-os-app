@@ -14,8 +14,6 @@ class Now {
   /** The players were asked once, so "nothing plays" is known. */
   known = $state(onPhone());
   problem = $state("");
-  /** Windows tells of each change now, so the list is true. */
-  hears = $state(false);
   /** The player that was chosen, until another one begins. */
   pick = $state("");
   #pics = $state<Record<string, string>>({}); // the covers of other players, by their short name
@@ -40,7 +38,6 @@ class Now {
   #look() {
     const on = this.#shown > 0 && document.visibilityState === "visible" && !onPhone();
     if (on === !!this.#end) return;
-    if (!on) this.hears = false;
     if (!on) { this.#end!(); this.#end = undefined; return; }
     let gone = false, off = () => {};
     this.#end = () => { gone = true; off(); invoke("music_now_stop").catch(() => {}); };
@@ -51,7 +48,7 @@ class Now {
   #take(list: Player[]) {
     if (begins(this.others, list)) this.pick = "";
     this.others = list;
-    this.known = this.hears = true;
+    this.known = true;
     this.problem = "";
     for (const p of list) if (p.cover) this.#pic(p.cover);
   }
@@ -79,19 +76,8 @@ class Now {
     return { pic, tint, ready: lookReady(key, p?.id === OWN ? pic : this.#pics[key], this.#tints[key]) };
   }
 
-  /** Our own sound begins: the banner turns to it, and stays there when a station is silent. */
+  /** Our own sound begins: the banner turns to it, and stays there. */
   own(playing: boolean) { if (playing && !this.#went) this.pick = OWN; this.#went = playing; }
-
-  /** What Focus would press: the player that plays, else another one, as our own songs and stations are choices of their own there. */
-  readonly there = $derived(this.list[0]?.playing ? this.list[0] : (this.others[0] ?? this.list[0]));
-  /** That one goes on, for the start of Focus. No page may be listening then, so Windows is asked which one it is. Gives the player that did it. */
-  async goOn(): Promise<string> {
-    const p = this.hears || player.playing ? this.there : undefined;
-    if (p) return p.playing ? p.id : this.press(p.id, "play");
-    try { if (!this.hears) return await invoke<string>("music_now_do", { id: "", what: "play" }); } catch { /* none is open */ }
-    if (player.kind) return this.press(OWN, "play");
-    throw "No player is open. Open one and play something, then it works.";
-  }
 
   /** A button of a player. It shows at once, and stands as before when the player says no. Gives the player that did it. */
   async press(id: string, what: "play" | "pause" | "next" | "prev"): Promise<string> {

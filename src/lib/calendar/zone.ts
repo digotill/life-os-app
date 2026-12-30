@@ -1,11 +1,12 @@
 // The user may fly between countries with the window open. The days on screen and every date formatter belong to the
 // zone they were made in, so names and days would be one off. The window starts afresh once the computer's zone is another one.
+// While something plays or is typed it waits with that, and the calendar takes its days over by itself (CalendarPage.svelte, `landed`).
 import { saveAll } from "$lib/mind/autosave";
 import { focus, music } from "$lib/focus.svelte";
 import { player } from "$lib/media/own.svelte";
 import { typedAnywhere } from "$lib/shell/closing";
 
-const zone = () => new Intl.DateTimeFormat().resolvedOptions().timeZone;
+export const zone = () => new Intl.DateTimeFormat().resolvedOptions().timeZone;
 /** Nothing is typed, open, counting or playing, so a fresh start takes nothing away. Words in a form that was not sent count too, and those on a page that waits. */
 const free = () =>
   !focus.running && !music.playing && !player.playing && !typedAnywhere() &&

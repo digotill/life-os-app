@@ -1,7 +1,11 @@
 <!-- Month view: one card with whole weeks, event chips per day, "3 more" when a day is full. A quiet period colours its days and says
-     its name once a week. A night shift or another run with a clock time is one bar across its days. A day opens day view. -->
+     its name once a week. A night shift or another run with a clock time is one bar across its days. A day opens day view, its + a new event.
+     A chip can be dragged to another day. -->
 <script lang="ts">
   import { fmtDate } from "$lib/fmt";
+  import { portal } from "$lib/media/portal";
+  import { parse } from "$lib/plan-logic";
+  import { offerBack } from "$lib/undo.svelte";
   import { staged } from "$lib/stage.svelte";
   import { midnight, addDays, minutesInDay, nextFree, timedOn, perDay, daysBetween, monthRange, runs, barsIn, mark, spanLabel, instanceOn, ymd } from "../calendar-time";
   import type { Beside, Due } from "./beside.svelte";
@@ -10,7 +14,7 @@
   import TaskChip from "./TaskChip.svelte";
   import "./bar.css";
   import EventPopover, { type Draft } from "./EventPopover.svelte";
-  import { newDraft, toDraft, type CalendarStore, type Ev } from "./store.svelte";
+  import { fromDraft, newDraft, toDraft, type CalendarStore, type Ev } from "./store.svelte";
 
   let {
     cal,
@@ -70,7 +74,7 @@
 
   // ---- The popover ----
 
-  let popH = $state(0);
+  let popH = $state(0); // the tallest the open card was: when it gets lower, as for "Delete which days?", its top stays
   let draftKey = $state(0);
   let picked = $state(0); // the cell the popover opened from
   let by: Element | null = null; // and the event in it
@@ -78,31 +82,74 @@
   function open(ev: Ev, ci: number, el: Element) {
     if (cal.openPerson(ev, el) || ev.id.startsWith("tmp-")) return; // a tmp- one is still saving
     draftKey++;
+    popH = 0;
     picked = ci;
     by = el;
     draft = toDraft(ev);
   }
 
   /** A new event today at the next free time, or at 9:00 on the 1st when today is in another month. */
-  export function newNow() {
+  export const newNow = () => newAt(clock.getMonth() === day.getMonth() && clock.getFullYear() === day.getFullYear() ? midnight(clock) : new Date(day.getFullYear(), day.getMonth(), 1));
+  /** A new event on this day: today at the next free time, on another day from 9:00. */
+  function newAt(d: Date) {
     const to = cal.newCal();
     if (!to) return cal.cantNew();
-    const inMonth = clock.getMonth() === day.getMonth() && clock.getFullYear() === day.getFullYear();
-    const d = inMonth ? midnight(clock) : new Date(day.getFullYear(), day.getMonth(), 1);
-    const [s, e] = nextFree(timedOn(cal.events, d), inMonth ? minutesInDay(clock, d) : 9 * 60);
+    const [s, e] = nextFree(timedOn(cal.events, d), +d === +midnight(clock) ? minutesInDay(clock, d) : 9 * 60);
     draftKey++;
+    popH = 0;
     picked = daysBetween(from, d);
     by = null;
     draft = newDraft(to.id, d, s, e);
   }
 
-  async function save(d: Draft) {
-    draft = null;
+  async function save(d: Draft, gone = false) {
+    if (!gone) draft = null;
     const old = !!d.id && cal.events.some((x) => x.id === d.id);
     const saved = await cal.save(d);
     const shown = daysBetween(from, d.date);
     if (saved && (shown < 0 || shown >= cells.length)) cal.say(`${old ? "Moved" : "Added"} to ${label(d.date, { weekday: "long", day: "numeric", month: "long" })}.`);
     return saved;
+  }
+
+  // ---- A chip dragged to another day: with a mouse, as in Week. Of a repeat only this day moves. By key the card changes the day. ----
+
+  type Thing = { ev: Ev } | { due: Due };
+  let drag = $state<{ it: Thing; key: string; name: string; from: string; x0: number; y0: number; x: number; y: number; on: boolean; to: string } | null>(null);
+  function grab(e: PointerEvent, it: Thing, from: Date) {
+    if (e.button !== 0 || e.pointerType === "touch" || ("ev" in it && !cal.writable(it.ev))) return;
+    const [x, y] = [e.clientX, e.clientY];
+    drag = { it, key: "ev" in it ? it.ev.id : it.due.key, name: "ev" in it ? mark(it.ev.title).name : it.due.name, from: ymd(from), x0: x, y0: y, x, y, on: false, to: "" };
+    cal.hold = true;
+  }
+  function pointermove(e: PointerEvent) {
+    if (!drag) return;
+    [drag.x, drag.y] = [e.clientX, e.clientY];
+    if (Math.hypot(drag.x - drag.x0, drag.y - drag.y0) > 5) { drag.on = true; draft = null; }
+    const over = box?.contains(document.elementFromPoint(drag.x, drag.y)) && document.elementsFromPoint(drag.x, drag.y).find((x) => x.classList.contains("cell"));
+    drag.to = drag.on && over ? (over as HTMLElement).dataset.day! : "";
+  }
+  function drop(cancel: boolean) {
+    const d = drag;
+    if (!d) return;
+    drag = null;
+    cal.hold = false;
+    if (cal.stale) queueMicrotask(cal.load); // after the write this drop starts
+    if (!d.on) return;
+    const eat = (e: MouseEvent) => e.stopPropagation(); // the press was a drag: its click opens nothing
+    addEventListener("click", eat, { capture: true, once: true });
+    setTimeout(() => removeEventListener("click", eat, true));
+    if (!cancel && d.to && d.to !== d.from) void move(d.it, parse(d.from), parse(d.to), d.name);
+  }
+  async function move(it: Thing, from: Date, to: Date, name: string) {
+    const says = `Moved to ${label(to, { weekday: "short", day: "numeric", month: "short" })}:`;
+    if ("due" in it) return void ((await beside.toDay(it.due, to)) && offerBack(says, name, () => beside.toDay(it.due, from)));
+    const { ev } = it, d = toDraft(ev), { start, end } = fromDraft({ ...d, date: addDays(d.date, daysBetween(from, to)) });
+    let id = ev.id;
+    if (await cal.update(id, { ...ev, start, end }, undefined, false, (e) => (id = e.id))) offerBack(says, name, async () => {
+      const now = cal.every.find((e) => e.id === id);
+      if (!now) throw `Open ${label(to, { month: "long" })} first, then move “${name}” back.`;
+      await cal.update(id, { ...now, start: ev.start, end: ev.end });
+    });
   }
 
   const anchor = $derived.by(() => {
@@ -127,7 +174,10 @@
 </script>
 
 <svelte:window
-  onkeydown={(e) => e.key === "Escape" && draft && (draft = null)}
+  onkeydown={(e) => e.key === "Escape" && (drag ? drop(true) : draft && (draft = null))}
+  onpointermove={pointermove}
+  onpointerup={() => drop(false)}
+  onpointercancel={() => drop(true)}
   onpointerdown={(e) => draft && !(e.target as HTMLElement).closest(".popwrap, .cell, .cal-new, .selmenu") && (draft = null)}
 />
 
@@ -158,16 +208,18 @@
         style:grid-row={Math.floor(ci / 7) + 1}
         class:out={d.getMonth() !== day.getMonth()}
         class:today={ci === todayAt}
+        class:into={drag?.to === ymd(d) && drag.to !== drag.from}
         onclick={() => (draft ? (draft = null) : onday(d))}
       >
         <button class="num" aria-label="Open {label(d, { weekday: 'long', day: 'numeric', month: 'long' })}" onclick={(e) => (e.stopPropagation(), (draft = null), onday(d))}>
           {d.getDate()}
         </button>
+        <button class="plus" aria-label="New event on {label(d, { weekday: 'long', day: 'numeric', month: 'long' })}" onclick={(e) => (e.stopPropagation(), newAt(d))}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3.5v9M3.5 8h9" /></svg></button>
         {#if said[ci].length}<span class="qname serif-i">{said[ci].join(" · ")}</span>{/if}
         {#if lines[ci]}<span class="lane-gap" style:height="{lines[ci] * CHIP}px"></span>{/if}
         {#each shown as ev (ev.id)}
           {#if "due" in ev}
-            <TaskChip due={ev.due} {beside} onopen={(el) => ontodo(ev.due, d, el)} />
+            <TaskChip due={ev.due} {beside} pulling={drag?.on && drag.key === ev.due.key} onopen={(el) => ontodo(ev.due, d, el)} onpull={(e) => grab(e, { due: ev.due }, d)} />
           {:else if "plan" in ev}
             <a class="chip gym" class:done={ev.plan.done} href="/fitness" onclick={(e) => e.stopPropagation()}><Mark is={ev.plan.done ? "done" : "gym"} /><i class="t">{ev.plan.name}</i></a>
           {:else}
@@ -175,8 +227,10 @@
             class="chip planned"
             class:timed={!ev.all_day}
             class:open={draft?.id === ev.id}
+            class:pulling={drag?.on && drag.key === ev.id}
             class:past={!ev.all_day && new Date(ev.end) < clock}
             style:--cal={cal.tint(ev)}
+            onpointerdown={(e) => grab(e, { ev }, d)}
             onclick={(e) => (e.stopPropagation(), open(ev, ci, e.currentTarget))}
           >
             {#if mark(ev.title).kind === "birthday"}<Mark is="cake" />{/if}<span class="t">{mark(ev.title).name}</span>
@@ -213,7 +267,7 @@
       <div class="pop-at" style:left="{anchor.left - 12}px" style:width="{POP + 24}px">
         <EventPopover
           bind:draft={() => draft!, (d) => (draft = d)}
-          bind:height={popH}
+          bind:height={() => popH, (h) => (popH = Math.max(popH, h))}
           calendars={cal.calendars}
           readOnly={!!draft?.id && !cal.calendars.find((c) => c.id === draft!.calendar_id)?.writable}
           top={anchor.top}
@@ -232,6 +286,8 @@
   </div>
   </div>
 </div>
+
+{#if drag?.on}<span class="carry float" style:transform="translate({drag.x + 10}px, {drag.y - 14}px)" aria-hidden="true" use:portal>{drag.name}</span>{/if}
 
 <style>
   .mg { display: flex; flex-direction: column; height: 100%; min-height: 0; overflow: clip; }
@@ -259,13 +315,13 @@
   }
   .cell.a { border-top-left-radius: 14px; }
   .cell.b { border-bottom-right-radius: 14px; }
-  .cell.out > :global(:not(.qname)) { opacity: 0.6; }
+  .cell.out > :global(:not(.qname, .plus)) { opacity: 0.6; }
   @media (hover: hover) and (pointer: fine) {
     .cell:hover { background: color-mix(in oklab, var(--accent) 6%, transparent); }
     .cell.q:hover { background: color-mix(in oklab, var(--tone) calc(var(--stretch) + 6%), transparent); }
   }
   .qname {
-    position: absolute; left: 38px; right: 4px; top: 5px;
+    position: absolute; left: 38px; right: 23px; top: 5px;
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none;
     font-size: 17px; line-height: 22px; color: color-mix(in oklab, var(--tone) 55%, var(--ink));
   }
@@ -280,6 +336,14 @@
   @media (hover: hover) and (pointer: fine) {
     .num:hover { background: var(--hover); }
   }
+  /* Its room is kept from the start. It shows under the mouse and with the keyboard; with a finger the day is pressed. */
+  .plus { position: absolute; top: 5px; right: 2px; display: none; place-items: center; width: 21px; height: 21px; border-radius: 50%; color: var(--ink-soft); opacity: 0; transition: opacity 120ms var(--ease-out), background-color 150ms var(--ease-out), transform 160ms var(--ease-out); }
+  .plus svg { width: 13px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+  .plus:focus-visible { opacity: 1; }
+  @media (hover: hover) and (pointer: fine) { .plus { display: grid; } .cell:hover .plus { opacity: 1; } .plus:hover { background: var(--hover); color: var(--ink); } }
+  .cell.into { background: color-mix(in oklab, var(--accent) 16%, transparent); }
+  .chip.pulling { opacity: 0.4; }
+  .carry { position: fixed; left: 0; top: 0; z-index: 95; max-width: 220px; padding: 6px 14px; border-radius: 999px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; pointer-events: none; }
   .cell.today .num { background: var(--accent); color: var(--accent-ink); }
 
   .lane-gap { flex: none; }

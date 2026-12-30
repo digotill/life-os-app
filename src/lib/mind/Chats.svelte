@@ -46,7 +46,7 @@
   const start = (el: HTMLInputElement) => { el.focus({ preventScroll: true }); el.select(); };
 </script>
 
-<section class="card chats" data-tell="Your earlier chats; a right click renames or deletes one." aria-label="Earlier chats">
+<section class="card chats" aria-label="Earlier chats">
   {#if !jarvis.heads}<Skeleton id="jarvis-chats" lines={5} />
   {:else if !jarvis.heads.length}<p>No earlier chats yet.</p>
   {:else}

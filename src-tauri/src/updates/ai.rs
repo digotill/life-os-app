@@ -186,7 +186,7 @@ fn size_on(card: Card, own: &Value, small: Option<&Value>, page: &str) -> (Optio
 }
 
 /// The first real sentences of a model's page: no table, no badge, no code, no list of links.
-fn about(page: &str) -> String {
+pub(super) fn about(page: &str) -> String {
     let page = page.replace('\r', "");
     let body = page.strip_prefix("---").and_then(|r| r.split_once("\n---")).map_or(page.as_str(), |(_, b)| b);
     let (mut out, mut code) = (String::new(), false);
@@ -225,7 +225,7 @@ fn no_marks(s: &str) -> String {
 type Feed = (&'static str, &'static str, &'static str, u32);
 const FEEDS: [Feed; 6] = [
     ("OpenAI", "openai.xml", "https://openai.com/news/rss.xml", 60),
-    ("Anthropic", "anthropic.html", "https://www.anthropic.com/news", 60),
+    ("Anthropic", "anthropic.xml", "https://www.anthropic.com/sitemap.xml", 60),
     ("Google DeepMind", "deepmind.xml", "https://deepmind.google/blog/rss.xml", 58),
     ("Google", "google-ai.xml", "https://blog.google/technology/ai/rss/", 52),
     ("Mistral", "mistral.xml", "https://mistral.ai/rss.xml", 56),
@@ -235,31 +235,39 @@ const FEEDS: [Feed; 6] = [
 /// The posts of the last four days. One from before is news that the user saw or never missed.
 fn feed(f: &Feed, now: DateTime<Local>) -> R<Vec<Raw>> {
     let text = get(f.1, f.2, 8)?;
-    let posts: Vec<(String, String, String, Option<NaiveDate>)> = if f.0 == "Anthropic" { tiles(&text) } else { entries(&text).into_iter().map(|e| (e.title.clone(), e.link.clone(), e.text(1200), e.at.map(|d| d.with_timezone(&Local).date_naive()))).collect() };
-    if posts.is_empty() { return Err("no posts".into()); }
+    let posts: Vec<(String, String, String, Option<NaiveDate>, Option<String>)> = if f.0 == "Anthropic" { mapped(&text, now)? } else { entries(&text).into_iter().map(|e| (e.title.clone(), e.link.clone(), e.text(1200), e.at.map(|d| d.with_timezone(&Local).date_naive()), e.picture)).collect() };
+    if posts.is_empty() && f.0 != "Anthropic" { return Err("no posts".into()); }
     let home = net::host(f.2);
-    Ok(posts.into_iter().enumerate().filter_map(|(i, (title, url, text, day))| {
+    Ok(posts.into_iter().enumerate().filter_map(|(i, (title, url, text, day, picture))| {
         let url = bare(&url).filter(|u| net::host(u) == home)?;
         let new = day.is_some_and(|d| (-1..=4).contains(&(now.date_naive() - d).num_days()));
         let text = sentences(&text, 8, 400).join(" ");
-        new.then(|| Raw { id: net::id("a", &url), key: cut(&title, 80), url, source: f.0.into(), topic: TOPICS[2].into(), title, text, picture: None, weight: f.3.saturating_sub(i as u32 * 2) })
+        new.then(|| Raw { id: net::id("a", &url), key: cut(&title, 80), url, source: f.0.into(), topic: TOPICS[2].into(), title, text, picture, weight: f.3.saturating_sub(i as u32 * 2) })
     }).take(8).collect())
 }
 
-/// Anthropic has no feed: its news page has a date, a link, a heading and a text for each post.
-fn tiles(html: &str) -> Vec<(String, String, String, Option<NaiveDate>)> {
-    let mut out: Vec<(String, String, String, Option<NaiveDate>)> = vec![];
-    for part in html.split("<time").skip(1) {
-        let Some((day, rest)) = part.split_once('>').and_then(|(_, r)| r.split_once("</time>")) else { continue };
-        let Ok(day) = NaiveDate::parse_from_str(day.trim(), "%b %d, %Y") else { continue };
-        let Some(h) = ["<h2", "<h3"].iter().filter_map(|t| rest.find(t)).min() else { continue };
-        let title = plain(rest[h..].split("</h").next().unwrap_or_default(), 200);
-        let Some(url) = rest[..h].rsplit_once("href=\"").and_then(|(_, r)| r.split('"').next()).filter(|u| u.starts_with('/') && !u.starts_with("//")) else { continue };
-        let text = rest[h..].split_once("<p").map(|(_, p)| plain(&format!("<p{}", p.split("</p>").next().unwrap_or_default()), 900)).unwrap_or_default();
-        let url = format!("https://www.anthropic.com{url}");
-        if !title.is_empty() && !out.iter().any(|o| o.1 == url) { out.push((title, url, text, Some(day))); }
-    }
-    out
+/// Anthropic has no feed. Its list for search engines says which posts changed lately, and the head of each says its title, text and day.
+fn mapped(xml: &str, now: DateTime<Local>) -> R<Vec<(String, String, String, Option<NaiveDate>, Option<String>)>> {
+    if !xml.contains("anthropic.com/news/") { return Err("no posts".into()); } // none in the last days is fine
+    Ok(late(xml, now.date_naive()).into_iter().take(8).enumerate().filter_map(|(i, url)| {
+        let head = net::page(&format!("anthropic-{i}.html"), &url)?;
+        let (title, text, day) = told(&head)?;
+        Some((title, url, text, Some(day), net::shown(&head, "https://www.anthropic.com")))
+    }).collect())
+}
+/// The posts that changed in the last five days, the newest first. An old one that was only mended goes out later, by its own day.
+fn late(xml: &str, today: NaiveDate) -> Vec<String> {
+    let mut all: Vec<(&str, &str)> = xml.split("<url>").skip(1).map(|u| (net::between(u, "<lastmod>", "</lastmod>"), net::between(u, "<loc>", "</loc>")))
+        .filter(|(at, url)| url.starts_with("https://www.anthropic.com/news/") && at.get(..10).and_then(|d| d.parse::<NaiveDate>().ok()).is_some_and(|d| (-1..=5).contains(&(today - d).num_days()))).collect();
+    all.sort_by(|a, b| b.cmp(a));
+    all.into_iter().map(|u| u.1.to_string()).collect()
+}
+/// What the head of a page says for programs: its title, its text and the day it came out.
+fn told(page: &str) -> Option<(String, String, NaiveDate)> {
+    let heads = super::feed::heads(page, "meta");
+    let of = |name: &str| heads.iter().find(|h| h.contains(&format!("\"{name}\""))).and_then(|h| super::feed::attr(h, "meta", "content")).unwrap_or_default();
+    let (title, day) = (plain(&of("og:title"), 200), of("article:published_time").get(..10)?.parse().ok()?);
+    (!title.is_empty()).then(|| (title, plain(&of("og:description"), 900), day))
 }
 
 // ---- Tools ----
@@ -267,13 +275,13 @@ fn tiles(html: &str) -> Vec<(String, String, String, Option<NaiveDate>)> {
 /// Open tools with a feed of their versions. Only Claude may take one of these: a list of fixes is no news by itself.
 const TOOLS: [(&str, &str); 4] = [("Ollama", "ollama/ollama"), ("ComfyUI", "comfyanonymous/ComfyUI"), ("Claude Code", "anthropics/claude-code"), ("ROCm", "ROCm/ROCm")];
 
-pub fn releases(repo: &str) -> R<Vec<super::feed::Entry>> {
+fn releases(repo: &str) -> R<Vec<super::feed::Entry>> {
     let l = entries(&get(&format!("release-{}.xml", repo.replace('/', "-")), &format!("https://github.com/{repo}/releases.atom"), 6)?);
     if l.is_empty() { Err("no releases".into()) } else { Ok(l) }
 }
 
 /// The version in a release's name: "v0.49.3" is 0.49.3. A trial version is none.
-pub fn version(title: &str) -> Option<String> {
+fn version(title: &str) -> Option<String> {
     let t = title.to_lowercase();
     if ["rc", "beta", "alpha", "preview", "nightly", "pre-release"].iter().any(|b| t.contains(b)) { return None; }
     let v: String = t.split(|c: char| !(c.is_ascii_digit() || c == '.')).map(|w| w.trim_matches('.')).find(|w| w.contains('.') && w.len() <= 20)?.into();
@@ -358,7 +366,9 @@ mod tests {
         let a = feed(&FEEDS[1], now).unwrap();
         assert_eq!((a.len(), a[0].title.as_str(), a[0].url.as_str()), (1, "Introducing a sample model", "https://www.anthropic.com/news/sample-model"));
         assert!(a[0].text.starts_with("A made-up text & a second part."));
-        assert!(tiles("<time>").is_empty() && tiles("<time>Dec 1, 2026</time><a href=\"//evil\"><h3>x</h3>").is_empty() && tiles("<time>soon</time><h3>").is_empty());
+        assert!(mapped("<html>busy", now).is_err() && mapped("<url><loc>https://www.anthropic.com/news/a</loc><lastmod>2020-01-01</lastmod></url>", now).unwrap().is_empty());
+        assert!(late("<url><loc>", now.date_naive()).is_empty() && told("<meta property=\"og:title\" content=\"x\">").is_none() && told("").is_none());
+        assert_eq!(late(include_str!("samples/anthropic.xml"), now.date_naive()), ["https://www.anthropic.com/news/sample-model", "https://www.anthropic.com/news/old"], "no page that is no news, and none from long ago");
         for t in &TOOLS { assert!(releases(t.1).is_ok(), "{}", t.0); }
         let t = tool(&TOOLS[1], now).unwrap();
         assert_eq!((t.len(), t[0].title.as_str()), (1, "ComfyUI 0.49.3 is out"));
@@ -374,4 +384,12 @@ mod tests {
         assert_eq!((of(c("OpenAI", "model", "A new model.")).cloud, of(c("OpenAI", "model", "An open-weight model.")).cloud, of(c("OpenAI", "news", "x")).cloud), (Some(true), None, None));
         assert_eq!((of(c("Mistral", "model", "x")).kind.as_str(), of(c("Mistral", "", "x")).kind.as_str()), ("model", "news"));
     }
+}
+
+/// For fuzz.rs: the news pages.
+#[cfg(test)]
+pub(super) fn shake(g: &mut crate::fuzz::Gen, t: &str) {
+    g.run("told", || drop(told(t)));
+    g.run("about", || drop(about(t)));
+    g.run("version", || drop(version(t)));
 }

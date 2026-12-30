@@ -22,8 +22,8 @@
   });
   const day = $derived(read.date ? when(read.date, ymd(new Date())) : "");
   const both = $derived(!!draft.date || read.marks.some((m) => m.kind === "day")); // the day stands on its own already
-  const says = (m: Mark) => (m.kind === "day" ? day : both ? read.time : `${day}, ${read.time}`);
-  const hint = (m: Mark) => `${m.kind !== "day" && prefs.says.todo !== false ? `Reminds you at ${read.time.slice(0, 5)}. ` : ""}Press to keep it as a word`;
+  const says = (m: Mark) => (m.kind === "day" ? day : both || !day ? read.time : `${day}, ${read.time}`);
+  const hint = (m: Mark) => `${m.kind !== "day" && day && prefs.says.todo !== false ? `Reminds you at ${read.time.slice(0, 5)}. ` : ""}Press to keep it as a word`;
 
   function back(m: Mark) {
     draft.off = [...draft.off, draft.text.slice(m.a, m.b).toLowerCase()];

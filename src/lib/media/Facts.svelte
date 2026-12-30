@@ -8,6 +8,6 @@
 <style>
   dl { display: grid; gap: 11px; margin: 0; }
   div { display: flex; justify-content: space-between; gap: 16px; font-size: 15.5px; }
-  dt { color: var(--ink-soft); }
+  dt { flex: none; color: var(--ink-soft); }
   dd { min-width: 0; margin: 0; font-weight: 700; text-align: right; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 </style>

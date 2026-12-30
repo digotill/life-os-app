@@ -1,4 +1,4 @@
-// Pure helpers for "Watch on …": which of the user's services opens a title, what the line beside it says, and what is asked after.
+// Pure helpers for "Watch on …": which service opens a title, what the line beside it says, and what is asked after.
 // services.json is the fixed list, the same one services.rs reads. A link to any other address is never opened.
 import list from "./services.json" with { type: "json" };
 // @ts-expect-error node needs the .ts extension here and the app build does not allow it
@@ -38,12 +38,6 @@ export const source = (kind: string) => (kind === "anime" || kind === "manga" ? 
 export const countryOf = (picked: string, zone: string): Country => (isCountry(picked) ? picked : countryOfZone(zone));
 export const inCountry = (c: Country) => `in ${landOf(c)}`;
 
-/** The services one can tick in this country, the free ones first. */
-export const offered = (page: "watch" | "read", country: Country) => {
-  const all = SERVICES.filter((s) => s.for === page && s.in.includes(country));
-  return [...all.filter((s) => s.free), ...all.filter((s) => !s.free)];
-};
-
 // ---- Links ----
 
 const safe = (url: unknown): URL | undefined => {
@@ -64,7 +58,7 @@ export const isInfo = (url: unknown) => ["anilist.co", "www.themoviedb.org"].inc
 
 /** One way to a title. `to` says how near it gets: the episode, the title, a search for it, or only the front page. */
 export type Way = { id: string; name: string; url: string; to: "episode" | "title" | "search" | "front"; how: string; note: string; /** named with a link for another country */ far?: boolean };
-/** `mine` are the ticked services, the best first. `rest` have it too. `names` are sites this app does not open. `pay` is true when all it can do is rent or buy. */
+/** `mine` are the services that open it, the best first. `rest` have it too, perhaps not in this country. `names` are sites this app does not open. `pay` is true when all it can do is rent or buy. */
 export type Ways = { mine: Way[]; rest: Way[]; names: string[]; pay: boolean };
 
 const NEAR = ["episode", "title", "search", "front"], paid = (how: string) => how === "rent" || how === "buy";
@@ -92,15 +86,16 @@ export function waysTo(f: Found, o: { country: Country; ticked: string[]; /** th
   // who only sells it counts when nobody streams it
   const streams = all.some((w) => !paid(w.how)) || others.some((x) => !paid(x.how));
   if (streams) { all = all.filter((w) => !paid(w.how)); others = others.filter((x) => !paid(x.how)); }
-  // the one used last, then the nearest link, then no ads, then the order of the list
+  // the one used last, then one that was ticked while Settings had a list for it, then the nearest link, then no ads, then the order of the list
   const ads = (w: Way) => Number(w.how === "ads" || w.how === "free" || (!w.how && !!SERVICES.find((s) => s.id === w.id)?.free));
-  all.sort((a, b) => Number(b.id === o.last) - Number(a.id === o.last) || NEAR.indexOf(a.to) - NEAR.indexOf(b.to) || ads(a) - ads(b));
-  return { mine: all.filter((w) => o.ticked.includes(w.id)), rest: all.filter((w) => !o.ticked.includes(w.id)), names: once(others.map((x) => x.name)), pay: !streams && all.length + others.length > 0 };
+  const ticked = (w: Way) => o.ticked.includes(w.id);
+  all.sort((a, b) => Number(b.id === o.last) - Number(a.id === o.last) || +ticked(b) - +ticked(a) || NEAR.indexOf(a.to) - NEAR.indexOf(b.to) || ads(a) - ads(b));
+  return { mine: all.filter((w) => !w.far || ticked(w)), rest: all.filter((w) => w.far && !ticked(w)), names: once(others.map((x) => x.name)), pay: !streams && all.length + others.length > 0 };
 }
 
-/** The line for a title that none of the ticked services opens: words, then who has it, then an end. `who` is pressable when it is a Way. */
+/** The line for a title that no button opens: words, then who has it, then an end. `who` is pressable when it is a Way. */
 export type Line = { text: string; who: (Way | string)[]; end: string };
-export function lineOf(f: Found, w: Ways, o: { country: Country; ticked: string[] }): Line {
+export function lineOf(f: Found, w: Ways, o: { country: Country }): Line {
   // AniList names Hulu too, and never says the country: such a name counts only when no service here surely has the title
   const sure = source(f.kind) === "TMDB" ? [...w.rest, ...w.names] : w.rest.filter((x) => !x.far), maybe = sure.length ? "" : `, maybe not ${inCountry(o.country)}`;
   const verb = f.kind === "manga" ? "read" : "watch", who = (sure.length ? sure : [...w.rest, ...w.names]).slice(0, 5), only = (text: string): Line => ({ text, who: [], end: "" });
@@ -110,8 +105,7 @@ export function lineOf(f: Found, w: Ways, o: { country: Country; ticked: string[
   if (w.mine.length) return only("");
   if (!who.length) return only(f.kind === "anime" || f.kind === "manga" ? "AniList names no service for it." : `No service has it ${inCountry(o.country)} now.`);
   if (w.pay) return { text: `Nobody streams it ${inCountry(o.country)}. You can rent or buy it on`, who, end: "." };
-  const any = SERVICES.some((s) => o.ticked.includes(s.id) && s.for === pageOf(f.kind) && s.in.includes(o.country));
-  return any ? { text: "None of your services has it.", who, end: `${who.length > 1 ? " do" : " does"}${maybe}.` } : { text: `You can ${verb} it on`, who, end: `${maybe}.` };
+  return { text: `You can ${verb} it on`, who, end: `${maybe}.` };
 }
 /** What stands before name `i` of `n`: "A", ", B", " and C". */
 export const joint = (i: number, n: number) => (!i ? "" : i === n - 1 ? " and " : ", ");
@@ -136,12 +130,6 @@ export function nextLine(kind: string, p: Place, f?: Found): string {
   if (!f) return p.number ? `${kind === "manga" ? "Read" : "Seen"}: ${atWords(kind, p)}` : "";
   const n = nextOf(f, p);
   return n ? `Next: ${atWords(kind, n)}` : "";
-}
-/** What comes before `a`, for the minus button. 0 is "none yet". */
-export function before(f: Pick<Found, "kind" | "seasons">, a: At): At {
-  if (a.number > 1) return { ...a, number: a.number - 1 };
-  const old = f.kind === "series" ? f.seasons.filter((s) => s.n < a.season && s.episodes > 0).at(-1) : undefined;
-  return old ? { season: old.n, number: old.episodes } : { ...a, number: 0 };
 }
 /** "episode 5", "season 2 episode 4", "chapter 12". */
 export const atWords = (kind: string, a: At) => (kind === "manga" ? `chapter ${a.number}` : a.season > 0 ? `season ${a.season} episode ${a.number}` : `episode ${a.number}`);

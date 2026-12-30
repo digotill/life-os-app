@@ -13,9 +13,9 @@ export const readDay = (date: string) => invoke<Day>("read_day", { date });
 const writeDay = (date: string, day: Day, was: Day) => invoke<Day | null>("write_day", { date, day, was });
 export const saverOf = (date: string, now: Day) => new Saver(date, now, { read: readDay, write: writeDay });
 /** A line that left the Top 3, and its place there. */
-export type Gone = { line: Todo; at: number };
+export type Gone = { line: Todo; at: number; /** a to-do with the same words stays in the list */ due?: boolean };
 /** Undo for it. It goes back into the file of its day, whatever page is open by then. */
-export const offerTop = (date: string, { line, at }: Gone) => offerBack("Deleted", line.text, async () => {
+export const offerTop = (date: string, { line, at, due }: Gone) => offerBack(due ? "Out of your three, still a to-do:" : "Deleted", line.text, async () => {
   const day = await readDay(date);
   await saverOf(date, day).save({ ...day, top: putIn(day.top, at, line) });
 });

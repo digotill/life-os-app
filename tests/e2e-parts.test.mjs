@@ -33,7 +33,7 @@ test("checks that need each other are in one part, in their order", () => {
 
 test("a made-up thing is made, used and cleared away in one part", () => {
   // The same words, but another file or another list: they never meet.
-  const APART = { "E2E goal": "a goal of Plan and a number of Overview", "E2E goal two": "the same two", "E2E step": "a goal's step and a line of the Sunday reset", "E2E routine": "gym and self-care", "E2E away": "a calendar event and a trip", "E2E comma": "a gym exercise and an amount of money", "E2E Tones": "songs that each window makes in a folder of its own" };
+  const APART = { "E2E routine": "gym and self-care", "E2E away": "a calendar event and a trip", "E2E comma": "a gym exercise and an amount of money", "E2E Band": "who sings them", "E2E Tones": "songs that each window makes in a folder of its own" };
   const by = {};
   for (const s of all) for (const w of s.made) (by[w] ??= new Set()).add(s.part);
   assert.ok(Object.keys(by).length > 60);
@@ -65,8 +65,8 @@ test("a part that died keeps what it did", () => {
 test("--again takes the page of a failed check and what it needs, and hides nothing", () => {
   const last = [row("/a", "one"), { ...row("/a", "two", false, "late"), part: 1 }, row("/b", "three")];
   assert.deepEqual(pick(some, last), ["/a | one", "/a | two"]);
-  const near = around(all, ["/plan/travel | pack add"]).map(key);
-  for (const k of ["/plan/travel | create", "/plan/travel | hide Learning", "/ | search omits Learning", "/plan/travel | show Learning"]) assert.ok(near.includes(k), k);
+  const near = around(all, ["/travel | pack add"]).map(key);
+  for (const k of ["/travel | create", "/travel | hide Learning", "/ | search omits Learning", "/travel | show Learning"]) assert.ok(near.includes(k), k);
   assert.ok(!near.includes("/settings | name"));
   assert.deepEqual(compare(last, [row("/a", "one"), row("/a", "two")]).map((l) => l.how), ["only with others"]);
   assert.deepEqual(compare(last, [row("/a", "one", false, "new"), row("/a", "two", false, "late")]).map((l) => [l.key, l.how]), [["/a | two", "FAIL"], ["/a | one", "FAIL"]]);

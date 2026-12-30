@@ -35,6 +35,8 @@ class Store {
       try { this.state = await invoke<Updates>("updates_run", { id: this.now }); } catch (e) { this.problem = String(e); }
     }
   };
+  /** Looks again while the page shows, so an update of the background shows too. */
+  again = async () => { if (this.now || this.checking || this.holding) return; try { const s = await invoke<Updates>("updates_last"); if (!this.now && !this.checking && !this.holding) this.state = s; } catch { /* the next look */ } };
   hold = async (id: string, on: boolean) => {
     if (this.holding) return;
     this.holding = id;

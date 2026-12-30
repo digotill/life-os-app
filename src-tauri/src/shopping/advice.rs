@@ -19,7 +19,7 @@ const NAMES: usize = 8;
 /// Things that "What next?" looks at.
 const LONGEST: usize = 40;
 pub(crate) const SWITCH: &str = "shopping_claude";
-const OFF: &str = "Shopping does not ask Claude. The switch is on the page of Jarvis.";
+const OFF: &str = "Shopping does not ask Claude now.";
 
 type Asks<'a> = &'a dyn Fn(Ask) -> Result<String, Fault>;
 

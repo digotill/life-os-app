@@ -24,7 +24,7 @@ test("a card in the chat says the same as Settings", () => {
 
 test("only four files of Life OS are read for what leaves, and nothing is written but the small list", () => {
   assert.deepEqual([...new Set([...live.matchAll(/join\(("[a-z.-]+"|LIST)\)/g)].map((m) => m[1]))].sort(), ['"focus.md"', '"people.md"', '"today"', '"todo.md"', "LIST"].sort()); // people.md: only to keep its names off the list
-  assert.deepEqual([...live.matchAll(/write_atomic\(&(\w+)/g)].map((m) => m[1]), ["p", "p", "p"]);
+  assert.deepEqual([...live.matchAll(/write_atomic\(&?(\w+),/g)].map((m) => m[1]), ["p", "p", "p"]);
   assert.doesNotMatch(live, /calendar_create|calendar_update|plan_item|healthbook|\bmoney::|\bmind::|private_list/);
 });
 

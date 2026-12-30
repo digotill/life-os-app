@@ -1,7 +1,7 @@
 // Run: npm test.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { again, shown, summary, tally, keyRating, arrow } from "../src/lib/media/history-logic.ts";
+import { again, rowOf, shown, summary, tally, keyRating, arrow } from "../src/lib/media/history-logic.ts";
 
 const e = (line, title, rating, date, o = {}) => ({ line, raw: "", title, tag: "", rating, date, note: "", ...o });
 const all = [e(1, "Heat", 5, "2026-11-30"), e(2, "arrival", 4, "2026-10-01", { note: "slow" }), e(3, "Dune", 0, null), e(4, "Andor", 4, "2026-12-01", { tag: "series" })];
@@ -43,4 +43,13 @@ test("keys set the rating", () => {
   assert.equal(arrow(3, "ArrowLeft"), 2);
   assert.equal(arrow(1, "ArrowDown"), 1);
   assert.equal(arrow(2, "a"), null);
+});
+
+test("the stars go to the title of this kind: a film and a series can have one name", () => {
+  const list = [e(1, "Dune", 5, null, { tag: "movie" }), e(2, "dune", 0, null, { tag: "series" }), e(3, "Mushishi", 4, null, { tag: "series" }), e(4, "Celeste", 5, null)];
+  const at = (title, tag) => rowOf(list, title, tag)?.line;
+  assert.deepEqual([at("Dune", "movie"), at("Dune", "show"), at("DUNE", "series"), at("Dune")], [1, 2, 2, 2]);
+  assert.equal(at("Mushishi", "anime"), 3, "what one calls a series, another calls anime");
+  assert.equal(at("Mushishi", "movie"), undefined);
+  assert.equal(at("Celeste"), 4);
 });

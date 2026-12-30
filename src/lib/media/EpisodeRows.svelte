@@ -1,5 +1,6 @@
-<!-- The episodes or chapters of one title, a season at a time. A press plays the row. An episode shows a frame of its video, made while its row is on
-     screen and never from a file that is online only. All rows are the same height, so of a long list only the ones in view are there. -->
+<!-- The episodes or chapters of one title, a season at a time: wide pictures side by side, chapters in columns. A press plays one. An episode shows a
+     frame of its video, made while it is on screen and never from a file that is online only. All rows are the same height, so of a long list only
+     the ones in view are there. On the phone each episode is a line. -->
 <script lang="ts">
   import { untrack, type Snippet } from "svelte";
   import Segmented from "$lib/settings/Segmented.svelte";
@@ -17,7 +18,12 @@
     /** what mends such a file */ fix?: Snippet<[Entry]>; onplay: (n: number) => void; onmark?: (e: Entry) => void;
   } = $props();
 
-  const plain = $derived(isRead(kind)), H = $derived(plain ? (phone.current ? 56 : 52) : phone.current ? 84 : 98); // as in the CSS
+  const plain = $derived(isRead(kind));
+  // The grid as the CSS lays it: how many stand side by side, and the height of a row with its gap.
+  let size = $state<DOMRectReadOnly>();
+  const least = $derived(plain ? 330 : 270), gap = $derived(plain ? 12 : 18), width = $derived(size?.width ?? 0);
+  const cols = $derived(phone.current || !width ? 1 : Math.max(1, Math.floor((width + gap) / (least + gap))));
+  const H = $derived(plain ? (phone.current ? 56 : 52) : phone.current ? 84 : Math.max(150, (((width + gap) / cols - gap) * 9) / 16) + 84);
   const seasons = $derived(seasonsOf(items)), named = $derived(seasons.map((v) => ({ v, label: v || "Other" })));
   let picked = $state<string>();
   const season = $derived(picked !== undefined && seasons.includes(picked) ? picked : (items[Math.max(0, now)]?.sub ?? ""));
@@ -41,8 +47,10 @@
     box?.addEventListener("scroll", soon, { passive: true });
     return () => { cancelAnimationFrame(asked); ro.disconnect(); box?.removeEventListener("scroll", soon); };
   });
-  const built = $derived(rowsIn(rows.length, top, view, H));
-  const seen = $derived(rows.slice(Math.max(0, top / H), Math.max(0, Math.ceil((top + view) / H))).map(({ e }) => e));
+  const lines = $derived(Math.ceil(rows.length / cols));
+  const inRows = $derived(width ? rowsIn(lines, top, view, H, cols) : ([0, Math.min(lines, 24)] as [number, number])); // before the first layout: what can be in view
+  const built = $derived([inRows[0] * cols, Math.min(rows.length, inRows[1] * cols)] as const);
+  const seen = $derived(rows.slice(Math.max(0, Math.floor(top / H)) * cols, Math.max(0, Math.ceil((top + view) / H)) * cols).map(({ e }) => e));
 
   // The pictures and the lengths of what is on screen. A file that is online only is never read: that would download it.
   const tried = new Set<string>();
@@ -64,13 +72,13 @@
   const long = (rel: string) => { lengths.ver; return lengths.get(rel) ?? 0; };
 </script>
 
-<section class="card eps" class:plain aria-label={plain ? "Chapters" : "Episodes"} data-tell={plain ? "Its chapters; press one to read it." : "Its episodes; press one to play it."}>
+<section class="eps" class:plain aria-label={plain ? "Chapters" : "Episodes"}>
   <header>
     <h2 class="media-h">{plain ? "Chapters" : "Episodes"}</h2>
     {#if seasons.length > 4}<Select label="Season" options={named.map(({ v, label }) => ({ value: v, label }))} bind:value={() => season, (v) => (picked = v)} />
     {:else if seasons.length}<Segmented label="Season" options={named} value={season} onchange={(v) => (picked = v)} />{/if}
   </header>
-  <div class="list" bind:this={list} style:padding-top="{built[0] * H}px" style:padding-bottom="{(rows.length - built[1]) * H}px">
+  <div class="list" bind:this={list} bind:contentRect={size} style:padding-top="{inRows[0] * H}px" style:padding-bottom="{(lines - inRows[1]) * H}px">
     {#each rows.slice(...built) as { e, i }, n (e.rel)}
       {@const p = prog.map[e.rel]}{@const s = rowSaid(kind, p, plain ? 0 : long(e.rel))}{@const src = plain ? "" : pic(e)}{@const no = why(e)}
       <div class="row" class:now={i === now} class:off={off(e)}>
@@ -88,49 +96,67 @@
 </section>
 
 <style>
-  .eps { padding: 18px 20px 14px; }
-  header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px; min-height: 36px; margin-bottom: 12px; }
-  .list { --h: 98px; margin: 0 -10px; overflow-anchor: none; } /* the rows lie a little out of the line, so their pictures stand on it */
-  .plain .list { --h: 52px; }
-  .row { position: relative; display: flex; align-items: center; gap: 10px; height: calc(var(--h) - 4px); margin-bottom: 4px; padding-right: 12px; border-radius: 16px; }
-  .now { background: color-mix(in oklab, var(--accent) 16%, transparent); }
-  .play { flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: 16px; padding: 0 0 0 10px; border-radius: 16px; text-align: left; }
+  .eps { margin-bottom: 26px; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; min-height: 40px; margin-bottom: 12px; }
+  .media-h { font-size: 23px; }
+  /* They lie on the wallpaper, so the choice has a ground of its own. */
+  header :global(.seg) { background: var(--glass-solid); }
+  header :global(.seg button:not([aria-checked="true"])) { color: var(--ink); }
+  .list { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 0 18px; overflow-anchor: none; }
+  .row { position: relative; min-width: 0; }
+  .play { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 9px; width: 100%; height: 100%; padding: 0; border-radius: 14px; text-align: left; }
   .play:disabled { cursor: default; }
   .off .shot, .off .name { opacity: 0.6; }
-  .shot { position: relative; flex: none; display: grid; place-items: center; width: 148px; height: 80px; border-radius: 11px; overflow: hidden; background: color-mix(in oklab, var(--ink) 9%, transparent); }
+  .shot { position: relative; display: grid; place-items: center; width: 100%; aspect-ratio: 16 / 9; border-radius: 14px; overflow: hidden; background: color-mix(in oklab, var(--card) 88%, transparent); box-shadow: var(--shadow); }
   .shot img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-  .shot i { font-family: var(--serif); font-size: 32px; color: var(--ink-soft); }
-  .bar { position: absolute; left: 8px; right: 8px; bottom: 8px; height: 5px; border-radius: 99px; overflow: hidden; background: rgb(255 255 255 / 0.4); box-shadow: 0 0 6px rgb(0 0 0 / 0.4); }
+  .shot i { font-family: var(--serif); font-size: 44px; color: var(--ink-soft); }
+  .now .shot { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .bar { position: absolute; left: 10px; right: 10px; bottom: 10px; height: 5px; border-radius: 99px; overflow: hidden; background: rgb(255 255 255 / 0.4); box-shadow: 0 0 6px rgb(0 0 0 / 0.4); }
   .bar span { position: absolute; inset: 0; border-radius: inherit; background: #fff; transform-origin: left; }
-  .txt { flex: 1; min-width: 0; display: grid; gap: 1px; }
-  .plain .txt { grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 14px; }
-  .name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: 17px; font-weight: 700; line-height: 1.3; }
-  .plain .name { -webkit-line-clamp: 1; line-clamp: 1; font-size: 16px; font-weight: 600; }
-  .note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
-  .note.bad { color: var(--accent); }
-  .go { flex: none; width: 16px; fill: currentColor; }
-  .tick { flex: none; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border-radius: 50%; }
-  .tick svg { width: 20px; height: 20px; padding: 3px; border-radius: 50%; border: 1.5px solid color-mix(in oklab, var(--ink) 34%, transparent); fill: none; stroke: var(--ink-soft); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
-  .tick.done svg { padding: 1px; border-color: transparent; stroke: var(--good); }
+  .txt { min-width: 0; display: grid; gap: 1px; height: 57px; align-content: start; }
+  .name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; line-clamp: 1; overflow: hidden; overflow-wrap: anywhere; font-size: 17px; font-weight: 700; line-height: 1.35; }
+  .note { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; color: var(--ink); opacity: 0.85; font-variant-numeric: tabular-nums; }
+  .note.bad { color: var(--accent); opacity: 1; font-size: 14px; line-height: 1.2; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+  .go { position: absolute; left: 50%; top: calc(50% - 33px); width: 46px; height: 46px; padding: 14px; margin: -23px; border-radius: 50%; background: var(--accent); fill: var(--accent-ink); }
+  .row > :global(.btn) { position: absolute; left: 10px; bottom: 74px; --glass: var(--glass-solid); }
+  .tick { position: absolute; top: 8px; right: 8px; display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border-radius: 50%; }
+  .tick svg { width: 28px; height: 28px; padding: 6px; border-radius: 50%; border: 1.5px solid rgb(255 255 255 / 0.7); background: rgb(0 0 0 / 0.5); fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .tick.done svg { border-color: transparent; background: var(--card); stroke: var(--good); }
+
+  /* Chapters: a name in a line, in as many columns as fit. */
+  .plain .list { grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 0 12px; }
+  .plain .row { display: flex; align-items: center; height: 48px; margin-bottom: 4px; padding-right: 10px; border-radius: 14px; background: color-mix(in oklab, var(--bg) 58%, transparent); }
+  .plain .now { background: var(--accent); --ink: var(--accent-ink); }
+  .plain .play { display: flex; align-items: center; gap: 12px; padding: 0 0 0 16px; }
+  .plain .txt { flex: 1; height: auto; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 14px; }
+  .plain .name { font-size: 16px; font-weight: 600; color: var(--ink); }
+  .plain .go { position: static; width: 14px; height: 14px; margin: 0; padding: 0; background: none; fill: currentColor; color: var(--ink); }
+  .plain .tick { position: static; width: 26px; }
+  .plain .tick svg { width: 20px; height: 20px; padding: 1px; background: none; }
   @media (hover: hover) and (pointer: fine) {
-    .row:has(.play:enabled):not(.now):hover { background: var(--hover); }
+    .shot img { transition: transform 260ms var(--ease-out); }
+    .row:has(.play:enabled):hover .shot img { transform: scale(1.04); }
+    .plain .row:has(.play:enabled):not(.now):hover { background: color-mix(in oklab, var(--bg) 78%, transparent); }
     /* An episode he has not seen keeps its ring to itself until the mouse or a key is there. */
     .tick:not(.done) { opacity: 0; transition: opacity 160ms var(--ease-out); }
     .row:hover .tick, .tick:focus-visible, .play:focus-visible ~ .tick { opacity: 1; }
-    button.tick:hover svg { border-color: var(--good); stroke: var(--good); }
+    button.tick:hover svg { border-color: #fff; background: rgb(0 0 0 / 0.75); stroke: #fff; }
   }
   @media (max-width: 720px) {
-    .eps { padding: 14px 14px 10px; }
-    .list { --h: 84px; margin: 0 -8px; }
-    .plain .list { --h: 56px; }
-    .row { gap: 4px; padding-right: 2px; }
-    .plain .row { padding-right: 8px; }
-    .play { gap: 12px; padding-left: 8px; }
-    .shot { width: 112px; height: 63px; }
+    .media-h { font-size: 20px; }
+    .list, .plain .list { grid-template-columns: minmax(0, 1fr); }
+    .row { display: flex; align-items: center; gap: 4px; height: 80px; margin-bottom: 4px; }
+    .plain .row { height: 52px; }
+    .play { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; }
+    .shot { flex: none; width: 124px; }
+    .shot i { font-size: 30px; }
     .bar { left: 6px; right: 6px; bottom: 6px; }
-    .name { font-size: 16px; }
+    .txt { flex: 1; height: auto; }
+    .name { -webkit-line-clamp: 2; line-clamp: 2; font-size: 16px; }
     .note { font-size: 14px; }
     .go { display: none; }
-    .tick { width: 44px; height: 44px; }
+    .row > :global(.btn) { position: static; }
+    .tick { position: static; flex: none; width: 44px; height: 44px; }
+    .tick:not(.done) svg { border-color: var(--ink-soft); background: none; stroke: var(--ink-soft); }
   }
 </style>

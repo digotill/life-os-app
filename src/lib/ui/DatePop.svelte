@@ -170,7 +170,7 @@
     </div>
     <div class="foot">
       <button type="button" tabindex="-1" disabled={today < open.min} onclick={() => open!.pick(today)}>Today</button>
-      <button type="button" tabindex="-1" onclick={() => open!.pick("")}>Clear</button>
+      {#if !open.el.required}<button type="button" tabindex="-1" onclick={() => open!.pick("")}>Clear</button>{/if}
     </div>
   </div>
 {/if}

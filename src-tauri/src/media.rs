@@ -36,7 +36,7 @@ fn spec(file: &str) -> R<(&'static str, [&'static str; 3])> {
 /// The fixed names only, so a typed name never reaches the path.
 fn path(dir: &Path, file: &str) -> R<PathBuf> { spec(file)?; Ok(dir.join("media").join(format!("{file}.md"))) }
 
-fn ymd(s: &str) -> Option<NaiveDate> { NaiveDate::parse_from_str(s, "%Y-%m-%d").ok() }
+fn ymd(s: &str) -> Option<NaiveDate> { NaiveDate::parse_from_str(s, "%Y-%m-%d").ok().filter(crate::notes::real) }
 
 fn progress_of(s: &str) -> Option<(u32, u32)> {
     let (a, b) = s.strip_prefix('S')?.split_once('E')?;
@@ -239,7 +239,7 @@ pub fn tidy(file: &str, text: &str, hist: &str) -> R<(String, String, usize)> {
     if gone.is_empty() { return Ok((text.to_string(), h, 0)); }
     let (mut v, mut cut) = (Vec::<String>::new(), false);
     for (i, l) in lines(text).into_iter().enumerate() {
-        if gone.contains(&i) { cut = true; continue; }
+        if gone.binary_search(&i).is_ok() { cut = true; continue; }
         if cut && l.trim().is_empty() && v.last().is_some_and(|p| p.trim().is_empty()) { continue; } // no double blank where lines left
         cut = false;
         v.push(l);
@@ -256,6 +256,33 @@ pub fn done(file: &str, text: &str, hist: &str, line: usize, raw: &str, date: &s
     let mut v = lines(text);
     v.remove(line);
     Ok((join(&v), h))
+}
+
+/// What `done` changed: the planned line, and the history line as it was (none: it is new) and as it is, "" when all of it stood there already.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Ticked { line: usize, raw: String, was: Option<String>, now: String }
+
+fn ticked(file: &str, before: &str, after: &str, line: usize, raw: &str) -> R<Ticked> {
+    let (kind, old) = (history_kind(file)?, lines(before));
+    let (all, title) = (history::parse(kind, after)?, raw.trim_start_matches("- ").split(" · ").next().unwrap_or(""));
+    // Ticked twice on one day, its line in the history stays as it is.
+    let Some(e) = all.iter().find(|e| !old.contains(&e.raw)).or_else(|| all.iter().rev().find(|e| e.title == title)) else { return Ok(Ticked { line, raw: raw.into(), was: None, now: String::new() }) };
+    let was = if old.len() == lines(after).len() { old.get(e.line).cloned() } else { None };
+    Ok(Ticked { line, raw: raw.into(), was, now: e.raw.clone() })
+}
+
+/// Takes `done` back. The title may have got its stars since, so its line is known by its name and kind too: a film and a series can have one name.
+pub fn undone(file: &str, text: &str, hist: &str, t: &Ticked) -> R<(String, String)> {
+    let (names, kind) = (spec(file)?.1, history_kind(file)?);
+    let (mut v, mut h) = (lines(text), lines(hist));
+    if let Some(now) = history::parse(kind, &t.now)?.pop() {
+        let all = history::parse(kind, hist)?;
+        let at = all.iter().rev().find(|e| e.raw == t.now).or_else(|| all.iter().rev().find(|e| e.title == now.title && e.tag == now.tag)).ok_or("It is not in the list any more.")?.line;
+        match &t.was { Some(w) => h[at] = w.clone(), None => { h.remove(at); } }
+    }
+    let own = v.iter().take(t.line).rev().find_map(|l| heading(l, &names));
+    if t.line <= v.len() && own == Some(names[1]) { v.insert(t.line, t.raw.clone()); } else { put(&mut v, &names, names[1], t.raw.clone()); }
+    Ok((join(&v), if t.now.is_empty() { hist.into() } else { join(&h) }))
 }
 
 // ---- Commands ----
@@ -282,7 +309,15 @@ pub fn media_tidy(file: String) -> R<usize> {
 }
 
 #[tauri::command(async)]
-pub fn media_done(file: String, line: usize, raw: String, date: String) -> R<()> { let _saving = crate::notes::saving(); both(&file, |t, h| done(&file, t, h, line, &raw, &date)) }
+pub fn media_done(file: String, line: usize, raw: String, date: String) -> R<Ticked> {
+    let _saving = crate::notes::saving();
+    let mut back = None;
+    both(&file, |t, h| { let (a, b) = done(&file, t, h, line, &raw, &date)?; back = Some(ticked(&file, h, &b, line, &raw)?); Ok((a, b)) })?;
+    back.ok_or_else(|| "Nothing changed.".into())
+}
+
+#[tauri::command(async)]
+pub fn media_undone(file: String, ticked: Ticked) -> R<()> { let _saving = crate::notes::saving(); both(&file, |t, h| undone(&file, t, h, &ticked)) }
 
 fn change(file: &str, f: impl FnOnce(&str) -> R<String>) -> R<()> {
     let p = path(&root(), file)?;
@@ -306,6 +341,19 @@ pub fn media_step(file: String, line: usize, raw: String, kind: String) -> R<()>
 
 #[tauri::command(async)]
 pub fn media_rate(file: String, line: usize, raw: String, rating: u8) -> R<()> { let _saving = crate::notes::saving(); change(&file, |t| rate(&file, t, line, &raw, rating)) }
+
+/// Where a show stands, such as "S2E5".
+pub(crate) fn media_at(file: String, line: usize, raw: String, progress: String) -> R<()> {
+    let _saving = crate::notes::saving();
+    change(&file, |t| {
+        let mut e = find(&file, t, line, &raw)?;
+        if file != "watch" || !episodic(&e.tag) { return Err("Only a show or anime has episodes".into()); }
+        e.progress = Some(progress);
+        let mut v = lines(t);
+        replace(&mut v, &e);
+        Ok(join(&v))
+    })
+}
 
 #[tauri::command(async)]
 pub fn media_hours(file: String, line: usize, raw: String, hours: f64) -> R<()> { let _saving = crate::notes::saving(); change(&file, |t| set_hours(&file, t, line, &raw, hours)) }
@@ -481,9 +529,62 @@ mod tests {
     }
 
     #[test]
+    fn a_tick_is_taken_back_with_its_stars() {
+        let a = at("watch", W, "Andor");
+        for hist in ["# Watched\n\n- Heat · movie · ★5\n", "# Watched\n\n- Andor · series · ★4 · 2024-01-02\n- Heat · movie\n", "# Watched\n\n- Andor · series · 2026-12-20\n"] {
+            let (t, h) = done("watch", W, hist, a.line, &a.raw, "2026-12-20").unwrap();
+            let back = ticked("watch", hist, &h, a.line, &a.raw).unwrap();
+            assert_eq!(undone("watch", &t, &h, &back).unwrap(), (W.to_string(), hist.to_string()));
+            let e = history::parse("watched", &h).unwrap().into_iter().find(|e| e.title == "Andor").unwrap();
+            let rated = history::rate("watched", &h, e.line, &e.raw, 2).unwrap();
+            assert_eq!(undone("watch", &t, &rated, &back).unwrap(), (W.to_string(), hist.to_string()));
+            assert!(undone("watch", &t, "# Watched\n", &back).is_err());
+        }
+        // A film with its name stands under it: that one keeps its line.
+        let hist = "# Watched\n\n- Andor · series · ★4 · 2024-01-02\n- Andor · movie · ★5\n";
+        let (t, h) = done("watch", W, hist, a.line, &a.raw, "2026-12-20").unwrap();
+        let back = ticked("watch", hist, &h, a.line, &a.raw).unwrap();
+        let e = history::parse("watched", &h).unwrap().into_iter().find(|e| e.tag == "series").unwrap();
+        let rated = history::rate("watched", &h, e.line, &e.raw, 2).unwrap();
+        assert_eq!(undone("watch", &t, &rated, &back).unwrap(), (W.to_string(), hist.to_string()));
+    }
+
+    #[test]
+    fn a_tick_of_a_title_finished_today_takes_it_off_the_plan() {
+        let (plan, hist) = ("# Watch\n\n## To watch\n\n- Heat · movie\n", "# Watched\n\n- Heat · movie · ★5 · 2026-12-20\n");
+        let e = at("watch", plan, "Heat");
+        let (t, h) = done("watch", plan, hist, e.line, &e.raw, "2026-12-20").unwrap();
+        assert_eq!((t.contains("Heat"), h.as_str()), (false, hist));
+        let back = ticked("watch", hist, &h, e.line, &e.raw).unwrap();
+        assert_eq!(undone("watch", &t, &h, &back).unwrap(), (plan.to_string(), hist.to_string()));
+    }
+
+    #[test]
     fn paths_stay_inside_media() {
         let d = Path::new("C:/data");
         assert!(path(d, "watch").unwrap().ends_with("media/watch.md"));
         for bad in ["../x", "watch.md", "", "goals", "..\\watch"] { assert!(path(d, bad).is_err(), "{bad}"); }
     }
+}
+
+/// For fuzz.rs: what this module does with the text of a file.
+#[cfg(test)]
+pub(crate) fn shake(g: &mut crate::fuzz::Gen, t: &str) {
+    let (w, x, d) = (g.word(), g.word(), g.day());
+    let (n, raw) = g.line(t);
+    for file in ["watch", "games", "reading"] {
+        let own = g.run("parse", || parse(file, t));
+        let Some(Ok(all)) = own else { continue };
+        let k = g.below(all.len());
+        let (n, raw) = all.get(k).map_or((n, raw.clone()), |e| (e.line, e.raw.clone()));
+        g.edit("add", t, 0, || add(file, t, &w, &x));
+        g.edit("step", t, 1, || step(file, t, n, &raw, "episode"));
+        g.edit("rate", t, 1, || rate(file, t, n, &raw, 5));
+        g.edit("set_hours", t, 1, || set_hours(file, t, n, &raw, f64::MAX));
+        g.edit("remove", t, 1, || remove(file, t, n, &raw));
+        g.edit("move_to", t, 1, || move_to(file, t, n, &raw, "Done", &d));
+        if t.len() < 50_000 { g.run("tidy", || drop(tidy(file, t, t))); } // once for an old file: each line looks through the whole history
+        g.run("done", || drop(done(file, t, t, n, &raw, &d)));
+    }
+    g.run("progress_of", || { progress_of(&w); });
 }

@@ -10,11 +10,11 @@
   import type { Read } from "./waiting";
   import type { Statement } from "./statement";
 
-  let { have, today, onlook }: { /** every line of Money, once it is read */ have: Tx[]; today: string; /** `done`: the lines were added */ onlook: (files: { name: string; got: Statement }[], done: () => void) => void } = $props();
+  let { have, today, onlook }: { /** every line of Money, once it is read */ have: Tx[]; today: string; /** `done`: the lines were added */ onlook: (files: { name: string; got: Statement; data: string }[], done: () => void) => void } = $props();
 
-  let offer = $state.raw<{ id: string; name: string; many: number; got: Statement }[]>([]);
+  let offer = $state.raw<{ id: string; name: string; many: number; got: Statement; data: string }[]>([]);
   let at = 0; // the newest look: one that ends later says nothing
-  const read = new Map<string, Statement | null>(); // null: no list of payments
+  const read = new Map<string, Statement | null>(), datas = new Map<string, string>(); // null: no list of payments
   const settled = new Set<string>(); // he answered here, and the file with the answers may not be written yet
 
   async function look() {
@@ -22,11 +22,11 @@
     try {
       const w = await api.waiting().then((w) => ({ ...w, files: w.files.filter((f) => !settled.has(f.id)) })), files: Read[] = [], bad: Record<string, { account: string; state: "out" }> = {};
       if (w.files.length) {
-        const { readFile } = await import("./file");
+        const { readFile, unpack } = await import("./file");
         for (const f of w.files) {
           if (!read.has(f.id)) {
-            const bytes = Uint8Array.from(atob(await api.waitingRead(f.id)), (c) => c.charCodeAt(0));
-            read.set(f.id, await readFile(f.name, bytes).catch(() => null));
+            datas.set(f.id, await api.waitingRead(f.id));
+            read.set(f.id, await readFile(f.name, unpack(datas.get(f.id)!)).catch(() => null));
           }
           const got = read.get(f.id);
           if (got) files.push({ id: f.id, got }); else bad[f.id] = { account: "", state: "out" };
@@ -34,7 +34,7 @@
       }
       const { decide } = await import("./waiting"), d = decide(files, have, w.looks, w.first), said = { ...bad, ...d.said };
       if (mine !== at) return;
-      offer = d.offer.map((o) => ({ ...o, name: w.files.find((f) => f.id === o.id)!.name }));
+      offer = d.offer.map((o) => ({ ...o, name: w.files.find((f) => f.id === o.id)!.name, data: datas.get(o.id)! }));
       if (w.first || Object.keys(said).length) await api.waitingSaid(said);
     } catch { /* a phone, or a file that OneDrive has not brought yet: the next look finds it */ }
   }

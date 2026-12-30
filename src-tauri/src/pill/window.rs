@@ -3,7 +3,8 @@
 //! On top: the taskbar is a topmost window too, and Explorer lifts it over the others when it is used, so a visible pill
 //! goes back up on each frame (`raise`). Windows keeps Start, Search and the notification panel, and the taskbar while
 //! one of them is open, in a higher band that only signed apps in Program Files may use: the pill stays under those, so a
-//! level leaves when one of them opens, and Windows shows the next one (`under` in levels.rs), or the copy with UI access does (over.rs).
+//! level leaves when one of them opens, and Windows shows the next one (`hidden` in levels.rs). When the user put the helper of over.rs
+//! there, the pill draws on a surface that the helper shows, over all of them, and the window here stays hidden.
 
 use super::{PillEvent, behind::{self, Behind, Soft}, host::{self, Host, Way}, layers::Layers, liquid::{self, Liquid}, look::{self, Look}, note::{Do, Kind, Line, Note, Open, World}, said, splash::{Bead, H, Shell}, spring::{self, Spring}, thumb::{self, Thumb}, times::Watch};
 use std::mem::ManuallyDrop;
@@ -20,6 +21,7 @@ use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::Win32::Graphics::Dxgi::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::RemoteDesktop::{NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification};
 use windows::Win32::System::Power::{POWERBROADCAST_SETTING, RegisterPowerSettingNotification};
 use windows::Win32::System::SystemServices::GUID_DEVICE_POWER_POLICY_VIDEO_BRIGHTNESS;
 use windows::Win32::System::Threading::{GetCurrentThreadId, INFINITE, WaitForSingleObject};
@@ -33,12 +35,17 @@ use windows_numerics::{Matrix3x2, Vector2};
 pub mod probe;
 
 // Sizes in DIPs (pixels at 100% scale). The window is fixed; the capsule is drawn inside it.
-const WIN_W: f32 = 460.0;
+const WIN_W: f32 = 464.0; // even in pixels at 125, 150 and 175%, so the pill stands exactly in the middle
 const WIN_H: f32 = 72.0;
 const CY: f32 = 36.0; // capsule centre, from the window top
 /// Gap between the window bottom and the taskbar top. A taskbar that hides itself is counted too: without it the pill stood where the taskbar comes.
 const BOTTOM: f32 = 38.0;
 const TASKBAR: f32 = 48.0;
+/// A large card is the same glass, this much bigger, so far down the screen as the search opens in the window.
+const LARGE: f32 = 1.8;
+const DOWN: f32 = 0.16;
+/// A press or a move of the mouse this short ago: the hands are busy.
+const HANDS_MS: u32 = 1200;
 pub(super) const CLASS: PCWSTR = w!("LifeOSDesktop.Pill");
 const PAD: f32 = 16.0;
 /// The picture of a screenshot or clip: its size, its corners, and the room at its left.
@@ -52,6 +59,11 @@ const SHADOW: f32 = 0.32;
 const GAP: f32 = 8.0;
 const MIN_W: f32 = 92.0;
 const MAX_W: f32 = 420.0;
+/// So much smaller it is when it comes, and at most so much too big for a moment.
+const SMALLER: f32 = 0.4;
+const BIGGER: f32 = 1.03;
+/// The widest it can be in that moment, with its shadow, in the window. A short pill goes at most 9 past its width.
+const ROOM: f32 = WIN_W / BIGGER - 2.0 * REACH;
 /// Bars in the scrolling waveform; one new bar per WAVE_STEP, newest on the right.
 const BARS: usize = 24;
 const BAR: f32 = 3.0;
@@ -161,6 +173,7 @@ fn caret() -> Option<(i32, i32)> {
 }
 
 /// The top of the taskbar, or where it comes up when it hides itself.
+fn middle((left, right): (i32, i32), wide: i32) -> i32 { left + (right - left - wide) / 2 }
 fn over_taskbar(work: i32, screen: i32, dpi: u32) -> i32 { work.min(screen - (TASKBAR * dpi as f32 / 96.0).round() as i32) }
 
 fn pill_width(content: f32, (left, right): (f32, f32)) -> f32 {
@@ -200,14 +213,17 @@ fn clickable(hwnd: HWND, on: bool, width: f32, now: f32, scale: f32) {
     let px = |v: f32| (v * scale).round() as i32;
     // The window is only as big as the pill and its shadow, so a click beside them reaches the program below.
     let (w, h) = (width.max(now) / 2.0 + REACH + 1.0, H / 2.0 + REACH + FALL);
-    let (half, cut) = if on { (px(width / 2.0), px(w)) } else { (0, 0) };
-    let was = [(&CLICKS, half), (&CUT, cut)].map(|(at, v)| at.swap(v, std::sync::atomic::Ordering::Relaxed) == v);
+    let (half, wide) = if on { (px(width / 2.0), px(w)) } else { (0, 0) };
+    let was = [(&CLICKS, half), (&CUT, wide)].map(|(at, v)| at.swap(v, std::sync::atomic::Ordering::Relaxed) == v);
     if was == [true, true] { return; }
+    let cut = [px(WIN_W / 2.0 - w), px(CY - h), px(WIN_W / 2.0 + w), px(CY + h), px(2.0 * h)];
+    let [l, t, r, b, round] = cut;
+    super::over::click(if on { [half, px(H / 2.0), l, t, r, b, round] } else { [0; 7] });
     unsafe {
         let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
         let through = WS_EX_TRANSPARENT.0 as isize;
         SetWindowLongPtrW(hwnd, GWL_EXSTYLE, if on { style & !through } else { style | through });
-        let region = on.then(|| CreateRoundRectRgn(px(WIN_W / 2.0 - w), px(CY - h), px(WIN_W / 2.0 + w), px(CY + h), px(2.0 * h), px(2.0 * h)));
+        let region = on.then(|| CreateRoundRectRgn(l, t, r, b, round, round));
         SetWindowRgn(hwnd, region, false);
     }
 }
@@ -221,6 +237,7 @@ struct Outside {
     /// A game, a film or a talk fills the screen.
     quiet: bool,
     locked: bool,
+    hands: bool,
     says: serde_json::Value,
     /// Settings: the app's sounds are on, and the pill's too.
     sound: bool,
@@ -234,10 +251,24 @@ impl Outside {
             at: Instant::now(),
             quiet: [QUNS_BUSY, QUNS_RUNNING_D3D_FULL_SCREEN, QUNS_PRESENTATION_MODE].contains(&state) || crate::dictation::paste::fullscreen(),
             locked: state == QUNS_NOT_PRESENT,
+            hands: hands(),
             says: settings.get("pill_says").cloned().unwrap_or_default(),
             sound: ["sounds", "pill_says"].iter().all(|k| settings.get(k).map(|v| v.get("sound").unwrap_or(v)).and_then(serde_json::Value::as_bool).unwrap_or(true)),
         }
     }
+}
+
+/// The mouse moved or a key went down a moment ago.
+fn hands() -> bool {
+    use windows::Win32::{System::SystemInformation::GetTickCount, UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO}};
+    let mut l = LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, ..Default::default() };
+    unsafe { GetLastInputInfo(&mut l).as_bool() && GetTickCount().wrapping_sub(l.dwTime) < HANDS_MS }
+}
+
+/// The window in front is one of Life OS.
+fn own_window() -> bool {
+    let own = std::env::current_exe().map(|p| p.to_string_lossy().to_lowercase()).unwrap_or_default();
+    !own.is_empty() && crate::pc::files::front_exe().to_lowercase() == own
 }
 
 /// The process still runs.
@@ -313,25 +344,30 @@ pub(super) fn run(rx: Receiver<PillEvent>, ready: SyncSender<Option<u32>>) {
             if outside.as_ref().is_none_or(|o| now - o.at >= Duration::from_millis(500)) { outside = Some(Outside::look()); }
             let Some(o) = &outside else { continue };
             let on = |k: Kind| o.says.get(k.name()).and_then(serde_json::Value::as_bool).unwrap_or(true);
-            match line.step(&World { now: super::unix_ms(), covered: pill.covered(now) || o.locked, quiet: o.quiet, on: &on, alive: &alive }) {
+            match line.step(&World { now: super::unix_ms(), covered: pill.covered(now) || o.locked, quiet: o.quiet, hands: o.hands, on: &on, alive: &alive }) {
                 Do::Nothing => {}
                 Do::Hide => pill.hide_note(now),
-                Do::Show { note, new } => {
-                    pill.note(&note, new);
+                Do::Show { mut note, new } => {
+                    // His own window is in front: it says this itself, in its middle (shell/Bell.svelte reads said.json).
+                    note.here = new && note.kind.news() && !note.answer && !o.quiet && own_window();
+                    if note.here { crate::pet::react("post"); } // no pill, so the cat by the mouse brings it
+                    // Over a game a press goes through it, but what rings can be stopped anywhere.
+                    if note.here { line.clicked(super::unix_ms()); } else { pill.note(&note, new, !o.quiet || note.kind == Kind::Alarm); }
                     if new {
-                        if note.kind.sound() && o.sound { super::chime::play(); }
+                        if note.sounds() && o.sound { super::chime::play(); }
                         book.push((note, true));
                     }
                 }
             }
-            book.extend(line.take_missed().into_iter().map(|n| (n, false)));
+            book.extend(line.take_missed());
         }
+        crate::pet::perch::focus(line.focus(), super::unix_ms());
         let moving = pill.tick(now);
         if pill.stale && !pill.visible { unsafe { pill.prepare() }; }
         if pill.visible {
             raise(pill.hwnd);
             // Start opened over it: it leaves, as Windows shows the next level.
-            if level_of(pill.kind).is_some() && super::levels::under() { pill.hide_at = Some(now); }
+            if level_of(pill.kind).is_some() && super::levels::hidden() { pill.hide_at = Some(now); }
         }
         if moving {
             pill.gfx.iter().for_each(Gfx::wait);
@@ -352,6 +388,7 @@ pub(super) fn run(rx: Receiver<PillEvent>, ready: SyncSender<Option<u32>>) {
 fn go(open: Open) {
     let done = match open {
         Open::Nothing => return,
+        Open::Clock(what) => return crate::clock::ring::press(what),
         Open::File(path) => {
             let page = if crate::library::is_image(&path) { "/photos/screenshots" } else { "/photos/clips" };
             crate::open_ui(&["--go", page, "--clip", &path.to_string_lossy()])
@@ -524,8 +561,24 @@ struct Gfx {
     /// The blur of Windows was asked for. `host` is None when it did not work.
     asked: bool,
     host: Option<Host>,
+    /// What the helper above Start shows, and its number. None: the pill shows in its own window.
+    over: Option<(HANDLE, i32)>,
     _plain: Option<(IDCompositionVisual, IDCompositionTarget, IDCompositionDevice)>,
 }
+
+/// A surface that the helper above Start can show.
+struct Surface(HANDLE);
+impl Surface {
+    /// 3: for reading and writing.
+    unsafe fn new() -> Result<Surface> { Ok(Surface(unsafe { DCompositionCreateSurfaceHandle(3, None)? })) }
+    fn number(self) -> (HANDLE, i32) {
+        static MADE: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(1);
+        let h = self.0;
+        std::mem::forget(self);
+        (h, MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+    }
+}
+impl Drop for Surface { fn drop(&mut self) { let _ = unsafe { CloseHandle(self.0) }; } }
 
 unsafe fn device() -> Result<IDXGIDevice> {
     let mut d3d = None;
@@ -544,7 +597,7 @@ fn bitmap_props(options: D2D1_BITMAP_OPTIONS, dpi: f32) -> D2D1_BITMAP_PROPERTIE
 }
 
 impl Gfx {
-    unsafe fn new(hwnd: HWND, px: (i32, i32), dpi: f32, colors: Colors, asked: bool) -> Result<Gfx> {
+    unsafe fn new(hwnd: HWND, px: (i32, i32), dpi: f32, colors: Colors, asked: bool, over: bool) -> Result<Gfx> {
         unsafe {
             let dxgi = device()?;
             let factory: IDXGIFactory2 = CreateDXGIFactory2(DXGI_CREATE_FACTORY_FLAGS(0))?;
@@ -560,13 +613,18 @@ impl Gfx {
                 Flags: DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT.0 as u32,
                 ..Default::default()
             };
-            let swap = factory.CreateSwapChainForComposition(&dxgi, &desc, None)?;
+            let surface = if over { Some(Surface::new()?) } else { None };
+            let swap = match &surface {
+                // The same, but on a surface with a handle, which another program can show too.
+                Some(s) => factory.cast::<IDXGIFactoryMedia>()?.CreateSwapChainForCompositionSurfaceHandle(&dxgi, Some(s.0), &desc, None)?,
+                None => factory.CreateSwapChainForComposition(&dxgi, &desc, None)?,
+            };
             let swap2: IDXGISwapChain2 = swap.cast()?;
             swap2.SetMaximumFrameLatency(1)?;
             let frame = swap2.GetFrameLatencyWaitableObject();
             let canvas = Gfx::canvas(&dxgi, &swap, colors, dpi)?;
             let host = asked.then(|| Host::new(hwnd, &swap, px)).and_then(|h| h.inspect_err(|e| eprintln!("pill blur: {e}")).ok());
-            let plain = if host.is_none() {
+            let plain = if host.is_none() && !over {
                 let dcomp: IDCompositionDevice = DCompositionCreateDevice(&dxgi)?;
                 let target = dcomp.CreateTargetForHwnd(hwnd, true)?;
                 let visual = dcomp.CreateVisual()?;
@@ -575,7 +633,7 @@ impl Gfx {
                 dcomp.Commit()?;
                 Some((visual, target, dcomp))
             } else { None };
-            let g = Gfx { dxgi, canvas, swap, frame, colors, px, asked, host, _plain: plain };
+            let g = Gfx { dxgi, canvas, swap, frame, colors, px, asked, host, over: surface.map(Surface::number), _plain: plain };
             g.wait(); // takes the frame a new swap chain starts with, so one frame waits at most
             Ok(g)
         }
@@ -600,6 +658,7 @@ impl Gfx {
 impl Drop for Gfx {
     fn drop(&mut self) {
         let _ = unsafe { CloseHandle(self.frame) };
+        if let Some((surface, _)) = self.over { let _ = unsafe { CloseHandle(surface) }; }
     }
 }
 
@@ -612,6 +671,8 @@ struct Pill {
     gfx: Option<Gfx>,
     dpi: f32,
     visible: bool,
+    /// What shows, or comes next, is a large card.
+    large: bool,
     idle: bool,
     hide_at: Option<Instant>,
     lasting: super::Lasting,
@@ -621,6 +682,8 @@ struct Pill {
     kind: u8,
     shimmer: bool,
     layers: Layers<Vec<Item>>,
+    /// Where the window stands.
+    at: RECT,
     /// Windows leaves the pill out of screen copies.
     hidden: bool,
     way: Way,
@@ -665,12 +728,11 @@ impl Pill {
         unsafe {
             SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
             let inst = GetModuleHandleW(None)?;
-            let class = super::over::class();
-            RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(wndproc), hInstance: inst.into(), lpszClassName: class, ..Default::default() });
+            RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(wndproc), hInstance: inst.into(), lpszClassName: CLASS, ..Default::default() });
             // Layered + transparent makes every click fall through to the window below.
             let hwnd = CreateWindowExW(
                 WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_LAYERED,
-                class,
+                CLASS,
                 w!("Life OS pill"),
                 WS_POPUP,
                 0, 0, 1, 1,
@@ -683,6 +745,7 @@ impl Pill {
             let hidden = GetWindowDisplayAffinity(hwnd, &mut seen).is_ok() && seen == WDA_EXCLUDEFROMCAPTURE.0;
             // Brightness changes come to this window as WM_POWERBROADCAST (see wndproc).
             let _ = RegisterPowerSettingNotification(HANDLE(hwnd.0), &GUID_DEVICE_POWER_POLICY_VIDEO_BRIGHTNESS, DEVICE_NOTIFY_WINDOW_HANDLE);
+            let _ = WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION);
             Pill::of(hwnd, hidden)
         }
     }
@@ -702,11 +765,11 @@ impl Pill {
             let icons = format(w!("Segoe Fluent Icons"), 16.0)?;
             let now = Instant::now();
             Ok(Pill {
-                hwnd, dw, text, icons, gfx: None, dpi: 96.0, visible: false, idle: true, hide_at: None, lasting: Default::default(), talked: String::new(),
-                kind: 0, shimmer: false, layers: Layers::default(), hidden, way: Way::Off, says: (CREAM, Way::Off), stale: false, watch: Watch::default(), behind: None, showing: 0, lightest: None, pictures: 0,
+                hwnd, dw, text, icons, gfx: None, dpi: 96.0, visible: false, large: false, idle: true, hide_at: None, lasting: Default::default(), talked: String::new(),
+                kind: 0, shimmer: false, layers: Layers::default(), at: RECT::default(), hidden, way: Way::Off, says: (CREAM, Way::Off), stale: false, watch: Watch::default(), behind: None, showing: 0, lightest: None, pictures: 0,
                 strength: Spring::new(0.5, spring::TEXT, 0.004), level: 0.0, lvl: 0.0,
                 hist: std::collections::VecDeque::from(vec![0.0; BARS]), pushed: now,
-                w: Spring::new(H, spring::WIDTH, 0.05),
+                w: Spring::new(H, spring::past(0.0, 0.0), 0.05),
                 p: Spring::new(0.0, spring::COME, 0.002),
                 pop: Spring::new(1.0, spring::POP, 0.005),
                 liquids: [Liquid::new(), Liquid::new()],
@@ -728,9 +791,9 @@ impl Pill {
         }
     }
 
-    /// "48%". It keeps the width of "100%", so the pill does not jump at 9 -> 10.
+    /// "48%". As wide as the widest number of its length: with the room of "100%" there was an empty place at its right, and all stood 5 pixels too far left.
     fn number(&self, percent: u8, alpha: f32) -> Option<Item> {
-        let wide = self.label("100%", false, 60.0, 1.0)?.width();
+        let wide = self.label(&format!("{percent}%").replace(|c: char| c.is_ascii_digit(), "0"), false, 60.0, 1.0)?.width();
         let Item::Text(l, _, h, a) = self.label(&format!("{percent}%"), false, 60.0, alpha)? else { return None };
         Some(Item::Text(l, wide, h, a))
     }
@@ -760,6 +823,7 @@ impl Pill {
         let under = matches!(e, PillEvent::Listening { .. }) && self.lasting.until().is_some() && matches!(self.kind, 4 | 6) && self.hide_at.is_some_and(|t| t > now);
         self.lasting.hear(&e, now, secs);
         if under { if let PillEvent::Listening { level } = e { self.level = level.clamp(0.0, 1.0); } return; }
+        self.fit(false);
         let stays = Duration::from_secs_f32(secs);
         let until = if let PillEvent::Brightness { percent } = e { self.glide.until(percent, now, stays) } else { now + stays };
         let items: Vec<Item> = match e {
@@ -776,10 +840,10 @@ impl Pill {
                 self.shimmer = true;
                 [Some(Item::Wave), self.time()].into_iter().flatten().collect()
             }
-            PillEvent::Cleaning => {
+            PillEvent::Loading | PillEvent::Cleaning => {
                 self.level = 0.0;
                 self.shimmer = true;
-                [Some(Item::Wave), self.label("Cleaning up", false, 120.0, 0.85)].into_iter().flatten().collect()
+                [Some(Item::Wave), self.label(if matches!(e, PillEvent::Loading) { "One moment" } else { "Cleaning up" }, false, 120.0, 0.85)].into_iter().flatten().collect()
             }
             // The keys come last and are never cut off.
             PillEvent::Ask { text } => {
@@ -793,11 +857,13 @@ impl Pill {
             PillEvent::Volume { percent, muted } => {
                 let percent = percent.min(100);
                 self.flow(VOLUME, percent, muted);
+                crate::pet::perch::level(percent, muted);
                 [self.label(volume_glyph(percent, muted), true, 24.0, 1.0), Some(Item::Bar(VOLUME)), self.number(percent, if muted { 0.5 } else { 1.0 })].into_iter().flatten().collect()
             }
             PillEvent::Brightness { percent } => {
                 let percent = percent.min(100);
                 self.flow(LIGHT, percent, false);
+                crate::pet::perch::light(percent);
                 self.sun.target = percent as f32 / 100.0;
                 [Some(Item::Sun), Some(Item::Bar(LIGHT)), self.number(percent, 1.0)].into_iter().flatten().collect()
             }
@@ -809,7 +875,14 @@ impl Pill {
     /// Dictation, the volume or an answer has the pill: a note waits.
     fn covered(&self, now: Instant) -> bool { self.kind != NOTE && self.hide_at.max(self.lasting.until()).is_some_and(|t| t > now) }
 
-    fn note(&mut self, n: &Note, new: bool) {
+    /// The other size needs its own window: what shows goes at once.
+    fn fit(&mut self, large: bool) {
+        if self.visible && self.large != large { self.gone(); }
+        self.large = large;
+    }
+
+    fn note(&mut self, n: &Note, new: bool, press: bool) {
+        self.fit(n.large());
         self.level = 0.0;
         self.shimmer = false;
         // A saved file shows its own picture, all others their icon.
@@ -821,7 +894,7 @@ impl Pill {
         let items = [art.or_else(|| self.label(n.icon, true, 24.0, 1.0)), title, line].into_iter().flatten().collect();
         if new { self.pop.jump(0.4); self.pop.target = 1.0; }
         // Another note is another thing, also when one shows already.
-        self.put(NOTE, items, n.open != Open::Nothing, true);
+        self.put(NOTE, items, press && n.open != Open::Nothing, true);
         self.hide_at = None; // the waiting line says when it goes
     }
 
@@ -864,17 +937,20 @@ impl Pill {
     /// Shows these items: in the place of the same kind of content, else fading over what shows now. A pill that is on its
     /// way out turns round from where it is, with the speed it has.
     fn put(&mut self, kind: u8, items: Vec<Item>, click: bool, fresh: bool) {
-        self.w.target = pill_width(row_width(items.iter().map(Item::width)), pads(&items));
+        let wide = pill_width(row_width(items.iter().map(Item::width)), pads(&items));
         match self.layers.top().filter(|old| !fresh && self.visible && kind == self.kind && old.len() == items.len()) {
             Some(old) => *old = items,
             None => self.layers.fresh(items),
         }
         self.kind = kind;
-        if !self.visible {
+        let new = !self.visible;
+        if new {
             let heard = Instant::now();
             unsafe { self.show() };
             self.watch.placed(heard);
         }
+        // Only a new width gets a new spring: the voice says the same one many times a second.
+        if new || self.w.target != wide { self.w.go(wide, spring::past(wide - self.w.x, (ROOM - wide).min(9.0))); }
         self.strength.target = self.firm();
         if let Some(b) = &mut self.behind { b.every(if kind == 1 { behind::TALK } else { behind::STAND }); }
         clickable(self.hwnd, click, self.w.target, self.w.x, self.dpi / 96.0);
@@ -890,7 +966,8 @@ impl Pill {
             let _ = GetMonitorInfoW(mon, &mut mi);
             let (mut dx, mut dy) = (96, 96);
             let _ = GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy);
-            (RECT { bottom: over_taskbar(mi.rcWork.bottom, mi.rcMonitor.bottom, dx), ..mi.rcWork }, dx)
+            // From side to side it is the whole screen: a bar at one side must not push the pill out of the middle.
+            (RECT { left: mi.rcMonitor.left, right: mi.rcMonitor.right, top: mi.rcWork.top, bottom: over_taskbar(mi.rcWork.bottom, mi.rcMonitor.bottom, dx) }, dx)
         }
     }
 
@@ -903,9 +980,15 @@ impl Pill {
     /// Reads the settings, and makes what it draws with before anyone waits for it.
     unsafe fn prepare(&mut self) {
         self.stale = false;
-        self.says = host::from_settings(&crate::settings::read(), self.hidden);
-        let fresh = self.gfx.is_none();
-        unsafe { self.ready(Pill::screen().1, self.says.0, self.says.1 == Way::Windows) };
+        let over = super::over::pill_hidden();
+        self.says = host::from_settings(&crate::settings::read(), over.unwrap_or(self.hidden));
+        // The blur of Windows hangs on the window here, so above Start Life OS makes its own.
+        if let (Some(hidden), Way::Windows) = (over, self.says.1) { self.says.1 = host::own(hidden); }
+        self.large = false;
+        let (was, dpi) = (self.dpi, Pill::screen().1);
+        // After a large card it is made anew too.
+        let fresh = self.gfx.is_none() || was != dpi as f32;
+        unsafe { self.ready(dpi, self.says.0, self.says.1 == Way::Windows) };
         if fresh { self.rehearse(); }
     }
 
@@ -930,31 +1013,36 @@ impl Pill {
     /// Makes what it draws with, or keeps it. A new device takes about 200 ms, new colours only need new brushes.
     unsafe fn ready(&mut self, dpi: u32, colors: Colors, asked: bool) {
         let (px, dpi) = (Pill::px(dpi), dpi as f32);
-        if self.dpi == dpi && let Some(g) = self.gfx.as_mut().filter(|g| g.px == px && g.asked == asked) {
+        let over = super::over::reaches() && !asked;
+        if self.dpi == dpi && let Some(g) = self.gfx.as_mut().filter(|g| g.px == px && g.asked == asked && g.over.is_some() == over) {
             if g.colors == colors { return; }
             if let Ok(canvas) = unsafe { Gfx::canvas(&g.dxgi, &g.swap, colors, dpi) } { (g.canvas, g.colors) = (canvas, colors); return; }
         }
         self.gfx = None; // the old target must go before a new one is made for the same window
         self.dpi = dpi;
-        self.gfx = unsafe { Gfx::new(self.hwnd, px, dpi, colors, asked) }.inspect_err(|e| eprintln!("pill: {e}")).ok();
+        let new = |over| unsafe { Gfx::new(self.hwnd, px, dpi, colors, asked, over) }.inspect_err(|e| eprintln!("pill: {e}")).ok();
+        // Better under Start than nowhere.
+        self.gfx = new(over).or_else(|| if over { new(false) } else { None });
     }
 
-    /// Places the window at the bottom centre of the foreground window's monitor, above the taskbar,
-    /// and starts the appear spring.
+    /// Places the window at the bottom centre of the foreground window's monitor, above the taskbar, or a large card in the
+    /// upper middle, and starts the appear spring.
     unsafe fn show(&mut self) {
         unsafe {
             let (r, dpi) = Pill::screen();
+            let dpi = if self.large { (dpi as f32 * LARGE).round() as u32 } else { dpi };
             let (s, px) = (dpi as f32 / 96.0, Pill::px(dpi));
-            let y = place_y((r.top, r.bottom), px.1, (BOTTOM * s).round() as i32, caret());
-            let x = r.left + (r.right - r.left - px.0) / 2;
+            let y = if self.large { r.top + ((r.bottom - r.top) as f32 * DOWN) as i32 } else { place_y((r.top, r.bottom), px.1, (BOTTOM * s).round() as i32, caret()) };
+            let x = middle((r.left, r.right), px.0);
             let (colors, way) = self.says;
             (self.showing, self.way, self.lightest, self.behind) = (self.showing + 1, way, None, None);
             let every = if self.kind == 1 { behind::TALK } else { behind::STAND };
             let copy = |showing| Behind::start(showing, RECT { left: x, top: y, right: x + px.0, bottom: y + px.1 }, s, every);
             if way == Way::Own { self.behind = copy(self.showing); }
-            let _ = SetWindowPos(self.hwnd, Some(HWND_TOPMOST), x, y, px.0, px.1, SWP_NOACTIVATE | SWP_SHOWWINDOW);
             let asked = way == Way::Windows;
             self.ready(dpi, colors, asked);
+            self.at = RECT { left: x, top: y, right: x + px.0, bottom: y + px.1 };
+            self.stand();
             // Windows could not do it: Life OS makes the blur.
             if asked && self.gfx.as_ref().is_some_and(|g| g.host.is_none()) {
                 self.way = host::own(self.hidden);
@@ -970,11 +1058,38 @@ impl Pill {
         }
     }
 
+    /// The window comes to its place: the one of the helper above Start, or the one here.
+    fn stand(&self) {
+        let r = self.at;
+        if let Some((surface, made)) = self.gfx.as_ref().and_then(|g| g.over) && super::over::pill(r, surface, made) { return; }
+        let _ = unsafe { SetWindowPos(self.hwnd, Some(HWND_TOPMOST), r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOACTIVATE | SWP_SHOWWINDOW) };
+    }
+
+    /// Tells the cats where it stands and what it shows. Some numbers, nothing that waits.
+    fn tells(&self) {
+        use crate::pet::perch::{Pill as Stands, Shows, stands};
+        let shows = match self.kind {
+            _ if self.shell.leaving() || self.p.target == 0.0 => Shows::Nothing,
+            1 if self.shimmer => Shows::Waits,
+            1 => Shows::Talks,
+            2 => Shows::Done,
+            4 => Shows::Volume,
+            6 => Shows::Light,
+            NOTE => Shows::Note,
+            _ => Shows::Other,
+        };
+        let s = self.dpi / 96.0;
+        let y = self.at.top as f32 + CY * s;
+        stands(Stands { shows, voice: self.lvl, mid: (self.at.left + self.at.right) / 2, top: (y - H / 2.0 * s) as i32, bottom: (y + H / 2.0 * s) as i32, half: (self.w.x.max(H) / 2.0 * s) as i32 });
+    }
+
     /// Off the screen, and nothing is left that would keep a note waiting.
     fn gone(&mut self) {
         unsafe {
             let _ = ShowWindow(self.hwnd, SW_HIDE);
         }
+        super::over::pill_gone();
+        crate::pet::perch::gone();
         clickable(self.hwnd, false, 0.0, 0.0, 1.0);
         // Nothing of the screen stays in memory.
         (self.behind, self.lightest) = (None, None);
@@ -1000,9 +1115,10 @@ impl Pill {
             let level = level_of(self.kind);
             match (self.lasting.back(now).filter(|_| level.is_some()), level) {
                 (Some((e, until)), _) => { self.event(e, now); self.hide_at = Some(until); }
-                // A level leaves like water.
-                (None, Some(which)) => if !self.shell.leaving() { self.shell.leave(self.w.x, self.liquids[which].toward) },
-                _ => self.p.go(0.0, spring::LEAVE),
+                // A large card only fades: a splash in the middle of the screen would be too much.
+                _ if self.large => self.p.go(0.0, spring::LEAVE),
+                // All others fold into themselves like water, a level to the side it went.
+                (_, which) => if !self.shell.leaving() { self.shell.leave(self.w.x, which.map_or(0.0, |w| self.liquids[w].toward)) },
             }
         }
         for s in [&mut self.w, &mut self.p, &mut self.pop, &mut self.strength, &mut self.sun] {
@@ -1044,7 +1160,8 @@ impl Pill {
         let mut drawn = unsafe { self.draw(now) };
         // The graphics device was lost, as after a driver update: a new one draws the same pill.
         if drawn.is_err() && let Some((px, colors, asked)) = self.gfx.take().map(|g| (g.px, g.colors, g.asked)) {
-            self.gfx = unsafe { Gfx::new(self.hwnd, px, self.dpi, colors, asked) }.ok();
+            self.gfx = unsafe { Gfx::new(self.hwnd, px, self.dpi, colors, asked, super::over::reaches() && !asked) }.ok();
+            self.stand();
             // The pictures were made for the old device. The next pill has them again.
             (self.behind, self.lightest) = (None, None);
             for it in self.layers.iter_mut().flat_map(|l| &mut l.what) { if let Item::Art { picture, .. } = it { *picture = None; } }
@@ -1057,6 +1174,7 @@ impl Pill {
             self.gone();
             return false;
         }
+        self.tells();
         self.watch.picture(Instant::now(), moving);
         moving
     }
@@ -1072,8 +1190,8 @@ impl Pill {
         unsafe { g.swap.Present(1, DXGI_PRESENT(0)).ok() }
     }
 
-    /// The pill grows a little while it comes.
-    fn size(&self) -> f32 { 0.85 + 0.15 * self.p.x }
+    /// The pill grows out of a drop while it comes.
+    fn size(&self) -> f32 { 1.0 - SMALLER * (1.0 - self.p.x) }
 
     unsafe fn paint(&self, g: &Canvas, now: Instant) -> Result<()> {
         let dc = &g.dc;
@@ -1225,9 +1343,9 @@ impl Pill {
                 }
             }
             dc.PopAxisAlignedClip();
-            if let Some(r) = self.shell.ring() {
+            for r in self.shell.rings() {
                 g.water.SetOpacity(r.shows);
-                dc.DrawEllipse(&D2D1_ELLIPSE { point: Vector2 { X: WIN_W / 2.0 + r.x, Y: CY + 3.0 }, radiusX: r.wide, radiusY: r.wide * 0.26 }, &g.water, 1.4, None);
+                dc.DrawEllipse(&D2D1_ELLIPSE { point: Vector2 { X: WIN_W / 2.0 + r.x, Y: CY + 3.0 }, radiusX: r.wide, radiusY: r.wide * 0.26 }, &g.water, r.thick, None);
             }
             for b in self.shell.beads() { g.bead(b, &whole); }
             dc.SetTransform(&whole);
@@ -1257,10 +1375,10 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         WM_COPYDATA => {
             let data = unsafe { &*(lp.0 as *const windows::Win32::System::DataExchange::COPYDATASTRUCT) };
             let bytes = if data.lpData.is_null() { &[][..] } else { unsafe { std::slice::from_raw_parts(data.lpData as *const u8, data.cbData as usize) } };
-            LRESULT(if super::over::OVER.load(std::sync::atomic::Ordering::Relaxed) { super::over::receive(data.dwData, bytes) } else { super::post::receive(data.dwData, bytes) } as isize)
+            LRESULT(super::post::receive(data.dwData, bytes) as isize)
         }
-        WM_DESTROY => {
-            super::over::closed();
+        WM_WTSSESSION_CHANGE => {
+            if matches!(wp.0 as u32, WTS_SESSION_LOCK | WTS_SESSION_UNLOCK) { super::levels::LOCKED.store(wp.0 as u32 == WTS_SESSION_LOCK, std::sync::atomic::Ordering::Relaxed); }
             LRESULT(0)
         }
         WM_POWERBROADCAST if wp.0 as u32 == PBT_APMPOWERSTATUSCHANGE => {
@@ -1271,7 +1389,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         WM_POWERBROADCAST if wp.0 as u32 == PBT_POWERSETTINGCHANGE => {
             let s = unsafe { &*(lp.0 as *const POWERBROADCAST_SETTING) };
             let data = unsafe { std::slice::from_raw_parts(s.Data.as_ptr(), s.DataLength as usize) };
-            if let Some(percent) = brightness(&s.PowerSetting, data, &super::levels::LIGHT) && !super::levels::power() && !super::over::OVER.load(std::sync::atomic::Ordering::Relaxed) && super::levels::brightness() { super::levels::shown(false); super::send(PillEvent::Brightness { percent }); }
+            if let Some(percent) = brightness(&s.PowerSetting, data, &super::levels::LIGHT) && !super::levels::power() && super::levels::brightness() { super::levels::shown(false); super::send(PillEvent::Brightness { percent }); }
             LRESULT(1)
         }
         _ => unsafe { DefWindowProcW(hwnd, msg, wp, lp) },
@@ -1290,13 +1408,30 @@ mod tests {
     }
 
     #[test]
+    fn it_stands_in_the_middle_to_the_pixel() {
+        for (screen, dpi) in [((0, 2880), 168), ((0, 1920), 96), ((0, 1920), 120), ((-2560, 0), 144), ((0, 3840), 192)] {
+            let mid = middle(screen, Pill::px(dpi).0) as f32 + WIN_W / 2.0 * dpi as f32 / 96.0;
+            assert_eq!(mid, (screen.0 + screen.1) as f32 / 2.0, "{screen:?} at {dpi}");
+        }
+        // The same room on both sides of what stands in it, for each length of the number.
+        let p = Play::new();
+        for percent in [7, 40, 100] {
+            let row: Vec<Item> = [p.pill.label(volume_glyph(percent, false), true, 24.0, 1.0), Some(Item::Bar(VOLUME)), p.pill.number(percent, 1.0)].into_iter().flatten().collect();
+            let (content, (left, right)) = (row_width(row.iter().map(Item::width)), pads(&row));
+            assert!(left == right && pill_width(content, (left, right)) == content + left + right);
+            let own = p.pill.label(&format!("{percent}%"), false, 60.0, 1.0).unwrap().width();
+            assert!((row[2].width() - own).abs() < 3.0, "no empty place beside {percent}%: {} for {own}", row[2].width());
+        }
+    }
+
+    #[test]
     fn pill_width_is_clamped() {
         assert_eq!(pill_width(0.0, (PAD, PAD)), MIN_W);
         assert_eq!(pill_width(100.0, (PAD, PAD)), 100.0 + 2.0 * PAD);
         assert_eq!(pill_width(100.0, (ART_PAD, PAD)), 100.0 + ART_PAD + PAD);
         assert_eq!(pill_width(1000.0, (PAD, PAD)), MAX_W);
-        assert!((MAX_W + 2.0 * REACH) * 1.01 < WIN_W, "the shadow and the overshoot must fit in the window");
-        assert!((H / 2.0 + REACH) * 1.01 + FALL < WIN_H - CY);
+        assert!(MAX_W < ROOM, "the shadow and the overshoot must fit in the window");
+        assert!((H / 2.0 + REACH + FALL) * BIGGER < WIN_H - CY);
     }
 
     #[test]
@@ -1406,7 +1541,7 @@ mod tests {
 
     #[test]
     fn a_key_at_any_moment_of_the_way_out_brings_it_back() {
-        for out in [710, 800, 900, 1000, 1080, 1150, 1300, 1390, 1580] {
+        for out in [710, 800, 900, 1000, 1080, 1150, 1300, 1390, 1460] {
             let mut p = Play::new();
             p.volume(40);
             p.run(out);
@@ -1441,7 +1576,9 @@ mod tests {
         assert_eq!((p.pill.talked.as_str(), p.pill.w.target), ("0:01", wide), "it stands still while the words are made");
         p.say(PillEvent::Done { text: "hi".into() });
         p.run(1600);
-        assert!(p.pill.visible && p.pill.p.target == 0.0 && p.pill.shell.still(), "words leave as before");
+        assert!(p.pill.visible && p.pill.shell.leaving() && (p.shape().l + p.shape().r).abs() < 0.01, "words fold to their middle");
+        p.run(900);
+        assert!(!p.pill.visible);
         // A message in the middle of a close takes the pill over.
         drop(p);
         let mut p = Play::new();
@@ -1450,6 +1587,25 @@ mod tests {
         p.say(PillEvent::Error("Microphone not found".into()));
         p.run(100);
         assert!(p.is_full() && p.pill.kind == 3);
+    }
+
+    #[test]
+    fn it_comes_a_little_too_big_once_and_settles() {
+        for text in ["hi", "a very long line that fills the whole pill from its one end to the other end"] {
+            let mut p = Play::new();
+            // The last time it got narrower to the same width, which goes no further.
+            p.say(PillEvent::Error(format!("{text}, and more")));
+            p.say(PillEvent::Error(text.into()));
+            p.run(9000);
+            assert!(!p.pill.visible);
+            p.say(PillEvent::Error(text.into()));
+            let (wide, mut all) = (p.pill.w.target, vec![]);
+            for _ in 0..60 { p.run(8); all.push((p.pill.w.x, p.pill.size())); }
+            let most = all.iter().fold((0f32, 0f32), |m, a| (m.0.max(a.0), m.1.max(a.1)));
+            assert!(most.0 > wide + 0.5 && most.1 > 1.015, "{most:?} for {wide}");
+            for (w, s) in all { assert!((w + 2.0 * REACH) * s < WIN_W && s <= BIGGER, "{w} {s}"); }
+            assert!(p.pill.w.x == wide && p.pill.size() == 1.0);
+        }
     }
 
     #[test]
@@ -1514,6 +1670,28 @@ mod tests {
             }
             let _ = (DestroyWindow(a), DestroyWindow(b));
         }
+    }
+
+    #[test]
+    fn a_reminder_stands_large_and_a_volume_key_brings_the_small_pill_back() {
+        let _one = alone();
+        let mut pill = unsafe { Pill::new() }.unwrap();
+        let (r, dpi) = Pill::screen();
+        let (small, now) = (Pill::px(dpi), Instant::now());
+        let size = |p: &Pill| (p.at.right - p.at.left, p.at.bottom - p.at.top);
+        pill.note(&Note { open: Open::Page("bell".into()), ..Note::new(Kind::Event, "a", "Dentist") }, true, true);
+        assert!(pill.visible && size(&pill).0 > small.0 * 17 / 10 && size(&pill).1 > small.1 * 17 / 10);
+        assert!(pill.at.top > r.top && pill.at.bottom < (r.top + r.bottom) / 2, "above the middle: {:?} in {r:?}", pill.at);
+        assert!(CLICKS.load(std::sync::atomic::Ordering::Relaxed) > 0);
+        pill.event(PillEvent::Volume { percent: 40, muted: false }, now);
+        assert!(pill.visible && size(&pill) == small && pill.at.top > (r.top + r.bottom) / 2);
+        assert!(!pill.liquids[VOLUME].outline().is_empty());
+        // Over a game a press goes through the card.
+        pill.note(&Note { open: Open::Page("bell".into()), ..Note::new(Kind::Event, "a", "Dentist") }, false, false);
+        assert!(size(&pill).0 > small.0 && CLICKS.load(std::sync::atomic::Ordering::Relaxed) == 0);
+        pill.note(&Note::new(Kind::Saved, "saved", "Screenshot saved"), true, true);
+        assert_eq!(size(&pill), small);
+        pill.gone();
     }
 
     /// Draws the pill into a picture without a window on the screen: over a white page, a dark one and stripes, each

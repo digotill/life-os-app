@@ -17,7 +17,7 @@ const count = (n: number, one: string) => `${n.toLocaleString("en-GB")} ${one}${
 /** "12 photos added to 5 Mar 2024. 3 were there already." `say` writes a day. */
 export function addedSays(a: Added, say: (day: string) => string, into = ""): string {
   const days = [...new Set(a.files.map((f) => f.day))].sort(), n = a.files.length, l: string[] = [];
-  const where = days.length < 3 ? days.map(say).join(" and ") : `${days.length} days, from ${say(days[0])} to ${say(days.at(-1)!)}`;
+  const where = days.length < 3 ? days.map(say).join(" and ") : `their months, from ${say(days[0])} to ${say(days.at(-1)!)}`;
   const why = a.why.replace(/\.$/, ""), part = n || a.stopped || a.left || a.others || a.folders || a.links; // the same ones are not all there was
   if (a.stopped) l.push(n ? "Stopped." : "Stopped. Nothing was added.");
   if (n) l.push(`${count(n, "photo")} added to ${into ? `${into}, ` : ""}${where}.`);

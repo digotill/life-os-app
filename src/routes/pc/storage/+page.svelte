@@ -13,7 +13,7 @@
   import Problem from "$lib/ui/Problem.svelte";
   import Skeleton from "$lib/ui/Skeleton.svelte";
   import { room } from "$lib/pc/activity-logic";
-  import { BLOCKS, count, crumb, far, hidden, holds, nameOf, pieces, place, sentence, share, warns, type Ask, type Item, type Open, type Piece, type State } from "$lib/pc/storage-logic";
+  import { BLOCKS, count, crumb, far, hidden, holds, inApps, nameOf, pieces, place, sentence, share, warns, type Ask, type Item, type Open, type Piece, type State } from "$lib/pc/storage-logic";
   import { idle } from "$lib/idle/away.svelte";
   import { onPhone } from "$lib/phone";
   import { remember } from "$lib/remember";
@@ -26,6 +26,7 @@
   let s = $state.raw<State | null>(kept.s ?? null);
   let open = $state.raw<Open | null>(kept.open ?? null);
   let problem = $state("");
+  let freed = $state(0); // what lies in the bin of Windows since this page opened: the disk has it back once the bin is empty
   let said = $state(""); // the line under the blocks, after something was done
   const phone = onPhone(); // a phone may look at the picture, and nothing else
   const disk = $derived(s?.disk ?? "");
@@ -86,7 +87,13 @@
     look();
   }
   async function halt() { halted = true; try { await invoke("storage_stop", { disk }); } catch (e) { problem = String(e); } setTimeout(look, 150); }
-  function change(d: string) { said = ""; try { if (spot()) trail.push({}); } catch { /* the app is still starting */ } open = null; look(d); }
+  let next = $state(""); // the disk on its way: the blocks of the old one stay until those of the new one are there
+  function change(d: string) {
+    if (d === (next || disk)) return;
+    said = ""; next = d; going++;
+    try { if (spot()) trail.push({}); } catch { /* the app is still starting */ }
+    look(d).finally(() => { if (next === d) next = ""; });
+  }
 
   // Each place is a step in the history, so Back goes to the one before.
   function visit(at: string) {
@@ -96,7 +103,7 @@
   $effect(() => { const at = spot()?.at ?? "", d = spot()?.disk; untrack(() => { if (s && (!d || d === s.disk)) go(at); }); });
   let going = 0;
   async function go(at: string) {
-    if (!open || open.way.at(-1)!.chain === at) { going++; return; }
+    if (!open || next || open.way.at(-1)!.chain === at) { going++; return; }
     const mine = ++going;
     try {
       const o = await (near.get(at) ?? read(disk, at));
@@ -128,6 +135,7 @@
     moving = m.item.path!;
     try {
       const there = await invoke<boolean>("storage_bin", { path: m.item.path, ask: m.ask });
+      if (there) freed += m.item.size;
       said = there ? `“${m.item.name}” is in the Recycle Bin of Windows. It can be brought back from there.` : `“${m.item.name}” is gone from its folder, but Life OS does not see it in the Recycle Bin.`;
     } catch (e) { problem = String(e); }
     moving = "";
@@ -151,8 +159,8 @@
     <p class="page-sub rise" style="--d: 70ms">{s ? sentence(s, day) : problem ? "Life OS cannot look at the disk." : "Getting the last look"}</p>
   </div>
   <div class="acts rise" style="--d: 80ms">
-    {#if s && s.disks.length > 1}<Segmented options={s.disks.map((d) => ({ v: d.id, label: d.name && d.name.length < 15 ? `${d.name} (${d.id})` : d.id }))} value={disk} label="Disk" onchange={change} />{/if}
-    {#if s && !phone}{#if busy}<button class="btn" onclick={halt}>Stop looking</button>{:else if s.at || s.part || open}<button class="btn" class:pri={!s.at} onclick={start}>Look again</button>{/if}{/if}
+    {#if s && s.disks.length > 1}<Segmented options={s.disks.map((d) => ({ v: d.id, label: d.name && d.name.length < 15 ? `${d.name} (${d.id})` : d.id }))} value={next || disk} label="Disk" onchange={change} />{/if}
+    {#if s && !phone}{#if busy}<button class="btn" onclick={halt}>Stop</button>{:else if s.at || s.part || open}<button class="btn" class:pri={!s.at} onclick={start}>Check again</button>{/if}{/if}
   </div>
   <HeadArt name="empty/storage" />
 </header>
@@ -163,8 +171,8 @@
 {#snippet over(p: Piece)}<i style:left="{p.from * 100}%" style:width="{(p.to - p.from) * 100}%" use:tip={p.key === "free" ? "" : `${p.name}, ${room(p.size)}`}></i>{/snippet}
 
 {#if s && one}
-  <section class="card disk rise" style="--d: 90ms" aria-label="The whole disk" data-tell="The whole disk: what is on it, and what is free.">
-    <div class="nums"><p><b>{room(one.free)}</b> free</p><p class="right">{room(one.total - one.free)} in use</p></div>
+  <section class="card disk rise" style="--d: 90ms" aria-label="The whole disk">
+    <div class="nums"><p><b>{room(one.free)}</b> free of {room(one.total)}</p><p class="right">{room(one.total - one.free)} in use</p></div>
     <div class="bar" data-still>
       {#each bar as p (p.key)}
         {@const cut = `inset(0 calc(${((1 - p.to) * 100).toFixed(3)}% + 1px) 0 calc(${(p.from * 100).toFixed(3)}% + 1px) round 4px)`}
@@ -180,7 +188,7 @@
   </section>
 
   {#if open}
-    <section class="card picture rise" style="--d: 110ms" aria-label="What is on it" data-tell="Each block is as large as the room it takes.">
+    <section class="card picture rise" style="--d: 110ms" aria-label="What is on it">
       <div class="path">
         <button class="up" aria-label="One folder up" disabled={open.way.length < 2} onclick={up}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg></button>
         <nav class="nobar" aria-label="Where you are" use:end={open.way.length}><ol>
@@ -194,7 +202,7 @@
         <BlockMap {disk} {open} live={growing} onopen={(i) => visit(i.chain!)} onitem={show} onfew={(list, at, point) => (few = { list, at, point })} onup={up} onnear={ready} />
       {:else}<div class="empty" in:fade={{ duration: 200 }}>{growing ? "The first blocks come in a moment." : "Nothing in here takes room on this disk."}</div>{/if}
       <p class="said" role="status">
-        {#if said}<span in:fade={{ duration: 200 }}>{said}</span>
+        {#if said}<span in:fade={{ duration: 200 }}>{said} {#if freed}<a href="/pc/bin">Empty the bin to get {room(freed)} back</a>{/if}</span>
         {:else if moving}<span in:fade={{ duration: 200 }}>Moving it to the Recycle Bin</span>
         {:else if ofApps(opened)}<span>An app goes through the Apps page. <a href="/pc/apps">Open Apps</a></span>
         {:else if !phone}<span class="soft">A press opens a block. A right click shows what it can do.</span>{/if}
@@ -202,7 +210,7 @@
     </section>
   {:else if s.looking}<section class="card picture"><Skeleton id="pc.storage.map" h={420} lines={7} /></section>
   {:else}
-    <section class="card first rise" style="--d: 110ms" data-tell="A look shows where the room on the disk goes.">
+    <section class="card first rise" style="--d: 110ms">
       <h2>No look at this disk yet</h2>
       <p>{phone ? "Start one in Life OS on the laptop. Then the picture is here too." : `Life OS reads the list of each folder and opens no file. ${s.charger ? "" : "On the charger it does that by itself. "}You can use the laptop meanwhile, and stop it at any time.`}</p>
       {#if !phone}<button class="btn pri" onclick={start}>Look now</button>{/if}
@@ -231,7 +239,7 @@
       {#if i.chain !== null && !i.closed}<button class="li" onclick={() => visit(i.chain!)}>Open it here</button>{/if}
       {#if !phone}
         {#if i.path}<button class="li" onclick={() => reveal(i)}>Show in folder</button>{/if}
-        {#if ofApps(i.block) && (i.app || !i.path)}<a class="li" href="/pc/apps">See it in Apps</a>{/if}
+        {#if ofApps(i.block) && (i.app || !i.path)}<a class="li" href={inApps(i)}>{i.app ? "See it in Apps" : "Open Apps"}</a>{/if}
         {#if !i.why}<button class="li" disabled={m.step === "wait" || !!moving} onclick={() => question(m)}>{m.step === "wait" ? "Looking at it" : "Move to the Recycle Bin"}</button>
         {:else if i.path}<p class="why">It cannot go to the Recycle Bin. {i.why}</p>{/if}
       {/if}

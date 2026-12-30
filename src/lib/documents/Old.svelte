@@ -54,5 +54,5 @@
   b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
   span { flex: none; margin-right: 4px; font-size: 14px; color: var(--ink-soft); }
   span.near { font-weight: 600; color: var(--accent); }
-  @media (max-width: 720px) { .btn { min-height: 44px; } }
+  @media (max-width: 720px) { .btn { min-height: 44px; } li { flex-wrap: wrap; padding: 8px 0; } b { flex: 1 1 60%; } }
 </style>

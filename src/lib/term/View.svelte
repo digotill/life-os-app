@@ -7,15 +7,28 @@
   import { onBack } from "$lib/ui/back";
   import Select from "$lib/ui/Select.svelte";
   import { APPS, codeFolders, nameOf, short, type App } from "./term-logic";
-  import { apps, end, leave, right, stands, start, term } from "./term.svelte";
+  import { apps, end, leave, pick, right, stands, start, term } from "./term.svelte";
 
   const WHERE = "make.folder"; // the same choice as in OpenIn
+  const LAST = "term.app"; // the program that was opened last
   let again = $state(false); // the last talk in that folder goes on
   let have = $state<Record<App, boolean>>(), failed = $state("");
   let folder = $state(localStorage.getItem(WHERE) ?? "");
   const folders = $derived(codeFolders(prefs.makeFolders)), at = $derived(folders.includes(folder) ? folder : (folders[0] ?? ""));
   const twice = $derived(new Set(folders.map(short)).size < folders.length);
   const here = $derived(have ? APPS.filter((a) => have![a.id]) : []);
+  const last = $derived(here.find((a) => a.id === localStorage.getItem(LAST)) ?? here[0]);
+  const none = $derived(have ? APPS.filter((a) => !have![a.id]) : []);
+  let picking = $state(false);
+  const choose = (f: string) => { folder = f; localStorage.setItem(WHERE, f); };
+  /** Opens a program at once. Without a folder, or for `other` one, he picks it first. */
+  async function open(app: App, other = !at) {
+    if (picking || term.starting) return;
+    let to: string | undefined = at;
+    if (other) { picking = true; to = await pick(); picking = false; if (!to) return; choose(to); }
+    localStorage.setItem(LAST, app);
+    start(app, to, again && !other);
+  }
   const look = () => { failed = ""; apps().then((a) => (have = a), (e) => (failed = String(e))); };
   $effect(() => { untrack(look); });
   closes(() => true, leave);
@@ -39,27 +52,30 @@
       <button class="btn sm" onclick={() => start(term.app, term.folder)}>Start again</button>
     {/if}
   </header>
-  {#if term.problem}<p class="problem" role="alert">{term.problem}</p>{/if}
-  <div class="card termpane" class:off={!term.was} data-scheme="dark" data-tell="The program itself, at work in your folder.">
+  {#if term.problem && term.was}<p class="problem" role="alert">{term.problem}</p>{/if}
+  <div class="card termpane" class:off={!term.was} data-scheme="dark">
     {#if term.was}<!-- svelte-ignore a11y_no_static_element_interactions --><div class="screen" use:stands use:own oncontextmenu={right}></div>{/if}
   </div>
   {#if !term.was}
-    <section class="card pick" data-tell="Choose a folder and the program that starts in it.">
-      <h2>Work on code in here</h2>
-      <p class="soft">It can change files and run anything on this laptop, with your rights. It starts in the folder you choose. Closing Life OS ends it.</p>
+    <section class="card pick">
+      <h2>Have something built or changed</h2>
+      <p>Tell Claude Code or OpenCode what you want, such as "make me a website". They do the work in the folder you pick.</p>
       {#if failed}<p class="problem" role="alert">{failed}</p><button class="btn sm" onclick={look}>Try again</button>
       {:else if !have}<div class="room" aria-hidden="true"></div>
       {:else if !here.length}<p>Neither Claude Code nor OpenCode is on this laptop. Install one, then look again.</p><button class="btn sm" onclick={look}>Look again</button>
-      {:else if !at}<a class="btn" href="/jarvis#s-make">Choose a folder first</a>
       {:else}
+        {#if term.problem}<p class="problem" role="alert">{term.problem}</p>{/if}
+        {#if at}
         <div class="row">
           <span class="soft">Folder</span>
-          {#if folders.length > 1}<Select class="sm" label="Folder" value={at} options={folders.map((f) => ({ value: f, label: twice ? f : short(f) }))} onchange={(f) => { folder = f; localStorage.setItem(WHERE, f); }} />
+          {#if folders.length > 1}<Select class="sm" label="Folder" value={at} options={folders.map((f) => ({ value: f, label: twice ? f : short(f) }))} onchange={choose} />
           {:else}<span class="where">{short(at)}</span>{/if}
-          <a class="btn sm" href="/jarvis#s-make">Other folders</a>
+          <button class="btn sm" disabled={picking || term.starting} onclick={() => open(last.id, true)}>Pick another folder</button>
         </div>
-        <div class="row">{#each here as a, i (a.id)}<button class="btn" class:pri={!i} disabled={term.starting} onclick={() => start(a.id, at, again)}>Start {a.name}</button>{/each}
-          <label class="soft again"><input type="checkbox" bind:checked={again} />Go on from last time</label></div>
+        {:else if !term.problem}<p class="soft">First you pick a folder. Take one that holds only the work, not all of OneDrive.</p>{/if}
+        <div class="row">{#each here as a, i (a.id)}<button class="btn" class:pri={!i} disabled={picking || term.starting} onclick={() => open(a.id)}>{at ? "Open" : "Pick a folder for"} {a.name}</button>{/each}
+          {#if at}<label class="soft again"><input type="checkbox" bind:checked={again} />Go on from last time</label>{/if}</div>
+        <p class="soft">They can change files and run programs on this laptop.{#if none.length}{" "}{none[0].name} is not on this laptop.{/if}</p>
       {/if}
     </section>
   {/if}

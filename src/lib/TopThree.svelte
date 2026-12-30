@@ -241,7 +241,7 @@
   }
 </script>
 
-<section class={bare ? "bare" : "card top"} data-tell="Your three main things; drag them into your order.">
+<section class={bare ? "bare" : "card top"}>
   {#if !bare}<header>
     <h2>Top 3</h2>
     {#if items.length}

@@ -1,8 +1,10 @@
 // The sums of the Money page add up: start plus in minus out is the end. All lines are made up. Run: npm test.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { books, coming, doubts, equation, estimate, goesTo, isSaver, nextDue, passed, place, planned, repeats, typed, where } from "../src/lib/money/books.ts";
-import { byMonth, daysIn, flow } from "../src/lib/money/money-logic.ts";
+import { books, brand, coming, doubts, equation, estimate, goesTo, isSaver, lasting, maybePay, nextDue, notHis, passed, place, repeats, typed, until, where } from "../src/lib/money/books.ts";
+import { comes } from "../src/lib/money/back.ts";
+import { mains, others, printed } from "../src/lib/money/papers.ts";
+import { byMonth, carried, daysIn, flow, listTx } from "../src/lib/money/money-logic.ts";
 
 const tx = (date, amount, desc, cat = "") => ({ line: 0, raw: "", date, amount, desc, cat });
 const today = "2026-12-10";
@@ -77,7 +79,6 @@ test("savings are the last typed amount and each payment after that day", () => 
 test("where most of each kind went", () => {
   const txs = [tx("2026-12-01", -900, "HOME LET", "Rent"), tx("2026-12-02", -50, "VIS LAMP SHOP 3372", "Shopping"), tx("2026-12-03", -20, "VIS LAMP SHOP 1", "Shopping"), tx("2026-12-03", -30, "KIOSK", "Shopping")];
   assert.deepEqual(where(txs, [{ name: "Shopping", amount: 100 }, { name: "Rent", amount: 900 }]), [{ name: "Rent", text: "all at HOME LET" }, { name: "Shopping", text: "mostly at LAMP SHOP, 2 times" }]);
-  assert.ok(planned({ name: "GYM CLUB", cat: "" }, { bills: [{ name: "gym" }] }) && !planned({ name: "CURRENT GOODS", cat: "" }, { bills: [{ name: "Rent" }] }));
 });
 
 test("what does not add up says so, and no month in doubt gives a number as sure", () => {
@@ -136,7 +137,7 @@ test("payments that come back each month", () => {
 });
 
 test("the interest of the savings does not break the balance, and what passed on is in it", () => {
-  const more = [tx("2026-09-14", 300, "AUNT", "Passed on"), tx("2026-09-15", -300, "NORTH FUND", "Passed on"), tx("2026-09-30", 3.21, "INTEREST SAVER", "Savings interest"), tx("2026-11-28", 40, "AUNT", "Passed on"), tx("2026-12-02", -40, "NORTH FUND", "Passed on")];
+  const more = [tx("2026-09-14", 300, "PAYER", "Passed on"), tx("2026-09-15", -300, "NORTH FUND", "Passed on"), tx("2026-09-30", 3.21, "INTEREST SAVER", "Savings interest"), tx("2026-11-28", 40, "PAYER", "Passed on"), tx("2026-12-02", -40, "NORTH FUND", "Passed on")];
   const all = [...lines, ...more], b = books(all, ends({ "2026-09": 770, "2026-11": 650.01 }), today);
   assert.deepEqual([b.get("2026-09").state, b.get("2026-11").state, b.get("2026-12").end], ["checked", "checked", 598.01]);
   addsUp(b, all);
@@ -156,4 +157,82 @@ test("a balance with the mark of savings stands apart, whatever its name is", ()
 test("the next day of a payment that comes back", () => {
   assert.deepEqual([nextDue("2026-12-05", "2026-12-27"), nextDue("2026-11-28", "2026-12-27"), nextDue("2026-11-20", "2026-12-27"), nextDue("2026-11-27", "2026-12-27")], ["2027-01-05", "2026-12-28", "2027-01-20", "2026-12-27"]);
   assert.equal(nextDue("2027-01-31", "2027-02-02"), "2027-02-28", "a short month has its last day");
+});
+
+const sub = (desc, days, sum = 5, cat = "Subscriptions") => days.map((d) => tx(d, -sum, desc, cat));
+test("a payment that did not come this month is gone, and is forgotten after some weeks", () => {
+  const at = (end) => repeats([...sub("PARCEL PRIME", ["2026-09-05", "2026-10-05", "2026-11-05"]), tx(end, -1, "SHOP")]).map((r) => [r.name, r.gone]);
+  assert.deepEqual([at("2026-12-10"), at("2026-12-14"), at("2027-02-28")], [[["PARCEL PRIME", false]], [["PARCEL PRIME", true]], []]);
+});
+
+test("a subscription shows from its second payment, beside others at the same place, and once a year is no month", () => {
+  const all = [...sub("BOT APP", ["2026-10-12", "2026-11-12", "2026-12-12"], 18), ...sub("BOT APP", ["2026-11-20", "2026-12-01"], 5), ...sub("WORD APP", ["2026-11-14", "2026-12-14"]), ...sub("ONCE", ["2026-12-01"]), ...sub("CLUB", ["2025-06-10", "2026-06-11"], 200, "Gym")];
+  assert.deepEqual(repeats(all).map((r) => [r.name, r.amount, r.every, r.since]), [["CLUB", 200, "every year", "2025-06-10"], ["BOT APP", 18, "every month", "2026-10-12"], ["WORD APP", 5, "every month", "2026-11-14"]]);
+});
+
+test("bills and what the lines show are one list, with what is gone apart", () => {
+  const all = [...sub("VIEWTUBE EXTRA", ["2026-10-20", "2026-11-20"], 13), ...sub("PARCEL PRIME", ["2026-09-05", "2026-10-05"], 9), ...sub("BOT APP", ["2026-11-01", "2026-12-01"], 18), tx("2026-12-02", -30, "GYM CLUB", "Health")];
+  const bills = [{ line: 1, raw: "", name: "Phone", amount: 20, day: 5, group: "" }, { line: 2, raw: "", name: "Gym", amount: 30, day: 2, group: "" }, { line: 3, raw: "", name: "Course", amount: 240, day: 28, group: "", every: "every year", next: "2026-09-28" }, { line: 4, raw: "", name: "Video", amount: 13, day: 20, group: "", words: "VIEWTUBE EXTRA" }];
+  const of = (back) => comes({ income: [], bills, plan: [], savings: 0, back }, repeats(all), all, "2026-12-10");
+  const a = of([]);
+  assert.deepEqual(a.list.map((c) => [c.name, c.on, c.last]), [["Video", "2026-12-20", "2026-11-20"], ["Bot App", "2027-01-01", "2026-12-01"], ["Gym", "2027-01-02", "2026-12-02"], ["Phone", "2027-01-05", ""], ["Course", "2027-09-28", ""]]);
+  assert.deepEqual([a.gone.map((c) => c.name), a.month], [["Parcel Prime"], 13 + 18 + 30 + 20 + 20]);
+  assert.deepEqual(a.bills.map((b) => b.name), ["Phone", "Gym", "Course", "Video", "Bot App"], "as comes.rs");
+  const word = (name, what, date) => [{ line: 9, raw: "", name, what, date }];
+  assert.deepEqual(of(word("Parcel prime", "keep", "2026-12-09")).list.find((c) => c.name === "Parcel Prime")?.missed, true);
+  assert.deepEqual(of(word("BOT APP", "stop", "2026-12-09")).gone.map((c) => c.name), ["Bot App", "Parcel Prime"]);
+  assert.equal(of(word("BOT APP", "stop", "2026-11-09")).list.find((c) => c.name === "Bot App")?.again, true, "paid after he said that it is gone");
+});
+
+test("statements tell the balance of each account, and which one Money is of", () => {
+  const f = (account, to, end, more = {}) => ({ account, from: to, to, end, lines: 9, saver: false, mine: false, bad: false, ...more }), p = (fact, i) => ({ id: String(i), name: "a.pdf", kept: true, fact });
+  const papers = [f("Everyday", "2026-11-15", 80, { mine: true }), f("Everyday", "2026-12-15", 90), f("Student", "2026-11-20", 7), f("Student", "2026-12-12", 12.5), f("Pot", "2026-12-01", 400, { saver: true }), f("Card", "2026-12-01", null), undefined].map(p);
+  assert.deepEqual(mains(papers), ["Everyday"]);
+  assert.deepEqual(others(papers, "2026-12-31").map((o) => [o.name, o.amount, o.saver]), [["Pot", 400, true], ["Student", 12.5, false]]);
+  assert.deepEqual(others(papers, "2026-11-30").map((o) => o.amount), [7]);
+  assert.deepEqual(printed(papers, [{ date: "2026-12-15", amount: 91, inside: true }]).map((x) => [x.date, x.amount]), [["2026-11-15", 80], ["2026-12-15", 91]], "what he typed stands");
+});
+
+test("what is new in a name each month does not hide a subscription, and money back ends it", () => {
+  assert.deepEqual(["VIS INT'L 0012345678 BRAINY* HELPER CARDIFF 4", "VIS INT'L …678 BRAINY* HELPER CARDIFF 4", "VIS Parcel Prime*2K4RT7 parcel.example/pm", "VIS RIDER *ONE MEMBER", "7 STARS BAR", "CR"].map(brand), ["BRAINY* HELPER CARDIFF", "BRAINY* HELPER CARDIFF", "Parcel Prime", "RIDER *ONE MEMBER", "7 STARS BAR", "CR"]);
+  const all = [...sub("VIS Parcel Prime*2K4RT7 parcel.example/pm", ["2026-10-30"], 9), ...sub("VIS Parcel Prime*QWERTY parcel.example/pm", ["2026-11-30"], 9), ...sub("VIS INT'L …678 BRAINY* HELPER CARDIFF 4", ["2026-11-04"], 18), ...sub("VIS INT'L …321 BRAINY* HELPER CARDIFF 4", ["2026-12-04"], 22)];
+  const of = (more) => { const l = [...all, ...more]; const c = comes({ income: [], bills: [], plan: [], savings: 0, back: [] }, repeats(l), l, "2026-12-16"); return [c.list.map((x) => x.name), c.gone.map((x) => x.name)]; };
+  assert.deepEqual(of([]), [["Parcel Prime", "Brainy Helper Cardiff"], []]);
+  assert.deepEqual(of([tx("2026-12-08", 9, "CR PARCEL PRIME", "Refund: Subscriptions")]), [["Brainy Helper Cardiff"], ["Parcel Prime"]]);
+});
+
+test("money marked as passed on is offered as savings, and pay marked as a move as income", () => {
+  const sjf = { name: "St. Jonas's Fund", months: [] }, l = [tx("2026-11-09", -300, "DD SJF", "Passed on"), tx("2026-12-07", -300, "DD SJF", "Passed on"), tx("2026-12-07", -300, "DD SJF", "Savings"), tx("2026-12-08", -20, "OTHER", "Passed on")];
+  assert.deepEqual([notHis(sjf, l).total, notHis(sjf, l).words, notHis(sjf, l.slice(2))], [600, "SJF", null]);
+  const pay = ["2026-09-30", "2026-10-30", "2026-11-30"].map((d) => tx(d, 300, "CR EXAMPLE Ltd Salary PAID", "Transfers")), now = tx("2026-12-16", -1, "SHOP"), of = (list, said = []) => maybePay([...list, now], said, "2026-12-20");
+  assert.deepEqual([of(pay).name, of(pay).amount, of(pay).words], ["EXAMPLE Ltd", 300, "EXAMPLE Ltd Salary PAID"]);
+  assert.deepEqual([of(pay.slice(1)), of(pay, ["example ltd salary paid"]), of(pay.map((t) => ({ ...t, cat: "Job" })))], [null, null, null]);
+});
+
+test("a payment in cash is spent, and is in no balance and no statement", () => {
+  const l = [tx("2026-11-01", -10, "SHOP", "Groceries"), { ...tx("2026-12-20", -5, "Coffee", "Eating out"), cash: true }], p = [{ date: "2026-10-31", amount: 100, inside: false }];
+  assert.equal(books(l, p, "2026-12-28").get("2026-11").end, 90);
+  assert.equal(until(l, "2026-12-28"), "2026-11-01", "the bank lines go on to the last one of the bank");
+  assert.deepEqual(listTx(l, "supermarket", "").map((t) => t.desc), ["SHOP"]);
+  assert.deepEqual([listTx(l, "restaur", "").length, listTx(l, "cash", "").length, listTx(l, "", "", false, true)[0].desc], [1, 1, "SHOP"]);
+});
+
+test("what a month leaves of its limit goes to the next, once its lines are whole", () => {
+  const p = { income: [], bills: [], plan: [{ line: 0, raw: "", name: "Fun", amount: 100 }], savings: 0, back: [] }, l = [tx("2026-11-02", -1, "A", "Fun"), tx("2026-12-31", -40, "A", "Fun"), tx("2027-01-31", -130, "A", "Fun"), tx("2027-02-28", -400, "A", "Fun")];
+  const at = (m, until = "2027-02-28") => carried(p, byMonth(l), null, 0, m, until);
+  assert.deepEqual([at("2026-12"), at("2027-01"), at("2027-02"), at("2027-03")], [0, 60, 30, 0]);
+  assert.equal(at("2027-01", "2026-12-27"), 0, "the last days have no lines yet");
+  assert.equal(carried(p, byMonth(l), null, 300, "2027-01", "2027-02-28"), 260, "with a year of income the limit is a twelfth");
+});
+
+test("until when the money lasts, and whether the student payment comes first", () => {
+  const l = [tx("2026-11-01", -5, "A", "Fun"), tx("2026-12-10", -300, "A", "Fun"), tx("2026-12-28", -20, "A", "Fun"), tx("2026-12-28", 20, "A", "Refund: Fun")];
+  const loan = (next) => [{ name: "Loan", amount: 1500, every: "3 times a year", next, year: 4500, found: true, last: "" }], of = (held, next, more = []) => lasting(l, [], [...loan(next), ...more], held, "2026-12-28", "2026-12-28");
+  assert.deepEqual(of(200, "2027-01-11"), { end: "2027-01-17", next: "2027-01-11", less: 0 }, "£10 a day");
+  assert.deepEqual(of(70, "2027-01-11"), { end: "2027-01-04", next: "2027-01-11", less: 5 });
+  assert.equal(of(70, "2027-01-11", [{ name: "Job", amount: 400, every: "every month", next: "", year: 4800, found: true, last: "" }]).end, "", "the pay of each month is more than that");
+  const pot = [...l, tx("2026-12-20", -232, "POT", "Savings")];
+  assert.equal(lasting(pot, [], loan("2027-01-11"), 200, "2026-12-28", "2026-12-28").end, "2027-01-11", "£4 a day goes into savings, over the 58 days of lines");
+  assert.equal(lasting(l.slice(1), [], [], 200, "2026-12-28", "2026-12-28"), null, "less than 30 days of lines");
+  assert.equal(lasting(l, [], [], 200, "2026-12-28", "2027-03-01"), null, "old lines tell nothing of today");
 });

@@ -16,18 +16,20 @@ const fn src(at: &'static str, name: &'static str, words: &'static str, route: &
 static SOURCES: &[Source] = &[
     src("journal/", "Journal", "journal diary diario", "/journal", false),
     src("notes/", "Notes", "note nota", "/notes", false),
+    src("brain-dump/", "Brain dump", "brain dump mind", "/plan/dump", false),
     src("lists/", "Lists", "list lista", "/notes/lists", true),
+    src("sections/", "Sections", "section page seccao", "/own", true),
     src("people.md", "People", "birthdays birthday person pessoa", "/people", true),
     src("people/", "People", "birthdays birthday person pessoa", "/people", false),
-    src("papers.md", "Papers", "paper passport document documento papel", "/plan/documents", true),
-    src("goals/", "Goals", "goal step meta", "/plan/goals", false),
-    src("trips/", "Travel", "trip travel viagem", "/plan/travel", false),
+    src("papers.md", "Papers", "paper passport document documento papel", "/photos/albums/documents", true),
+    src("projects/", "Projects", "project goal step task projeto meta", "/plan/projects", false), // the big goals of before are projects
+    src("trips/", "Travel", "trip travel viagem", "/travel", false),
     src("todo.md", "To-do", "todo task tarefa", "/plan/todo", true),
     src("inbox.md", "To-do", "todo task tarefa", "/plan/todo", true),
     src("today/", "Overview", "today todo task tarefa", "/", true),
     src("media/watched.md", "Watched", "watch film series", "/media/watch", true),
     src("media/read.md", "Read", "read manga comic", "/media/read", true),
-    src("media/played.md", "Played", "play game jogo", "/media/games", true),
+    src("media/played.md", "Played", "play game jogo", "/games", true),
     src("money/", "Money", "money dinheiro", "/money", true),
 ];
 static LEARNING: Source = src("learning", "Learning", "learn study lesson course aula", "/learning", true);
@@ -95,7 +97,7 @@ fn words(text: &str) -> Vec<Word> { runs(text).into_iter().filter_map(|(a, b)| w
 
 // ---- Files into lines ----
 
-fn iso(s: &str) -> Option<NaiveDate> { NaiveDate::parse_from_str(s, "%Y-%m-%d").ok() }
+fn iso(s: &str) -> Option<NaiveDate> { NaiveDate::parse_from_str(s, "%Y-%m-%d").ok().filter(crate::notes::real) }
 /// Every `2026-12-17` in the text.
 fn dates(t: &str) -> impl Iterator<Item = NaiveDate> + '_ {
     t.split(|c: char| !c.is_ascii_digit() && c != '-').filter(|x| x.len() == 10).filter_map(iso)
@@ -125,7 +127,7 @@ fn parse(file: &str, src: &'static Source, text: &str, edited: NaiveDate) -> Doc
         if let Some(h) = l.strip_prefix("# ") { if title.is_empty() { title = h.trim().into(); } continue; }
         if l.starts_with('#') { section = words(l); continue; }
         let it = item(l);
-        if l.is_empty() || l.starts_with("Pinned:") || (src.rows && it.is_none()) || crate::media::book_line(file, l) { continue; } // a row file explains itself in plain text above the rows
+        if l.is_empty() || l.starts_with("Pinned:") || l.starts_with(crate::goals::FROM) || (src.rows && it.is_none()) || crate::media::book_line(file, l) { continue; } // a row file explains itself in plain text above the rows
         let (mut t, mut done) = (it.unwrap_or(l).to_string(), None);
         if t.starts_with('[') { if let Some(x) = todo_line(&t) { (t, done) = (x.text, Some(x.done)); } }
         if t.split_once('.').is_some_and(|(n, _)| !n.is_empty() && n.len() < 3 && n.bytes().all(|b| b.is_ascii_digit())) { t = t.split_once('.').unwrap().1.trim().into(); }
@@ -451,7 +453,7 @@ fn passage(q: &Query, s: &Scored, sure: bool) -> Passage {
     let beside = |j: Option<usize>| j.filter(|_| !doc.src.rows).and_then(|j| doc.units.get(j)).map(|u| u.text.clone()).unwrap_or_default();
     let date = u.date.or(Some(doc.edited).filter(|d| *d != NaiveDate::MIN));
     Passage {
-        file: doc.file.clone(), line: u.line, route: doc.src.route.into(), source: doc.src.name.into(), title: doc.title.clone(),
+        file: doc.file.clone(), line: u.line, route: if doc.src.at == "sections/" { crate::search::opens(&doc.file, "", "") } else { doc.src.route.into() }, source: doc.src.name.into(), title: doc.title.clone(),
         date: date.map(|d| d.to_string()).unwrap_or_default(), edited: u.date.is_none(), done: u.done,
         before: beside(s.at.checked_sub(1)), parts, after: beside(Some(s.at + 1)),
         find: if !u.find.is_empty() { u.find.clone() } else if doc.src.rows { u.text.split(" · ").nth(if q.money && doc.src.name == "Money" { 2 } else { 0 }).unwrap_or("").into() } else { find }, score: s.rank, sure: sure && s.cover >= SURE,
@@ -470,7 +472,7 @@ fn examples(ix: &Index, today: NaiveDate) -> Vec<String> {
         docs.iter().filter(|d| d.src.at == "trips/").filter_map(|d| Some((d.units.iter().filter_map(|u| u.date).min().filter(|x| *x >= today)?, d))).min_by_key(|x| x.0).map(|(_, d)| format!("When is {}?", d.title)),
         first("notes/").map(|d| format!("What is in {}?", d.title)),
         first("media/watched.md").map(|_| "What was the last film I watched?".into()),
-        first("goals/").map(|d| format!("What did I plan for {}?", d.title)),
+        first("projects/").map(|d| format!("What did I plan for {}?", d.title)),
         Some("What did I do last week?".into()),
     ].into_iter().flatten().filter(|q| answer(ix, q, today).first().is_some_and(|h| h.sure)).take(4).collect()
 }
@@ -517,7 +519,7 @@ mod tests {
         ("notes/Side business ideas.md", "# Side business ideas\n\nSmall run of printed planners.\nAsk Priya about packaging.\n"),
         ("notes/archive/Old flat.md", "# Old flat\n\nThe landlord was Mr Okafor.\n"),
         ("lists/Restaurants to try.md", "# Restaurants to try\n\n- [ ] Padella\n- [x] Dishoom\n"),
-        ("goals/Run my first 10k.md", "# Run my first 10k\n\nArea: Health\nBy: 2027-02-17\n\n## Steps\n\n- [x] Buy running shoes (2026-12-01)\n- [ ] Sign up for the race (2026-12-28)\n"),
+        ("projects/Run my first 10k.md", "# Run my first 10k\n\nArea: Health\nDue: 2027-02-17\n\n## Steps\n\n- [x] Buy running shoes (2026-12-01)\n- [ ] Sign up for the race (2026-12-28)\n\nFrom: goals/Run.md\n"),
         ("trips/Lisbon long weekend.md", "# Lisbon long weekend\n\nFrom: 2027-01-06\nTo: 2027-01-09\n\n## Packing\n\n- [ ] Passport\n\n## Plan\n\nFri: tram 28 and Alfama\n"),
         ("todo.md", "# To-do\n\n- [ ] Pay car tax (2027-01-10)\n- [x] Call the plumber (2026-12-15)\n"),
         ("today/2026-12-20.md", "# Sunday\n\n## Habits\n\n- [x] Meditate\n- [ ] Stretch\n"),
@@ -678,4 +680,19 @@ mod tests {
         assert_ne!(word("same").unwrap().s, word("Sam").unwrap().s);
         assert_eq!(words("Maya's Wi-Fi, é").iter().map(|w| w.w.as_str()).collect::<Vec<_>>(), ["maya", "wi", "fi", "wifi"]);
     }
+}
+
+/// For fuzz.rs: what this module does with the text of a file.
+#[cfg(test)]
+pub(crate) fn shake(g: &mut crate::fuzz::Gen, t: &str) {
+    let (w, x) = (g.word(), g.word());
+    let today = NaiveDate::from_ymd_opt(2026, 12, 20).unwrap();
+    g.run("words", || { folded(&w); stem(&w); words(&w); });
+    let mut ix = Index::new();
+    for s in [&SOURCES[0], &SOURCES[3], &SOURCES[8]] {
+        let Some(d) = g.run("parse", || parse("a.md", s, t, today)) else { continue };
+        ix.insert(s.at.into(), (SystemTime::UNIX_EPOCH, 0, d));
+    }
+    for q in [format!("when did I see {w}"), format!("{x} last year"), "how much did I spend in December".into(), w.clone()] { g.run("answer", || answer(&ix, &q, today).len()); }
+    g.run("examples", || examples(&ix, today).len());
 }

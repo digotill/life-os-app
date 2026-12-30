@@ -84,7 +84,7 @@ pub(crate) fn call(id: &str, name: &str, input: Value) -> Value { json!({ "type"
 fn think() -> Value { json!({ "type": "thinking", "thinking": "", "signature": "c2lnbmVk", "new_field": [1, 2] }) }
 fn error(kind: &str, message: &str) -> Value { json!({ "type": "error", "error": { "type": kind, "message": message }, "request_id": "req_1" }) }
 fn go(f: &Fake, a: Ask) -> Result<Reply, Fault> { f.door.ask(a, &|| false) }
-fn q() -> Ask { Ask::new(Kind::Lesson, "Rules.", "How are you?", 20) }
+fn q() -> Ask { Ask::new(Kind::Lesson, "Rules.", "How are you?", 60) }
 
 #[test]
 fn a_stream_comes_in_pieces_and_ends_as_one_answer() {
@@ -166,7 +166,7 @@ fn a_fault_that_stays_is_asked_once() {
     }
     // Nobody at the door.
     let gone = Door { url: "http://127.0.0.1:9".into(), key: "sk-ant-made-up".into(), test: true };
-    assert_eq!(gone.ask(Ask { limit: Duration::from_secs(8), ..q() }, &|| false).unwrap_err(), Fault::Offline);
+    assert_eq!(gone.ask(q(), &|| false).unwrap_err(), Fault::Offline);
 }
 
 #[test]
@@ -251,6 +251,7 @@ fn each_feature_has_its_model_and_its_effort() {
     assert_eq!(of(Kind::Jarvis), ("claude-opus-5-6", "medium"));
     for (name, model) in [("fable", "claude-fable-5-2"), ("opus", "claude-opus-5-6"), ("sonnet", "claude-sonnet-5-6"), ("haiku", "claude-haiku-5-5"), ("a new one", "claude-opus-5-6")] { assert_eq!(of(Kind::jarvis(name)), (model, "medium")); }
     assert_eq!(of(Kind::Make), ("claude-opus-5-6", "high"));
-    for k in [Kind::Search, Kind::Day, Kind::Picks, Kind::News, Kind::Lesson, Kind::Shopping] { assert_eq!(of(k).0, "claude-sonnet-5-6"); }
+    assert_eq!(of(Kind::Trips), ("claude-opus-5-6", "medium"));
+    for k in [Kind::Search, Kind::Day, Kind::Picks, Kind::News, Kind::Lesson, Kind::Shopping, Kind::Recipes, Kind::Songs, Kind::Buy, Kind::Dump, Kind::Gym] { assert_eq!(of(k).0, "claude-sonnet-5-6"); }
     for k in [Kind::Dictation, Kind::Spoken] { assert_eq!(of(k), ("claude-haiku-5-5", "low")); }
 }

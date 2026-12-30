@@ -5,8 +5,10 @@
 //! A title with no picture gets one by itself (`covers.svelte.ts` asks for it). `media\covers\off.md` lists the titles where
 //! the user took the picture off: those never get one again.
 
+pub mod blurb;
 mod brave;
 mod commons;
+mod openverse;
 mod connect;
 pub mod find;
 
@@ -59,7 +61,7 @@ pub fn kind(b: &[u8]) -> Option<&'static str> {
     else { None }
 }
 
-fn dir() -> PathBuf { root().join("media").join("covers") }
+pub(crate) fn dir() -> PathBuf { root().join("media").join("covers") }
 fn slot(slug: &str, wide: bool) -> String { if wide { format!("{slug}.wide") } else { slug.to_string() } }
 
 /// The saved pictures in `dir`, by slug.
@@ -125,7 +127,7 @@ pub(crate) fn fetch(url: &str, max: u64) -> R<Vec<u8>> {
 fn get(url: &str, max: u64, secs: u64) -> R<Vec<u8>> {
     // Always with a lock, also where the search names the old address. So nothing in the home network answers either.
     let url = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://")).ok_or("Only web links work here")?;
-    let ua = if find::OPEN.iter().any(|h| url.starts_with(h)) { foryou::UA } else { UA };
+    let ua = if find::OPEN.iter().any(|h| url.starts_with(h)) || openverse::gave(url) { foryou::UA } else { UA };
     let mut res = AGENT.get(format!("https://{url}")).config().timeout_global(Some(Duration::from_secs(secs))).build().header("User-Agent", ua).call().map_err(net)?;
     res.body_mut().with_config().limit(max).read_to_vec().map_err(|_| "That picture would not download. Try another one.".to_string())
 }
@@ -331,11 +333,15 @@ fn steam_file(item: &Value, kind: &str) -> Option<String> {
 const TALL: &str = "split[a][b];[a]scale=600:900:force_original_aspect_ratio=increase,crop=600:900,boxblur=24:2,eq=brightness=-0.2[bg];[b]scale=600:-2[fg];[bg][fg]overlay=0:(H-h)/2";
 
 /// One picture made from another by ffmpeg, as a JPEG at `out`. False without ffmpeg or when it cannot read it.
+/// A copy of a picture at most `w` wide, as a JPEG. False without ffmpeg, or when it cannot read the picture.
+pub(crate) fn shrink_to(src: &Path, out: &Path, w: u32) -> bool { convert(src, &fit(w), out) }
 fn convert(src: &Path, filter: &str, out: &Path) -> bool {
     let Some(ff) = tool("ffmpeg") else { return false };
     let part = out.with_extension(format!("{}.tmp", std::process::id()));
-    Command::new(ff).args(["-v", "error", "-nostdin", "-y"]).args(crate::convert::ONE_FILE).arg("-i").arg(src).args(["-filter_complex", filter, "-frames:v", "1", "-q:v", "3", "-f", "mjpeg"]).arg(&part)
-        .creation_flags(NO_WINDOW).stdin(Stdio::null()).output().is_ok_and(|o| o.status.success()) && fs::rename(&part, out).is_ok()
+    let ok = Command::new(ff).args(["-v", "error", "-nostdin", "-y"]).args(crate::convert::ONE_FILE).arg("-i").arg(src).args(["-filter_complex", filter, "-frames:v", "1", "-q:v", "3", "-f", "mjpeg"]).arg(&part)
+        .creation_flags(NO_WINDOW).stdin(Stdio::null()).output().is_ok_and(|o| o.status.success()) && fs::rename(&part, out).is_ok();
+    if !ok { let _ = fs::remove_file(&part); } // ffmpeg leaves an empty one when it cannot read the picture
+    ok
 }
 
 /// A copy as small as a poster on the page, for a picture that is not a title's own.
@@ -426,6 +432,12 @@ pub fn cover_save(app: tauri::AppHandle, slug: String, wide: bool, url: String, 
     let f = keep_both(&onedrive(), &dir(), &slug, wide, &bytes, small)?;
     allow(&app, &dir());
     Ok(f)
+}
+
+/// Saves a picture that came by itself, unless one is there by now or the user took it off. Says whether it was saved.
+pub(crate) fn keep_new(slug: &str, bytes: &[u8]) -> R<bool> {
+    if !slug_ok(slug) || taken(&dir(), slug) { return Ok(false); }
+    keep_both(&onedrive(), &dir(), slug, false, bytes, None).map(|_| true)
 }
 
 /// Whether a title may get a poster and a wide picture by itself. A wide one alone can be the cover the user chose, so no poster comes over it.

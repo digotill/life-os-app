@@ -548,7 +548,7 @@ pub fn is_hidden(id: &str) -> bool {
 }
 
 fn shown(calendars: Vec<Calendar>) -> Vec<Calendar> {
-    calendars.into_iter().filter(|c| !is_hidden(&c.id)).collect()
+    calendars.into_iter().filter(|c| !is_hidden(&c.id)).map(|c| Calendar { name: super::book::shown_name(c.name, c.primary), ..c }).collect()
 }
 
 /// Events can be changed in it. Only the owner and those with that right can.

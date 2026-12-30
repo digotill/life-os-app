@@ -13,7 +13,6 @@
   import ThemeCard from "$lib/settings/ThemeCard.svelte";
   import { askAgain } from "$lib/setup/state.svelte";
   import { onPhone } from "$lib/phone";
-  import { startTutorial } from "$lib/tutorial/tutorial.svelte";
 
   const schemes: { v: SchemePick; label: string }[] = [{ v: "light", label: "Light" }, { v: "dark", label: "Dark" }, { v: "auto", label: "Match Windows" }];
   // Each choice shows once, so reaching this page is enough to stop the first-launch redirect.
@@ -54,7 +53,6 @@
     <p class="page-sub rise" style="--d: 70ms">{done} of {list.length} steps done</p>
   </div>
   <div class="acts rise" style="--d: 70ms">
-    <button class="btn" onclick={startTutorial}>Start tutorial</button>
     {#if !onPhone()}<button class="btn" onclick={askAgain}>Set up again</button>{/if}
     <a class="btn" href="/">Back to Overview</a>
   </div>
@@ -63,7 +61,7 @@
 
 {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
 
-<ol class="card steps rise" data-tell="The steps to set up Life OS; press one to do it." style="--d: 120ms">
+<ol class="card steps rise" style="--d: 120ms">
   {#each list as s, i (s.title)}
     <li class:done={s.done} class:wide={s.inline && open[s.title] !== false && (!s.done || open[s.title])}>
       <span class="tick" aria-hidden="true">

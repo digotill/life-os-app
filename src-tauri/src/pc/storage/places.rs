@@ -34,12 +34,18 @@ fn dropbox(info: &str, profile: &str) -> Vec<String> {
     if all.is_empty() { vec![format!(r"{profile}\Dropbox")] } else { all }
 }
 
+/// The Dropbox folders of this laptop.
+pub(crate) fn dropboxes() -> Vec<String> {
+    let var = |n: &str| std::env::var(n).unwrap_or_default();
+    let info = ["LOCALAPPDATA", "APPDATA"].into_iter().find_map(|d| std::fs::read_to_string(format!(r"{}\Dropbox\info.json", var(d))).ok()).unwrap_or_default();
+    dropbox(&info, &var("USERPROFILE"))
+}
+
 pub fn known() -> Known {
     use windows_sys::Win32::UI::Shell::*;
     let var = |n: &str| std::env::var(n).unwrap_or_default();
     let s = |p: PathBuf| p.to_string_lossy().into_owned();
     let (profile, local) = (var("USERPROFILE"), var("LOCALAPPDATA"));
-    let info = [&local, &var("APPDATA")].into_iter().find_map(|d| std::fs::read_to_string(format!(r"{d}\Dropbox\info.json")).ok()).unwrap_or_default();
     let mut programs = vec![var("ProgramFiles"), var("ProgramFiles(x86)"), var("ProgramW6432"), format!(r"{local}\Programs")];
     programs.sort();
     programs.dedup();
@@ -51,7 +57,7 @@ pub fn known() -> Known {
         users: Path::new(&profile).parent().map(|p| s(p.into())).unwrap_or_default(),
         app_data: Path::new(&local).parent().map(|p| s(p.into())).unwrap_or_default(),
         // A OneDrive that is not the place of his files is one more folder that other computers see.
-        dropbox: dropbox(&info, &profile).into_iter().chain(crate::homedir::other_onedrive().map(s)).collect(),
+        dropbox: dropboxes().into_iter().chain(crate::homedir::other_onedrive().map(s)).collect(),
         profile, onedrive: s(crate::library::onedrive()), life: s(crate::notes::root()), life_home: format!(r"{local}\LifeOSDesktop"), life_app: s(app),
         downloads: folder(&FOLDERID_Downloads), documents: folder(&FOLDERID_Documents), desktop: folder(&FOLDERID_Desktop), pictures: folder(&FOLDERID_Pictures), videos: folder(&FOLDERID_Videos), music: folder(&FOLDERID_Music),
         photos: s(crate::photos::photos_dir()), clips: crate::library::gaming("clips").map(s).unwrap_or_default(), shots: crate::library::gaming("shots").map(s).unwrap_or_default(), media: s(crate::library::media_dir()),
@@ -67,6 +73,8 @@ pub fn known() -> Known {
 pub struct Disk { pub id: String, base: String }
 impl Disk {
     pub fn real(letter: &str) -> Disk { Disk { id: letter.into(), base: letter.into() } }
+    /// No disk of this computer, but a folder that a test filled.
+    pub fn made_up(&self) -> bool { self.id != self.base }
     pub fn test(folder: &str) -> Disk { Disk { id: "T:".into(), base: folder.trim_end_matches('\\').into() } }
     /// Where a path of the picture is for Windows.
     pub fn on(&self, path: &str) -> String { let p = if path.get(..2).is_some_and(|d| d.eq_ignore_ascii_case(&self.id)) { &path[2..] } else { path }; if p.is_empty() { format!("{}\\", self.base) } else { format!("{}{p}", self.base) } }

@@ -34,7 +34,7 @@ test("the scroll bar and the page say the same place", () => {
   assert.equal(barAt(0, 800, 800, 600), undefined); // nothing to scroll
   assert.deepEqual(barAt(0, 1600, 800, 600), { h: 300, y: 0, part: 0 });
   assert.deepEqual(barAt(800, 1600, 800, 600), { h: 300, y: 300, part: 1 });
-  const b = barAt(500_000, 1_000_800, 800, 600); // 24,000 photos: the bar stays big enough to hold
+  const b = barAt(500_000, 1_000_800, 800, 600); // 30,000 photos: the bar stays big enough to hold
   assert.deepEqual(b, { h: 48, y: 276, part: 0.5 });
   assert.equal(scrollFor(b.y, b.h, 1_000_800, 800, 600), 500_000);
   assert.equal(scrollFor(-50, 48, 1_000_800, 800, 600), 0);

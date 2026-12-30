@@ -1,6 +1,6 @@
 //! The bin of Life OS (the page Bin, pc/bin.rs, shows it beside the one of Windows): files deleted in Life OS wait in `<OneDrive>\_trash\<day>\` for 7 days, logged in
 //! `_trash\manifest.md` (see `library::trash_move`). Here they are listed and put back. After 7 days a day's
-//! folder goes to the Windows Recycle Bin: Life OS itself never deletes a file for good.
+//! folder goes to the Windows Recycle Bin. Only `empty`, the button "Empty bin" of the page Bin, deletes for good.
 //! Lines deleted in the app (a to-do, a money line, a person) wait here too, as `<file>.lines.json`, and
 //! go back into their file where they were.
 
@@ -123,9 +123,11 @@ impl Went {
 /// The lines that went from `before` to leave `after`, as runs.
 pub fn taken(before: &str, after: &str) -> Taken {
     let a: Vec<&str> = after.lines().collect();
+    // A save leaves out the mark that Notepad puts at the start. That is no change of the first line.
+    let lines = if after.starts_with('\u{feff}') { before } else { before.trim_start_matches('\u{feff}') };
     let (mut j, mut above, mut open) = (0, None::<&str>, false);
     let mut blocks: Vec<Block> = vec![];
-    for l in before.lines() {
+    for l in lines.lines() {
         if j < a.len() && a[j] == l { j += 1; above = Some(l); open = false; continue; }
         match blocks.last_mut() {
             Some(b) if open => b.lines.push(l.into()),
@@ -199,6 +201,7 @@ pub fn moved_in(od: &Path, file: &Path, why: &str, went: Option<Went>, run: impl
         .inspect_err(|_| {
             // A line that came in meanwhile stays.
             let back = match (&after, raw(file)) { (Ok(a), Ok(now)) if now != *a => put_back(&now, &taken(&before, a)).unwrap_or(now), _ => before.clone() };
+            crate::notes::put_over(file);
             let _ = write_atomic(file, &back);
         })
 }
@@ -365,6 +368,7 @@ pub fn old_days<'a>(names: impl IntoIterator<Item = &'a str>, today: chrono::Nai
     }).map(String::from).collect()
 }
 
+static CLEARING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 /// Sends day folders older than 7 days to the Windows Recycle Bin. Runs behind the list when the bin is opened.
 fn clear_old(od: &Path) {
     let trash = od.join("_trash");
@@ -381,6 +385,29 @@ fn away(p: &Path, go: &dyn Fn(&Path) -> bool) {
     if go(p) || !p.is_dir() || is_tool(p) { return; }
     for e in fs::read_dir(p).into_iter().flatten().flatten() { away(&e.path(), go); }
     let _ = fs::remove_dir(p); // an empty one only
+}
+
+/// Deletes for good all that waits in the bin of Life OS and in that of the review. Only the page Bin asks for it, after its question.
+pub(crate) fn empty() {
+    let _one = CLEARING.lock().unwrap_or_else(|e| e.into_inner()); // a day on its way to Windows arrives first, so it goes from there
+    empty_in(&onedrive());
+    if may_see_away() { empty_in(&crate::review::folder()); crate::review::changed(); }
+}
+/// The days go, also what no line of the log names. The log stays: the next delete writes on in it, and it lists only what is there.
+fn empty_in(od: &Path) {
+    let _saving = saving();
+    for e in fs::read_dir(od.join("_trash")).into_iter().flatten().flatten() {
+        if chrono::NaiveDate::parse_from_str(&e.file_name().to_string_lossy(), "%Y-%m-%d").is_ok() { wipe(&e.path()); }
+    }
+}
+/// Deletes for good, as far as Windows lets it: what another program holds stays. A link goes, and not what it leads to.
+pub(crate) fn wipe(p: &Path) {
+    let Ok(m) = fs::symlink_metadata(p) else { return };
+    if m.is_dir() { for e in fs::read_dir(p).into_iter().flatten().flatten() { wipe(&e.path()); } }
+    let mut may = m.permissions();
+    #[allow(clippy::permissions_set_readonly_false)] // it goes in the next line
+    if may.readonly() { may.set_readonly(false); let _ = fs::set_permissions(p, may); }
+    let _ = if m.is_dir() { fs::remove_dir(p) } else { fs::remove_file(p).or_else(|_| fs::remove_dir(p)) }; // a link to a folder is a folder
 }
 
 /// Sends a file or a folder to the Windows Recycle Bin.
@@ -400,7 +427,6 @@ pub fn bin_list() -> R<Vec<Binned>> {
     l.retain(|b| !crate::pc::bin::shut(b, &papers));
     // After the list, on its own thread: sending gigabytes to the Recycle Bin took minutes, and the bin stayed blank until then.
     if !crate::in_window() { return Ok(l); }
-    static CLEARING: std::sync::Mutex<()> = std::sync::Mutex::new(());
     std::thread::spawn(move || { if let Ok(_one) = CLEARING.try_lock() { clear_old(&od); clear_old(&crate::review::folder()); } });
     Ok(l)
 }
@@ -420,9 +446,20 @@ pub fn bin_restore(kept: String) -> R<String> {
     if kept.starts_with(AWAY) && !may_see_away() { return Err("Not a file in the bin".into()); }
     let (od, key) = bin_of(&kept);
     let to = restore_in(&od, key, &now.format("%Y-%m-%d").to_string(), &now.format("%H:%M").to_string())?;
-    if kept.starts_with(AWAY) { crate::review::changed(); }
+    if kept.starts_with(AWAY) { crate::review::came_back(&to); }
     else { let _ = crate::library::back_in_albums(&od, &crate::hide::Home::here(), key, &to); } // it is back, also when an album cannot be saved
     Ok(to)
+}
+
+/// Undo of a delete of many: one write of the log for all. Gives how many stayed in the bin. Only for things of the app's own bin.
+#[tauri::command(async)]
+pub fn bin_restore_many(kept: Vec<String>) -> R<usize> {
+    if kept.iter().any(|k| k.starts_with(AWAY)) { return Err("Not a file in the bin".into()); }
+    let _saving = crate::notes::saving();
+    let (od, now, home) = (onedrive(), chrono::Local::now(), crate::hide::Home::here());
+    let back = restore_many(&od, &kept, &now.format("%Y-%m-%d").to_string(), &now.format("%H:%M").to_string())?;
+    for (k, to) in kept.iter().zip(&back) { if let Some(to) = to { let _ = crate::library::back_in_albums(&od, &home, k, &text(to)); } }
+    Ok(back.iter().filter(|b| b.is_none()).count())
 }
 
 #[cfg(test)]
@@ -674,6 +711,8 @@ mod tests {
         let top = taken("x\na\n", "a\n");
         assert_eq!(put_back("new\na\n", &top).unwrap(), "x\nnew\na\n", "the first line goes back on top");
         // A delete that also changed a line keeps the whole file, and goes back only if nothing changed since.
+        let marked = taken("\u{feff}# To-do\r\nx\r\nb\r\n", "# To-do\nb\n"); // the first save of a file from Notepad
+        assert_eq!(put_back("# To-do\nb\nnew\n", &marked).unwrap(), "# To-do\nx\nb\nnew\n");
         let w = taken("a\nb\nc\n", "a\nB\n");
         assert!(w.whole.is_some() && w.blocks.is_empty());
         assert_eq!((words(&w), words(&t)), ("a\nb\nc\n".into(), "x\ny\n\nz".into()), "to look at, it is text and never the file that holds it");
@@ -685,6 +724,26 @@ mod tests {
     fn only_days_past_a_week_go() {
         let today = chrono::NaiveDate::from_ymd_opt(2026, 12, 21).unwrap();
         assert_eq!(old_days(["2026-12-13", "2026-12-14", "2026-12-20", "notes", "2026-13-01"], today), vec!["2026-12-13"]);
+    }
+
+    #[test]
+    fn an_emptied_bin_loses_its_days_and_nothing_else() {
+        let od = std::env::temp_dir().join(format!("life-os-emptied-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&od);
+        let put = |p: &str| { let f = od.join(p); fs::create_dir_all(f.parent().unwrap()).unwrap(); fs::write(&f, "x").unwrap(); f };
+        for p in ["02_Files/stays.txt", "_trash/notes/stays.txt", "_trash/2026-12-20/02_Files/deep/a.txt", "_trash/2026-12-20/no line of the log.txt"] { put(p); }
+        let held = put("_trash/2026-12-21/b.txt");
+        let mut only_read = fs::metadata(&held).unwrap().permissions();
+        only_read.set_readonly(true);
+        fs::set_permissions(&held, only_read).unwrap();
+        let log = "2026-12-20 10:00 | move | /x/02_Files/deep/a.txt | 2026-12-20/02_Files/deep/a.txt | why | \n";
+        fs::write(od.join("_trash/manifest.md"), log).unwrap();
+        assert_eq!(list_in(&od).len(), 1);
+        empty_in(&od);
+        assert!(list_in(&od).is_empty() && !od.join("_trash/2026-12-20").exists() && !od.join("_trash/2026-12-21").exists());
+        assert!(od.join("02_Files/stays.txt").is_file() && od.join("_trash/notes/stays.txt").is_file());
+        assert_eq!(fs::read_to_string(od.join("_trash/manifest.md")).unwrap(), log);
+        fs::remove_dir_all(&od).unwrap();
     }
 
     #[test]
@@ -770,4 +829,18 @@ mod tests {
         assert!(d.join("day/a/big.mp4").is_file() && !d.join("day/a/small.txt").exists() && !d.join("day/b").exists());
         let _ = fs::remove_dir_all(&d);
     }
+}
+
+/// For fuzz.rs: what this module does with the text of a file.
+#[cfg(test)]
+pub(crate) fn shake(g: &mut crate::fuzz::Gen, t: &str) {
+    let w = g.word();
+    let n = t.lines().count();
+    let (from, len) = (g.below(n), g.below(4));
+    let after: String = t.lines().enumerate().filter(|(i, _)| !(from..from + len).contains(i)).map(|(_, l)| format!("{l}\n")).collect();
+    let back = g.run("taken", || put_back(&after, &taken(t, &after)));
+    if let Some(Ok(b)) = back { g.same("taken and back", &b, t); }
+    g.run("moves", || drop(moves(t)));
+    g.run("returned", || returned(t).len());
+    g.run("words", || { plain(&w); safe(&w); old_days([w.as_str()], chrono::NaiveDate::from_ymd_opt(2026, 12, 20).unwrap()); });
 }

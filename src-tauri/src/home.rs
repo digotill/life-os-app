@@ -1,6 +1,6 @@
-//! Home pages, plain Markdown in OneDrive\01_Personal\Life OS:
-//!   cleaning.md   `## Kitchen` then `- Wipe benches + stovetop · every 2 days · last 2026-12-18`
-//!   closet.md     `## Items` `- Cream knit [Tops] · photo cream.jpg`. What an older app writes under `## Wishlist` moves to
+//! What comes back in Self-care, plain Markdown in OneDrive\01_Personal\Life OS:
+//!   cleaning.md   a section `## Kitchen` or `## Me`, then `- Wipe benches + stovetop · every 2 days · last 2026-12-18`
+//!   closet.md     `## Items` `- Cream knit [Tops] · photo cream.jpg`: no page shows it, Shopping reads it for its advice. What an older app writes under `## Wishlist` moves to
 //!                 shopping.md (shopping.rs); other sections (an old `## Outfits`) are left alone
 //! Every write changes only the lines it is about; hand edits elsewhere stay. This file also holds the
 //! line helpers life.rs uses.
@@ -12,7 +12,7 @@ use std::path::Path;
 
 pub(crate) type R<T> = Result<T, String>;
 
-pub(crate) fn ymd(s: &str) -> Option<NaiveDate> { NaiveDate::parse_from_str(s, "%Y-%m-%d").ok() }
+pub(crate) fn ymd(s: &str) -> Option<NaiveDate> { NaiveDate::parse_from_str(s, "%Y-%m-%d").ok().filter(crate::notes::real) }
 pub(crate) fn lines(text: &str) -> Vec<String> { text.lines().map(String::from).collect() }
 pub(crate) fn join(v: &[String]) -> String { let mut s = v.join("\n"); s.push('\n'); s }
 
@@ -135,16 +135,16 @@ pub(crate) fn edit(p: &Path, start: &str, f: impl FnOnce(&str) -> R<String>) -> 
 
 // ---- Cleaning ----
 
-const CLEANING_START: &str = "# Cleaning\n\nOne job per line under its room, as `- Wipe benches · every 2 days · last 2026-12-18`.\nTick a job in the app and its `last` date moves to today.\n\n";
+const CLEANING_START: &str = "# Self-care\n\nOne thing per line under its section, as `- Wipe benches · every 2 days · last 2026-12-18`.\nTick it in the app and its `last` date moves to today.\n\n";
 
 #[derive(Serialize, Debug, Clone, PartialEq)]
 pub struct Job { pub line: usize, pub raw: String, pub room: String, pub name: String, pub every: u32, pub unit: String, pub days: u32, pub last: Option<String> }
 
-/// `every 2 days`, `every week` into (n, unit).
+/// `every 2 days`, `every week`, `every 6 months` into (n, unit).
 fn interval(s: &str) -> Option<(u32, &'static str)> {
     let w: Vec<&str> = s.split_whitespace().collect();
     let (n, u) = match w.as_slice() { ["every", u] => (1, *u), ["every", n, u] => (n.parse().ok()?, *u), _ => return None };
-    let unit = match u.to_lowercase().as_str() { "day" | "days" => "days", "week" | "weeks" => "weeks", _ => return None };
+    let unit = match u.to_lowercase().as_str() { "day" | "days" => "days", "week" | "weeks" => "weeks", "month" | "months" => "months", _ => return None };
     (n > 0).then_some((n, unit))
 }
 
@@ -154,13 +154,13 @@ pub fn parse_jobs(text: &str) -> Vec<Job> {
         let name = seg.first()?.to_string();
         let (every, unit) = seg.iter().skip(1).find_map(|s| interval(s))?;
         let last = seg.iter().skip(1).find_map(|s| s.strip_prefix("last ")).and_then(|d| ymd(d.trim())).map(|d| d.format("%Y-%m-%d").to_string());
-        let days = every.saturating_mul(if unit == "weeks" { 7 } else { 1 }); // a hand edit can hold any number
+        let days = match unit { "weeks" => every.saturating_mul(7), "months" => (every as u64 * 487 / 16).min(u32::MAX as u64) as u32, _ => every }; // a month is 30.4375 days; a hand edit can hold any number
         Some(Job { line: e.line, raw: e.raw, room: if e.section.is_empty() { "Other".into() } else { e.section }, name, every, unit: unit.into(), days, last })
     }).collect()
 }
 
 fn every_text(n: u32, unit: &str) -> String {
-    match (n, unit) { (1, "weeks") => "every week".into(), (1, _) => "every day".into(), (n, u) => format!("every {n} {u}") }
+    match (n, unit) { (1, "weeks") => "every week".into(), (1, "months") => "every month".into(), (1, _) => "every day".into(), (n, u) => format!("every {n} {u}") }
 }
 
 /// Moves only the `last` field to `today`, or adds it.
@@ -176,24 +176,43 @@ pub fn set_last(text: &str, line: usize, raw: &str, today: &str) -> R<String> {
 
 pub fn job_line(name: &str, n: u32, unit: &str) -> R<String> {
     let name = clean(name);
-    if name.is_empty() || !(1..=365).contains(&n) || !["days", "weeks"].contains(&unit) { return Err("Give the job a name and a number from 1 to 365".into()); }
+    if name.is_empty() || !(1..=365).contains(&n) || !["days", "weeks", "months"].contains(&unit) { return Err("Give it a name and a number from 1 to 365".into()); }
     Ok(format!("{name} · {}", every_text(n, unit)))
 }
 
-/// A new name, interval and room; `last` and other parts stay. A new room moves the line under it.
-pub fn set_job(text: &str, line: usize, raw: &str, room: &str, name: &str, n: u32, unit: &str) -> R<String> {
-    let old = segments(item(raw).ok_or("Not a list item")?).iter().skip(1).filter(|s| interval(s).is_none()).map(|s| s.to_string()).collect::<Vec<_>>();
+/// A new name, interval and room; other parts stay. A new room moves the line under it. `last`: None leaves that day, "" takes it out.
+/// Gives the file, and how the line reads now.
+#[allow(clippy::too_many_arguments)]
+pub fn set_job(text: &str, line: usize, raw: &str, room: &str, name: &str, n: u32, unit: &str, last: Option<&str>) -> R<(String, String)> {
+    let mut old = segments(item(raw).ok_or("Not a list item")?).iter().skip(1).filter(|s| interval(s).is_none()).map(|s| s.to_string()).collect::<Vec<_>>();
+    if let Some(day) = last {
+        let new = if day.is_empty() { None } else { Some(format!("last {}", ymd(day).ok_or("Bad date")?.format("%Y-%m-%d"))) };
+        let at = old.iter().position(|s| s.starts_with("last ")).unwrap_or(old.len());
+        old.splice(at..(at + 1).min(old.len()), new);
+    }
     let mut new = job_line(name, n, unit)?;
     for s in old { new = format!("{new} · {s}"); }
     let now = entries(text).into_iter().find(|e| e.line == line && e.raw == raw).ok_or("The file changed. Reload and try again.")?;
     let room = clean(room);
-    if room.is_empty() || room.eq_ignore_ascii_case(&now.section) { return replace_line(text, line, raw, &new); }
-    Ok(add_to_section(&remove_at(text, line, raw)?, &room, &format!("- {new}")))
+    if room.is_empty() || room.eq_ignore_ascii_case(&now.section) { let t = replace_line(text, line, raw, &new)?; let now = lines(&t)[line].clone(); return Ok((t, now)); }
+    let now = format!("- {new}");
+    Ok((add_to_section(&remove_at(text, line, raw)?, &room, &now), now))
+}
+
+/// A new name for a section. Its lines stay as they are.
+pub fn rename_room(text: &str, old: &str, new: &str) -> R<String> {
+    let new = clean(new);
+    let new = new.trim_start_matches(['#', ' ']);
+    if new.is_empty() { return Err("Give the section a name".into()); }
+    let mut v = lines(text);
+    let at = |v: &[String], name: &str| v.iter().position(|l| l.strip_prefix("## ").is_some_and(|h| h.trim().eq_ignore_ascii_case(name)));
+    let i = at(&v, old).ok_or("That section is gone. Reload.")?;
+    if at(&v, new).is_some_and(|n| n != i) { return Err(format!("There is already a section called {new}")); }
+    v[i] = format!("## {new}");
+    Ok(join(&v))
 }
 
 // ---- Closet ----
-
-pub(crate) const CLOSET_START: &str = "# Closet\n\n## Items\n\n## Wishlist\n\n";
 
 /// One closet piece, or a wish of an older app (shopping.rs moves those). Fields after the name, any order: a link, `photo file.jpg`, else the price.
 #[derive(Serialize, Debug, Clone, PartialEq)]
@@ -237,32 +256,7 @@ pub(crate) fn with_scheme(link: &str) -> String {
     if l.is_empty() || l.contains("://") { l } else { format!("https://{l}") }
 }
 
-/// No commas or ` · ` in a name. A link must be http(s) with no spaces.
-pub fn piece_line(name: &str, category: &str, price: &str, link: &str, photo: &str) -> R<String> {
-    let name = clean(name).replace(',', " ");
-    let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
-    if name.is_empty() { return Err("Give it a name".into()); }
-    let cat = clean(category).replace(['[', ']'], "");
-    let mut out = if cat.is_empty() { name } else { format!("{name} [{cat}]") };
-    let link = with_scheme(link);
-    if !link.is_empty() && !is_web(&link) { return Err("A link must start with http:// or https://".into()); }
-    let photo = clean(photo);
-    for extra in [clean(price), link, if photo.is_empty() { photo } else { format!("photo {photo}") }] { if !extra.is_empty() { out = format!("{out} · {extra}"); } }
-    Ok(out)
-}
-
 pub(crate) fn is_web(u: &str) -> bool { (u.starts_with("https://") || u.starts_with("http://")) && !u.contains(char::is_whitespace) }
-
-/// New details for a piece, in its place. Parts of a hand-written line that the app does not read stay at its end.
-pub fn set_piece(text: &str, line: usize, raw: &str, new: &str) -> R<String> {
-    let c = parse_closet(text);
-    let old = c.items.iter().chain(&c.wishlist).find(|p| p.line == line && p.raw == raw).ok_or("The file changed. Reload and try again.")?;
-    let mut out = new.to_string();
-    for s in segments(item(raw).ok_or("Not a list item")?).iter().skip(1) {
-        if *s != old.price && *s != old.link && s.strip_prefix("photo ").is_none_or(|f| f.trim() != old.photo) { out = format!("{out} · {s}"); }
-    }
-    replace_line(text, line, raw, &out)
-}
 
 // ---- Commands ----
 
@@ -274,14 +268,17 @@ pub fn home_job_add(room: String, name: String, n: u32, unit: String) -> R<()> {
     let _saving = crate::notes::saving();
     let line = format!("- {}", job_line(&name, n, &unit)?);
     let room = clean(&room);
-    let room = if room.is_empty() { "Whole house".into() } else { room };
+    let room = if room.is_empty() { "Me".into() } else { room };
     edit(&root().join("cleaning.md"), CLEANING_START, |t| Ok(add_to_section(t, &room, &line)))
 }
 
 #[tauri::command(async)]
-pub fn home_job_set(line: usize, raw: String, room: String, name: String, n: u32, unit: String) -> R<()> {
+#[allow(clippy::too_many_arguments)]
+pub fn home_job_set(line: usize, raw: String, room: String, name: String, n: u32, unit: String, last: Option<String>) -> R<String> {
     let _saving = crate::notes::saving();
-    edit(&root().join("cleaning.md"), CLEANING_START, |t| set_job(t, line, &raw, &room, &name, n, &unit))
+    let mut now = String::new();
+    edit(&root().join("cleaning.md"), CLEANING_START, |t| { let (new, l) = set_job(t, line, &raw, &room, &name, n, &unit, last.as_deref())?; now = l; Ok(new) })?;
+    Ok(now)
 }
 
 #[tauri::command(async)]
@@ -294,32 +291,8 @@ pub fn home_job_done(line: usize, raw: String, today: String) -> R<String> {
 pub fn home_job_remove(line: usize, raw: String) -> R<String> {
     let _saving = crate::notes::saving();
     let p = root().join("cleaning.md");
-    crate::recycle::cut(&p, "deleted in Life OS cleaning", || edit(&p, CLEANING_START, |t| remove_at(t, line, &raw)))
+    crate::recycle::cut(&p, "deleted in Life OS self-care", || edit(&p, CLEANING_START, |t| remove_at(t, line, &raw)))
 }
-
-#[tauri::command(async)]
-pub fn home_closet() -> R<Closet> { Ok(parse_closet(&read(&root().join("closet.md"))?)) }
-
-#[tauri::command(async)]
-pub fn home_closet_add(name: String, category: String, price: String, link: String, photo: String) -> R<()> {
-    let _saving = crate::notes::saving();
-    let line = format!("- {}", piece_line(&name, &category, &price, &link, &photo)?);
-    edit(&root().join("closet.md"), CLOSET_START, |t| Ok(add_to_section(t, "Items", &line)))
-}
-
-#[tauri::command(async)]
-pub fn home_closet_remove(line: usize, raw: String) -> R<String> {
-    let _saving = crate::notes::saving();
-    let p = root().join("closet.md");
-    crate::recycle::cut(&p, "deleted in Life OS closet", || edit(&p, CLOSET_START, |t| remove_at(t, line, &raw)))
-}
-
-/// Saves a piece's photo in `closet\` and returns its name for `home_closet_add`.
-#[tauri::command(async)]
-pub fn home_closet_photo_add(name: String, data: String) -> R<String> { let _saving = crate::notes::saving(); crate::vision::store_photo(&root(), "closet", &name, &data) }
-
-#[tauri::command(async)]
-pub fn home_closet_photo(file: String) -> R<String> { crate::vision::photo_data_in(&root(), "closet", &file) }
 
 /// Takes a Done back: `raw` is the line now, `was` the line before it.
 #[tauri::command(async)]
@@ -328,13 +301,10 @@ pub fn home_job_undone(line: usize, raw: String, was: String) -> R<()> {
     edit(&root().join("cleaning.md"), CLEANING_START, |t| line_back(t, line, &raw, &was))
 }
 
-/// New details for a piece. Returns how its line reads now, for Undo.
 #[tauri::command(async)]
-#[allow(clippy::too_many_arguments)]
-pub fn home_closet_set(line: usize, raw: String, name: String, category: String, price: String, link: String, photo: String) -> R<String> {
+pub fn home_room_rename(old: String, new: String) -> R<()> {
     let _saving = crate::notes::saving();
-    let new = piece_line(&name, &category, &price, &link, &photo)?;
-    edit_line(&root().join("closet.md"), CLOSET_START, line, |t| set_piece(t, line, &raw, &new))
+    edit(&root().join("cleaning.md"), CLEANING_START, |t| rename_room(t, &old, &new))
 }
 
 /// Opens a web link in the default browser. Only http(s), so a typed line cannot start a program.
@@ -352,12 +322,29 @@ mod tests {
     fn a_job_is_edited_in_place_or_moves_room() {
         let t = "# Cleaning\n\n## Kitchen\n\n- Mop floor · every week · last 2026-12-01 · use the blue mop\n- Oven · every 4 weeks\n\n## Bathroom\n\n- Towels · every 5 days\n";
         let raw = "- Mop floor · every week · last 2026-12-01 · use the blue mop";
-        let got = set_job(t, 4, raw, "kitchen", "Mop the floor", 2, "weeks").unwrap();
+        let got = set_job(t, 4, raw, "kitchen", "Mop the floor", 2, "weeks", None).unwrap().0;
         assert!(got.contains("## Kitchen\n\n- Mop the floor · every 2 weeks · last 2026-12-01 · use the blue mop\n- Oven"), "{got}");
-        let got = set_job(t, 4, raw, "Bathroom", "Mop floor", 1, "weeks").unwrap();
+        let got = set_job(t, 4, raw, "Bathroom", "Mop floor", 1, "weeks", None).unwrap().0;
         assert!(got.contains("## Kitchen\n\n- Oven") && got.contains("- Towels · every 5 days\n- Mop floor · every week · last 2026-12-01"), "{got}");
         assert_eq!(parse_jobs(&got).len(), 3);
-        assert!(set_job(t, 4, "- gone", "", "X", 1, "days").is_err());
+        assert!(set_job(t, 4, "- gone", "", "X", 1, "days", None).is_err());
+    }
+
+    #[test]
+    fn a_job_gets_the_day_it_was_last_done_with_its_new_name() {
+        let t = "## Me\n\n- last of the hair · every 6 weeks · bring a photo\n- Nails · every 2 weeks · last 2026-12-01 · file them\n\n## Health\n\n- Dentist · every 6 months\n";
+        let raw = "- last of the hair · every 6 weeks · bring a photo";
+        let (got, now) = set_job(t, 2, raw, "Me", "Haircut", 6, "weeks", Some("2026-12-22")).unwrap();
+        assert_eq!(now, "- Haircut · every 6 weeks · bring a photo · last 2026-12-22");
+        assert!(got.contains("## Me\n\n- Haircut · every 6 weeks · bring a photo · last 2026-12-22\n- Nails"), "{got}");
+        assert_eq!(set_job(&got, 2, &now, "Me", "last of the hair", 6, "weeks", Some("")).unwrap().0, t); // Undo
+        // Into another section and back: the day and his own words go along.
+        let (got, now) = set_job(t, 3, "- Nails · every 2 weeks · last 2026-12-01 · file them", "Health", "Nails", 2, "weeks", Some("2026-12-20")).unwrap();
+        assert_eq!(now, "- Nails · every 2 weeks · last 2026-12-20 · file them");
+        let at = parse_jobs(&got).into_iter().find(|j| j.raw == now).unwrap();
+        assert_eq!(at.room, "Health");
+        assert_eq!(set_job(&got, at.line, &now, "Me", "Nails", 2, "weeks", Some("2026-12-01")).unwrap().0, t);
+        assert!(set_job(t, 2, raw, "Me", "X", 1, "days", Some("soon")).is_err());
     }
 
     const CLEAN: &str = "# Cleaning\n\nnote\n\n## Kitchen\n\n- Wipe benches + stovetop · every 2 days · last 2026-12-18\n- Mop floor · every week\n\n## Bathroom\n\n- Scrub shower · every 2 weeks · last 2026-12-01\n- junk line without interval\n";
@@ -414,9 +401,20 @@ mod tests {
         assert_eq!(job_line("  Wash   car · x ", 1, "days").unwrap(), "Wash car - x · every day");
         assert!(job_line("", 1, "days").is_err());
         assert!(job_line("a", 0, "days").is_err() && job_line("a", 366, "days").is_err() && job_line("a", 365, "weeks").is_ok());
-        assert!(job_line("a", 1, "months").is_err());
+        assert_eq!((job_line("a", 6, "months").unwrap().as_str(), job_line("a", 1, "months").unwrap().as_str()), ("a · every 6 months", "a · every month"));
+        assert!(job_line("a", 1, "years").is_err());
         let empty = add_to_section(CLEANING_START, "Kitchen", "- a · every 2 days");
         assert!(empty.ends_with("## Kitchen\n\n- a · every 2 days\n"));
+    }
+
+    #[test]
+    fn months_count_and_a_section_gets_a_new_name() {
+        let j = parse_jobs("## Me\n\n- Dentist · every 6 months · last 2026-07-01\n- Skin · every month\n- X · every 4000000000 months\n");
+        assert_eq!(j.iter().map(|j| (j.every, j.unit.as_str(), j.days)).collect::<Vec<_>>(), [(6, "months", 182), (1, "months", 30), (4000000000, "months", u32::MAX)]);
+        let out = rename_room(CLEAN, "kitchen", "My  kitchen ").unwrap();
+        assert_eq!(out, CLEAN.replace("## Kitchen", "## My kitchen"));
+        assert!(rename_room(CLEAN, "Kitchen", "bathroom").is_err() && rename_room(CLEAN, "Attic", "Loft").is_err() && rename_room(CLEAN, "Kitchen", " ").is_err());
+        assert_eq!(rename_room(CLEAN, "Kitchen", "KITCHEN").unwrap(), CLEAN.replace("## Kitchen", "## KITCHEN"));
     }
 
     const CLOSET: &str = "# Closet\n\n## Items\n\n- Cream knit [Tops] · photo cream.jpg\n- White sneakers [Shoes]\n\n## Wishlist\n\n- Linen dress · £45 · https://example.com/d · photo dress.png\n- Boots [Shoes]\n\n## Outfits\n\n- 2026-12-21: Cream knit, White sneakers\n";
@@ -431,41 +429,26 @@ mod tests {
     }
 
     #[test]
-    fn closet_write() {
-        assert_eq!(piece_line("Linen, dress", "", "£45", "https://x.y", "d.png").unwrap(), "Linen dress · £45 · https://x.y · photo d.png");
-        assert_eq!(piece_line("Hat", "Accessories", "", "", "").unwrap(), "Hat [Accessories]");
-        assert!(piece_line(" , ", "", "", "", "").is_err());
-        assert!(piece_line("Hat", "", "", "file:///c:/x", "").is_err());
-        assert_eq!(piece_line("Hat", "", "", " shop.com/hat ", "").unwrap(), "Hat · https://shop.com/hat", "a link without a scheme gets https");
-        let out = add_to_section(CLOSET, "Items", "- Hat [Accessories]");
-        assert!(out.contains("- White sneakers [Shoes]\n- Hat [Accessories]\n"), "{out}");
-        assert!(out.ends_with("## Outfits\n\n- 2026-12-21: Cream knit, White sneakers\n"), "old outfit lines stay");
-    }
-
-    #[test]
-    fn a_piece_gets_new_details_in_its_place() {
-        let p = &parse_closet(CLOSET).items[0];
-        let out = set_piece(CLOSET, p.line, &p.raw, &piece_line("Cream jumper", "Outerwear", "", "", "new.webp").unwrap()).unwrap();
-        assert_eq!(out, CLOSET.replace("- Cream knit [Tops] · photo cream.jpg", "- Cream jumper [Outerwear] · photo new.webp"));
-        assert!(set_piece(CLOSET, p.line, "- other", "Hat").is_err());
-        // Words the user wrote behind the price are no field of the form: they stay.
-        let t = "## Wishlist\n\n- Coat · £90 · size 12 · https://a.b/c · photo  c.png · in green\n";
-        let w = &parse_closet(t).wishlist[0];
-        assert_eq!(set_piece(t, w.line, &w.raw, "Coat · £70").unwrap(), "## Wishlist\n\n- Coat · £70 · size 12 · in green\n");
-        // An old outfit line is not a piece.
-        assert!(set_piece(CLOSET, 14, "- 2026-12-21: Cream knit, White sneakers", "Hat").is_err());
-    }
-
-    #[test]
     fn only_web_links_open() {
         assert!(is_web("https://example.com/a?b=1"));
         assert!(!is_web("file:///c:/windows/notepad.exe") && !is_web("https://a b") && !is_web("calc.exe"));
     }
+}
 
-    #[test]
-    fn closet_start_has_all_sections() {
-        let out = add_to_section(CLOSET_START, "Items", "- Hat");
-        assert!(out.contains("## Items\n\n- Hat\n"), "{out}");
-        assert_eq!(parse_closet(&out).items.len(), 1);
-    }
+/// For fuzz.rs: what this module does with the text of a file.
+#[cfg(test)]
+pub(crate) fn shake(g: &mut crate::fuzz::Gen, t: &str) {
+    let (w, x, d) = (g.word(), g.word(), g.day());
+    let (n, raw) = g.line(t);
+    g.run("entries", || drop(entries(t)));
+    g.run("parse_jobs", || drop(parse_jobs(t)));
+    g.run("parse_closet", || drop(parse_closet(t)));
+    g.edit("add_to_section", t, 0, || Ok(add_to_section(t, &clean(&w), "- new")));
+    g.edit("set_last", t, 1, || set_last(t, n, &raw, &d));
+    g.edit("set_job", t, 1, || set_job(t, n, &raw, &x, &w, 3, "days", None).map(|x| x.0));
+    g.edit("line_back", t, 1, || line_back(t, n, &raw, &raw));
+    g.edit("set_title", t, 1, || Ok(set_title(t, &clean(&w))));
+    g.edit("set_key", t, 1, || Ok(set_key(t, &["From", "To"], "From", &clean(&w), |_| true)));
+    g.edit("remove_at", t, 1, || remove_at(t, n, &raw));
+    g.run("with_scheme", || drop(with_scheme(&w)));
 }

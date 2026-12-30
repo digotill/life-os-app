@@ -20,9 +20,29 @@ const PLACES: [[f32; 2]; 5] = [[38.2946, 51.6963], [73.5318, 51.5014], [56.0252,
 const SURE: f32 = 0.82;
 /// Under so many pixels across, a face says too little about whose it is.
 const SMALLEST: f32 = 34.0;
+/// Nor does one that is so small a part of a large photo: people far away whom nobody knows.
+const FAR: f32 = 0.015;
 
 /// 1 is a face that looks this way, 0 one whose nose stands under an eye or beside it.
 const SIDEWAYS: f32 = 0.2;
+
+/// One thread for each hand. `gear` sets its speed before each picture: he may be at work while this runs.
+pub(crate) struct Pools { all: Vec<RunOptions>, gear: fn() }
+impl Pools {
+    pub fn new(gear: fn()) -> Self {
+        let all = (0..crate::turns::HANDS).map(|_| {
+            let mut how = RunOptions::default();
+            how.thread_pool = Some(Arc::new(ThreadPool::with_num_threads(1)));
+            how
+        }).collect();
+        Self { all, gear }
+    }
+    pub fn of(&self, hand: usize) -> RunOptions {
+        let how = self.all[hand % self.all.len()].clone();
+        if let Some(p) = &how.thread_pool { p.run(self.gear); }
+        how
+    }
+}
 
 /// A picture that stands upright: red, green, blue.
 pub struct Pic { pub b: Vec<u8>, pub w: usize, pub h: usize }
@@ -33,25 +53,20 @@ pub struct Face { pub at: [f32; 4], pub good: f32, pub who: Vec<i8> }
 
 struct Spot { x: f32, y: f32, w: f32, h: f32, sure: f32, marks: [[f32; 2]; 5] }
 
-pub struct Finder { find: Model, tell: Model, calm: RunOptions }
+pub struct Finder { find: Model, tell: Model, pools: Pools }
 
 impl Finder {
-    pub fn load(dir: &Path, calm: fn()) -> R<Self> {
+    pub fn load(dir: &Path, gear: fn()) -> R<Self> {
         let one = |name: &str| Model::load_file(dir.join(name)).map_err(|e| format!("{name} could not be read: {e}"));
-        // One thread of its own, as calm as the one that asks: he may be at work while this runs.
-        let pool = ThreadPool::with_num_threads(1);
-        pool.run(calm);
-        let mut calm = RunOptions::default();
-        calm.thread_pool = Some(Arc::new(pool));
-        Ok(Self { find: one(super::models::FIND.name)?, tell: one(super::models::TELL.name)?, calm })
+        Ok(Self { find: one(super::models::FIND.name)?, tell: one(super::models::TELL.name)?, pools: Pools::new(gear) })
     }
 
     /// Every face that is large and clear enough, the largest first.
-    pub fn faces(&self, p: &Pic) -> R<Vec<Face>> {
+    pub fn faces(&self, hand: usize, p: &Pic) -> R<Vec<Face>> {
         let mut out = vec![];
-        for s in self.spots(p)? {
-            if s.w.min(s.h) < SMALLEST { continue; }
-            let who = self.who(p, &s.marks)?;
+        for s in self.spots(hand, p)? {
+            if s.w.min(s.h) < SMALLEST.max(FAR * p.w.max(p.h) as f32) { continue; }
+            let who = self.who(hand, p, &s.marks)?;
             let (w, h) = (p.w as f32, p.h as f32);
             let (l, t) = ((s.x / w).clamp(0.0, 1.0), (s.y / h).clamp(0.0, 1.0));
             let at = [l, t, ((s.x + s.w) / w).clamp(0.0, 1.0) - l, ((s.y + s.h) / h).clamp(0.0, 1.0) - t];
@@ -61,7 +76,7 @@ impl Finder {
         Ok(out)
     }
 
-    fn spots(&self, p: &Pic) -> R<Vec<Spot>> {
+    fn spots(&self, hand: usize, p: &Pic) -> R<Vec<Spot>> {
         if p.w < 16 || p.h < 16 || p.b.len() < p.w * p.h * 3 { return Ok(vec![]); }
         let z = LOOK as f32 / p.w.max(p.h) as f32;
         // Blue, green, red, each a layer of its own. The rest of the square stays black.
@@ -77,7 +92,7 @@ impl Finder {
         let names: Vec<String> = ["cls", "obj", "bbox", "kps"].iter().flat_map(|k| [8, 16, 32].map(|s| format!("{k}_{s}"))).collect();
         let ids = names.iter().map(|n| self.find.node_id(n).map_err(|e| e.to_string())).collect::<R<Vec<_>>>()?;
         let input = self.find.node_id("input").map_err(|e| e.to_string())?;
-        let out = self.find.run(vec![(input, x.into())], &ids, Some(self.calm.clone())).map_err(|e| e.to_string())?;
+        let out = self.find.run(vec![(input, x.into())], &ids, Some(self.pools.of(hand))).map_err(|e| e.to_string())?;
         let out = out.into_iter().map(|v| v.into_tensor::<f32>().map(|t| t.to_vec()).ok_or("not numbers".to_string())).collect::<R<Vec<_>>>()?;
         let mut all = vec![];
         for (n, s) in [8usize, 16, 32].into_iter().enumerate() {
@@ -100,7 +115,7 @@ impl Finder {
         Ok(kept)
     }
 
-    fn who(&self, p: &Pic, marks: &[[f32; 2]; 5]) -> R<Vec<i8>> {
+    fn who(&self, hand: usize, p: &Pic, marks: &[[f32; 2]; 5]) -> R<Vec<i8>> {
         let ([a, b, tx, ty], mut x) = (back(marks), NdTensor::<f32, 4>::zeros([1, 3, FACE, FACE]));
         let step = (a * a + b * b).sqrt();
         let data = x.data_mut().ok_or("no room")?;
@@ -111,7 +126,7 @@ impl Finder {
                 for (k, c) in c.iter().enumerate() { data[(k * FACE + v) * FACE + u] = *c; }
             }
         }
-        let out = self.tell.run_one(x.into(), Some(self.calm.clone())).map_err(|e| e.to_string())?.into_tensor::<f32>().ok_or("not numbers")?.to_vec();
+        let out = self.tell.run_one(x.into(), Some(self.pools.of(hand))).map_err(|e| e.to_string())?.into_tensor::<f32>().ok_or("not numbers")?.to_vec();
         if out.len() != LEN { return Err("the model gave something else".into()); }
         Ok(small(&out))
     }
@@ -138,7 +153,7 @@ fn over(a: &Spot, b: &Spot) -> f32 {
 
 /// The colour around a place: the mean of as many points as the step to the next place is wide, so a large face stays smooth.
 pub fn area(p: &Pic, x: f32, y: f32, step: f32) -> [f32; 3] {
-    let n = (step.ceil() as usize).clamp(1, 6);
+    let n = (step.ceil() as usize).clamp(1, 16);
     let mut c = [0f32; 3];
     for j in 0..n {
         for i in 0..n {

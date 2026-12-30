@@ -16,6 +16,7 @@
   import { put } from "$lib/mind/put";
   import { finder, keepSame, plain, wordsOf } from "$lib/mind/notes-logic";
   import { find, lookEverywhere } from "$lib/mind/find.svelte";
+  import { noteTall } from "$lib/mind/tall";
   import { swapKind } from "$lib/mind/swap";
   import Away from "$lib/mind/Away.svelte";
   import NoteTile from "$lib/mind/NoteTile.svelte";
@@ -106,7 +107,7 @@
     e.currentTarget.closest("[role=dialog]")!.querySelector("textarea")!.focus();
   }
 
-  const full = new Opened("notes.open"); // the cards that stand at their whole height
+  const shut = new Opened("notes.shut"); // every card stands at its whole height, but these
   const words = $derived(wordsOf(find.q));
   const look = finder((n: Note) => [n.title, n.body]);
   const shown = $derived(look(order.sort(list, (n) => n.file), words));
@@ -116,8 +117,8 @@
 
 {#snippet pinIcon()}<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 2.5h4l-.6 4 2.1 2.2H4.5l2.1-2.2zM8 8.7V13.5" /></svg>{/snippet}
 
-{#snippet tile(n: Note, i: number, first: boolean)}
-  <NoteTile {n} {words} open={full.has(n.file)} rise={first && i < 12} delay={90 + i * 25} onopen={() => read(n)} onpin={() => pin(n)} onturn={() => full.turn(n.file)} />
+{#snippet tile(n: Note, i: number, first: boolean, tall: number)}
+  <NoteTile {n} {words} {tall} open={!shut.has(n.file)} rise={first && i < 12} delay={90 + i * 25} onopen={() => read(n)} onpin={() => pin(n)} onturn={() => shut.turn(n.file)} />
 {/snippet}
 
 <NotesHead name="notes" one="note" all={list.length} shown={shown.length} {loaded} hint="Find a word" about="Gift ideas, house info, anything worth keeping.">
@@ -126,13 +127,13 @@
 {#if !ed}<Problem text={problem} />{/if}
 
 {#if shown.length}
-  <Wall of={shown} about={find.q} visit={order.visit} {tile} />
+  <Wall of={shown} about={find.q} visit={order.visit} tall={(n, room) => noteTall(n, !shut.has(n.file), room)} {tile} />
 {:else if list.length}
-  <Nothing art="search" text="Nothing with these words." tell="No note has these words.">
+  <Nothing art="search" text="Nothing with these words.">
     <button class="btn" onclick={() => lookEverywhere(find.q.trim())}>Look everywhere</button>
   </Nothing>
 {:else if loaded}
-  <Nothing art="notes" text="No notes yet. Write the first one." tell="Your notes will stand here.">
+  <Nothing art="notes" text="No notes yet. Write the first one.">
     <button class="btn" onclick={() => show(fresh)}>Write a note</button>
   </Nothing>
 {:else}
@@ -147,7 +148,7 @@
       <button class="round" class:on={ed!.pinned} role="switch" aria-checked={ed!.pinned} aria-label="Pin this note" onclick={() => { ed!.pinned = !ed!.pinned; text.edit(); }}>{@render pinIcon()}</button>
     {/snippet}
     <Problem text={text.problem || problem} drop={text.problem ? drop : undefined} />
-    <textarea class="scrolls" data-at bind:value={ed.body} oninput={() => text.edit()} onblur={() => text.flush()} rows="10" placeholder="Write anything" aria-label="Note" data-tell="Write here; it saves itself."></textarea>
+    <textarea class="scrolls" data-at bind:value={ed.body} oninput={() => text.edit()} onblur={() => text.flush()} rows="10" placeholder="Write anything" aria-label="Note"></textarea>
     {#snippet foot()}
       <span class="left">{changed ? `Changed ${date(changed)}` : "It saves by itself."}</span>
       <button class="btn" disabled={!text.id} onclick={() => leave((file, title) => swapKind(`notes/${file}.md`, title))}>Make it a list</button>

@@ -87,7 +87,7 @@ function lift(real: HTMLElement, at: Box, open: boolean, was = held?.copy): HTML
   const cover = coverIn(real), copy = cover ? lifted(cover, at) : (real.cloneNode(true) as HTMLElement);
   delete copy.dataset.grow;
   copy.inert = true;
-  Object.assign(copy.style, { position: "absolute", margin: "0", transformOrigin: "0 0", transition: "none", borderRadius: getComputedStyle(real).borderRadius }); // the box that gave it its corners stays behind
+  Object.assign(copy.style, { position: "absolute", zIndex: "9", /* over the wallpaper that lies on the page meanwhile (motion.ts) */ margin: "0", transformOrigin: "0 0", transition: "none", borderRadius: getComputedStyle(real).borderRadius }); // the box that gave it its corners stays behind
   for (const i of copy.querySelectorAll("img")) { i.loading = "eager"; i.decoding = "sync"; i.style.opacity = "1"; } // there in the first frame, with no fade of its own
   put(copy, at);
   document.querySelector(".room")!.append(copy);
@@ -129,6 +129,7 @@ const lines = () => [...main().querySelectorAll("[data-line] > *")].map((e, i) =
 });
 
 /** At the start of a swap, while the old page stands. `fold`: this swap may go back into a card. `may`: a card could play.
+    `opens`: one was pressed, so it does not go back into one.
     `land` runs once the new page stands and starts the moves; undefined means the swap plays its own move. */
 export function growing(fold: boolean) {
   const last = opened.at(-1);
@@ -141,6 +142,7 @@ export function growing(fold: boolean) {
   let t0 = 0;
   return {
     may: !!card || (fold && !!last),
+    opens: !!card,
     start: () => { t0 = performance.now(); },
     land(): Animation[] | undefined {
       const slow = performance.now() - t0 > SLOW;

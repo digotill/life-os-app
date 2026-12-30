@@ -60,6 +60,15 @@ export function placeAt(side: Side, cut: number, room: number, high: number, bar
   const width = Math.max(seen, least), w = likeOf(room), z = width / w, y = bar - (bar / SMALL) * z;
   return { x: side === "left" ? 0 : room - width, y, z, w, h: (high - y) / z, under: (width - seen) / z };
 }
+export type Shut = { goes: Side; cut: number; places: Pair };
+/** The line is under the hand past its last place: the page beside it shows from there on as when the other one closes. Or it would grow with
+    the line, far past its size alone, and jump and shrink when the hand lets go. Coming back turns it round. */
+export function pastAt(cut: number, room: number, high: number, bar: number): Shut | undefined {
+  const [from, to] = limits(room), goes: Side | undefined = cut > to ? "right" : cut < from ? "left" : undefined;
+  if (!goes) return;
+  const last = goes === "right" ? to : from, at = (side: Side) => placeAt(side, last, room, high, bar);
+  return { goes, cut: last, places: { left: at("left"), right: at("right") } };
+}
 /** One page closes. `from`: where the line stood then, and where both pages did. The one that goes stays as it is, and the line runs over it.
     The other one is laid out for the whole room at once, so only its place and its scale move and nothing is left to change at the end: its
     letters go from the size they have to the full one. `seen`: so much of a page shows, in its own px. */
@@ -91,6 +100,21 @@ export const endOf = (p: Place, side: Side, room: number, corner: number) => Mat
 
 /** The foot of a row of tabs of scale `z` in the px of the page at `p`, where that page ends (strips.ts). It stands as SplitTabs.svelte puts it. */
 export const footOf = (p: Place, z: number, top: boolean) => (z * (top ? 50 : 20) + (top ? 64 : 30) - p.y) / p.z;
+
+// ---- The strips over a scrolled page (strips.ts)
+
+/** The mask of a page with a strip of its own that stands: it ends at the foot of that strip, as far as its column goes, and the strip stays. */
+type Hole = { x: number; y: number; w: number; h: number; round: number };
+/** How much of a page is hidden behind the strips while a large picture runs under them, from 0 to 1. `left`: how far what stands under the
+    picture is from the foot of the strips. The picture goes on behind them until its own foot, which is clear, comes by. */
+export const veilAt = (left: number) => { const t = Math.min(1, Math.max(0, (230 - left) / 210)); return t * t * (3 - 2 * t); };
+/** `holes`: what of the strip stays, when that is not the strip as one, such as the search and the buttons of a head but not its title. */
+export function maskWith(s: Hole & { to: number; holes?: Hole[] }): string {
+  const fade = (foot: string) => `linear-gradient(rgb(0 0 0 / calc(1 - var(--veil))) ${foot}, #000 calc(${foot} + 14px))`;
+  const hole = (h: Hole) => `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'%3E%3Crect width='100%25' height='100%25' rx='${h.round}'/%3E%3C/svg%3E") ${h.x}px ${h.y}px / ${h.w}px ${h.h}px no-repeat`;
+  const under = `${fade(`${s.y + s.h}px`)} 0 0 / ${s.to}px 100% no-repeat`, beside = `${fade("var(--foot)")} ${s.to}px 0 / 100% 100% no-repeat`;
+  return [...(s.holes ?? [s]).map(hole), under, beside].join(", ");
+}
 
 export type Side = "left" | "right";
 export const across = (s: Side): Side => (s === "left" ? "right" : "left");

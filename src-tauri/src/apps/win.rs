@@ -232,12 +232,12 @@ pub fn saver() -> bool {
 #[cfg(test)]
 pub mod pretend {
     use super::*;
-    pub fn put(path: &str, name: &str, value: &str) {
+    pub fn put(path: &str, name: &str, value: &str) { set(path, name, REG_SZ, &wide(value).iter().flat_map(|c| c.to_le_bytes()).collect::<Vec<_>>()) }
+    fn set(path: &str, name: &str, kind: u32, v: &[u8]) {
         let mut key = std::ptr::null_mut();
         unsafe {
             assert_eq!(RegCreateKeyExW(HKEY_CURRENT_USER, wide(path).as_ptr(), 0, std::ptr::null(), 0, KEY_ALL_ACCESS, std::ptr::null(), &mut key, std::ptr::null_mut()), ERROR_SUCCESS);
-            let v = wide(value);
-            RegSetValueExW(key, wide(name).as_ptr(), 0, REG_SZ, v.as_ptr().cast(), v.len() as u32 * 2);
+            RegSetValueExW(key, wide(name).as_ptr(), 0, kind, v.as_ptr(), v.len() as u32);
             RegCloseKey(key);
         }
     }

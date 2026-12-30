@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { fresh, middle, note, pick, question, sortOf, upTo, why } from "../src/lib/pc/apps-logic.ts";
+import { fresh, lastly, middle, note, pick, question, sinceWhen, sortOf, spent, upTo, why, waiting } from "../src/lib/pc/apps-logic.ts";
 
 const up = (id, more = {}) => ({ id, name: id, version: "1", available: "2", held: false, running: false, admin: false, ok: null, result: "", ...more });
 const app = (name, more = {}) => ({ id: name, name, version: "1", publisher: "", size: null, game: false, kind: "app", open: true, uninstall: true, ...more });
@@ -30,8 +30,16 @@ test("the app list searches words and sorts, sizes nobody knows last", () => {
   assert.equal(all[0].name, "Kart Night"); // the list itself keeps its order
 });
 
-test("the sort by the day of the install is gone, and a kept one is by size", () => {
-  assert.deepEqual(["size", "name", "date", undefined, "x"].map(sortOf), ["size", "name", "size", "name", "name"]);
+test("the largest app is first, unless another sort was kept", () => {
+  assert.deepEqual(["size", "name", "time", undefined, "date"].map(sortOf), ["size", "name", "time", "size", "size"]);
+  const all = ["A", "B", "C", "D"].map((n) => app(n)), used = { [all[1].id]: { secs: 50, week: 0, last: "2026-12-01" }, [all[2].id]: { secs: 900, week: 0, last: "" }, [all[3].id]: { secs: 50, week: 0, last: "2026-12-20" } };
+  assert.deepEqual(pick(all, "", "time", used).map((x) => x.name), ["C", "D", "B", "A"]);
+});
+
+test("the time on a row is short, and says when it was last", () => {
+  const u = (secs) => spent({ secs, week: 0, last: "" });
+  assert.deepEqual([spent(undefined), u(59), u(60), u(3569), u(3570), u(96_300), u(4_500_000)], ["", "", "1 min", "59 min", "1 h", "27 h", "1,250 h"]);
+  assert.deepEqual(["", "2026-12-27", "2026-12-26", "2026-12-21", "2026-12-20", "2025-12-20"].map((d) => lastly(d, "2026-12-27")), ["", "Today", "Yesterday", "6 days ago", "20 Dec", "20 Dec 2025"]);
 });
 
 test("a row says why the search found it, when its name does not", () => {
@@ -59,4 +67,18 @@ test("a long version is cut in the middle, a short one stays whole", () => {
   assert.equal(middle("17.15.0-preview.20261222"), "17.15…61222");
   assert.equal(middle("17.15.0-preview.20261222").length, 11);
   assert.equal(middle(""), "");
+});
+
+test("the time of the apps says since when it counts, for a month", () => {
+  assert.deepEqual(["", "2026-12-27", "2026-12-20", "2026-11-27", "2026-11-20"].map((d) => sinceWhen(d, "2026-12-27")), ["The time starts to count today", "since today", "since 20 Dec", "since 27 Nov", ""]);
+});
+
+test("the line about new versions says what still waits when they update by themselves", () => {
+  const i = (more = {}) => ({ id: "x", name: "X", version: "1", available: "2", held: false, running: false, admin: false, ok: null, result: "", ...more });
+  assert.equal(waiting([], true), "");
+  assert.equal(waiting([i({ ok: true }), i({ held: true })], true), "");
+  assert.equal(waiting([i(), i({ admin: true })], false), "2 have a new version.");
+  assert.equal(waiting([i({ admin: true }), i({ running: true }), i()], true), "3 have a new version: 1 needs your yes, 1 once closed.");
+  assert.equal(waiting([i()], true), "1 has a new version.");
+  assert.equal(waiting([i({ admin: true }), i({ running: true })], false), "2 have a new version: 1 once closed.");
 });

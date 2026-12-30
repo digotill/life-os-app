@@ -5,7 +5,7 @@ import { whileShown } from "$lib/shell/keep.svelte";
 import { undo } from "$lib/undo.svelte";
 import { autosave } from "./autosave";
 import { caretAfter } from "./merge";
-import { draftOf, dropDraft, keepDraft, put, rescue, same, take, type Doc, type Found, type Kind } from "./put";
+import { draftOf, dropDraft, keepDraft, put, rescue, root, same, take, type Doc, type Found, type Kind } from "./put";
 
 /** So often a page that shows asks for the time of its file: the other computer and the phone write it too. */
 const PEEK = 15_000;
@@ -51,7 +51,7 @@ export class Keeper<V> {
     this.saved = true;
     this.problem = "";
     const left = draftOf(this.#kind, key);
-    if (left && !same(this.#kind.clean(left.v), this.#doc.base)) { this.#set(this.#kind.merge(left.base, left.v, now.v).v); this.edit(); }
+    if (left && !same(this.#kind.clean(left.v), this.#doc.base)) { this.#set(this.#kind.merge(root(this.#kind, left, now.v), left.v, now.v).v); this.edit(); }
     else this.#set(now.v);
   }
   /** No text is on the page any more. */

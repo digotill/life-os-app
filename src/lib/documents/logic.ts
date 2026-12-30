@@ -29,5 +29,5 @@ export const endsSays = (ends: string, today: string) => (ends ? `${ends < today
 export function bellLine(due: Due[], today: string): { key: string; title: string; sub: string } | null {
   const all = due.filter((d) => near(d, today)).map((d) => between(today, d.ends)).sort((a, b) => a - b);
   if (!all.length) return null;
-  return { key: `document ${all.length} ${all[0] < 0 ? "past" : all[0] <= 14 ? "close" : "soon"}`, title: "A paper ends soon", sub: "" };
+  return { key: `document ${all.length} ${all[0] < 0 ? "past" : all[0] <= 14 ? "close" : "soon"}`, title: "A paper runs out soon", sub: "" };
 }

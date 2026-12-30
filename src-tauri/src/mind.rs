@@ -33,7 +33,7 @@ const RESET_DEFAULT: &str = "# Sunday reset\n\nOne step per line, as `- text`. E
 - Look at money: bills and spending\n- Set the big three for next week\n- Tidy for 15 minutes\n\
 - Move loose notes where they belong\n- Clear the inbox\n";
 
-fn day(s: &str) -> R<NaiveDate> { NaiveDate::parse_from_str(s, "%Y-%m-%d").map_err(|_| format!("Bad date: {s}")) }
+fn day(s: &str) -> R<NaiveDate> { NaiveDate::parse_from_str(s, "%Y-%m-%d").ok().filter(crate::notes::real).ok_or_else(|| format!("Bad date: {s}")) }
 fn lines(text: &str) -> Vec<String> { text.lines().map(String::from).collect() }
 fn join(v: &[String]) -> String {
     let mut v = v.to_vec();
@@ -285,7 +285,7 @@ pub fn archive_note_in(dir: &Path, file: &str) -> R<String> {
     fs::create_dir_all(&to_dir).map_err(|e| e.to_string())?;
     let (mut name, mut n) = (file.to_string(), 1);
     while to_dir.join(format!("{name}.md")).exists() { n += 1; name = format!("{file} {n}"); }
-    fs::rename(&from, to_dir.join(format!("{name}.md"))).map_err(|e| format!("Could not move {}: {e}", from.display()))?;
+    crate::notes::claim(&from, &to_dir.join(format!("{name}.md"))).map_err(|e| format!("Could not move {}: {e}", from.display()))?;
     Ok(format!("notes/archive/{name}.md"))
 }
 
@@ -513,9 +513,14 @@ pub fn reset_step_add(name: String) -> R<()> {
 #[tauri::command(async)]
 pub fn reset_step_rename(old: String, new: String) -> R<()> {
     let _saving = crate::notes::saving();
-    let t = defaults_in(&root())?;
-    write_atomic(&root().join("reset.md"), &step_rename_in(&t, &old, &new)?)?;
-    step_in_weeks(&root(), &old, Some(&step_text(&new)?), chrono::Local::now().date_naive())
+    rename_step(&root(), &old, &new, chrono::Local::now().date_naive())
+}
+/// When the open week cannot be written, the list goes back to how it was: an error says that nothing changed.
+fn rename_step(d: &Path, old: &str, new: &str, today: NaiveDate) -> R<()> {
+    let (p, was) = (d.join("reset.md"), defaults_in(d)?);
+    let (now, name) = (step_rename_in(&was, old, new)?, step_text(new)?);
+    write_atomic(&p, &now)?;
+    step_in_weeks(d, old, Some(&name), today).inspect_err(|_| if fs::read_to_string(&p).is_ok_and(|t| t == now) { let _ = write_atomic(&p, &was); })
 }
 
 /// Returns the bin key, for Undo.
@@ -570,6 +575,21 @@ mod tests {
         assert_eq!(fs::read(d.join("notes/Bad.md")).unwrap(), [0xff, 0xfe, 0x00, 0xd8]);
         let p = past_in(&d.join("journal"), None).unwrap();
         assert_eq!(p.iter().map(|p| p.first.as_str()).collect::<Vec<_>>(), ["Fine day", UNREADABLE]);
+    }
+
+    #[test]
+    fn a_step_keeps_its_name_when_the_week_cannot_be_written() {
+        let (d, today) = (tmp("stepback"), NaiveDate::from_ymd_opt(2026, 12, 22).unwrap());
+        let week = week_path(&d, "2026-12-27").unwrap().0;
+        fs::create_dir_all(week.parent().unwrap()).unwrap();
+        fs::write(&week, [0xff, 0xfe, 0x00, 0xd8]).unwrap();
+        let list = "# Sunday reset\n\n- Tidy for 15 minutes\n";
+        fs::write(d.join("reset.md"), list).unwrap();
+        assert!(rename_step(&d, "Tidy for 15 minutes", "Tidy more", today).is_err());
+        assert_eq!(fs::read_to_string(d.join("reset.md")).unwrap(), list);
+        fs::remove_file(&week).unwrap();
+        rename_step(&d, "Tidy for 15 minutes", "Tidy more", today).unwrap();
+        assert_eq!(fs::read_to_string(d.join("reset.md")).unwrap(), "# Sunday reset\n\n- Tidy more\n");
     }
 
     #[test]
@@ -830,4 +850,29 @@ mod tests {
         let r = read_reset_in(&d, "2026-12-20").unwrap();
         assert_eq!((r.wins.as_str(), r.hard.as_str(), r.next.as_str()), ("## Big win\nok", "## hard", "x"));
     }
+}
+
+/// For fuzz.rs: what this module does with the text of a file.
+#[cfg(test)]
+pub(crate) fn shake(g: &mut crate::fuzz::Gen, t: &str) {
+    let (w, x, d) = (g.word(), g.word(), g.day());
+    let e = g.run("parse_entry", || parse_entry(t)); let Some(e) = e else { return };
+    let new = g.run("render_entry", || render_entry(t, "Title", &e.text, &e.grateful)).unwrap_or_default();
+    let back = parse_entry(&new);
+    g.same("render_entry text", &back.text, &e.text);
+    let one = |all: &[String]| all.iter().map(|l| clean(l)).collect::<Vec<_>>().join("\n");
+    g.same("render_entry grateful", &one(&back.grateful), &one(&e.grateful));
+    let n = g.run("parse_note", || parse_note("a", t, "2026-12-20"));
+    if let Some(n) = n {
+        let new = g.run("render_note", || render_note(&n.title, n.pinned, &n.body)).unwrap_or_default();
+        let m = parse_note("a", &new, "2026-12-20");
+        g.same("render_note", m.body.trim(), n.body.trim());
+        g.same("render_note title", &m.title, &n.title);
+    }
+    g.run("past", || { let day = NaiveDate::from_ymd_opt(2026, 12, 20).unwrap(); drop(past(day, t)); });
+    g.edit("step_add", t, 0, || step_add_in(t, &w));
+    g.edit("step_rename", t, 1, || step_rename_in(t, &x, &w));
+    g.edit("step_remove", t, 1, || step_remove_in(t, &x));
+    g.run("reset", || { parse_reset(t, t); merge_checklist(t, t); own_steps(t); });
+    g.run("week_path", || if let Ok((_, s)) = week_path(std::path::Path::new("x"), &d) { is_open(s, NaiveDate::from_ymd_opt(2026, 12, 20).unwrap()); });
 }

@@ -46,6 +46,9 @@ pub fn remove(path: &Path) {
     if let Err(e) = fs::remove_file(path) && e.kind() != std::io::ErrorKind::NotFound { super::log(&format!("{} stays: {e}", path.display())); }
 }
 
+/// A dictation was cut off, and nobody tried to read it yet.
+pub fn any(dir: &Path) -> bool { fs::read_dir(dir).into_iter().flatten().flatten().any(|e| e.path().extension().is_some_and(|x| x == "pcm")) }
+
 /// The files a crash left, oldest first. Each one is marked as tried before it is read, so sound that ends the program does it once.
 pub fn left(dir: &Path) -> Vec<PathBuf> {
     let mut out = vec![];
@@ -85,8 +88,10 @@ mod tests {
         let mut k = Keep::start(&d);
         for _ in 0..50 { k.add(&[0.5, -0.5, 2.0]); }
         drop(k); // the program ended: nobody said that it is done
+        assert!(any(&d), "the model has to come at once for it");
         let left_over = left(&d);
         assert_eq!(left_over.len(), 1);
+        assert!(!any(&d), "it is tried once");
         let s = read(&left_over[0]).unwrap();
         assert!(s.len() == 150 && (s[0] - 0.5).abs() < 0.001 && (s[1] + 0.5).abs() < 0.001 && s[2] <= 1.0, "{:?}", &s[..3]);
         assert!(left(&d).is_empty() && left_over[0].exists(), "a second start does not try it again, and it is not gone");

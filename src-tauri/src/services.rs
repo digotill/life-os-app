@@ -205,7 +205,7 @@ fn from_tmdb_one(m: &Value, sort: &str) -> Option<Found> {
 }
 
 /// `path` is made here from fixed words and a number, never from text. An old key goes in the address, a new one in a header.
-fn tmdb(name: &str, path: &str, ask: &[(&str, &str)], key: &str) -> R<Value> {
+pub(crate) fn tmdb(name: &str, path: &str, ask: &[(&str, &str)], key: &str) -> R<Value> {
     let t = web("TMDB", name, || {
         let mut q = AGENT.get(format!("https://api.themoviedb.org/3/{path}")).config().http_status_as_error(false).timeout_global(Some(Duration::from_secs(15))).build()
             .query_pairs(ask.iter().copied()).header("User-Agent", UA).header("Accept", "application/json");
@@ -224,6 +224,16 @@ fn tmdb_search(ask: &str, sort: &str, key: &str) -> R<Vec<(Found, Vec<String>)>>
 fn tmdb_one(sort: &str, id: u64, key: &str) -> R<Found> {
     let v = tmdb(&format!("services-tmdb-{sort}-{id}.json"), &format!("{sort}/{id}"), &[("append_to_response", "watch/providers"), ("language", "en-GB")], key)?;
     from_tmdb_one(&v, sort).ok_or_else(|| "TMDB gave no answer. Try again later.".into())
+}
+
+/// What a film or series is about and its year, by TMDB. None without the key, or when it does not know the title.
+pub(crate) fn overview(title: &str, kind: &str) -> Option<(String, u32)> {
+    let (key, (name, year), sort) = (key()?, split_year(title), if kind == "movie" { "movie" } else { "tv" });
+    let v = tmdb(&format!("services-tmdb-{sort}.json"), &format!("search/{sort}"), &[("query", name), ("include_adult", "false"), ("language", "en-GB")], &key).ok()?;
+    let list = v["results"].as_array()?;
+    let id = best(list.iter().take(20).filter_map(|m| from_tmdb(m, sort)).collect(), name, year)?;
+    let said = list.iter().find(|m| m["id"].as_u64() == id_of(&id.id).map(|i| i.1))?["overview"].as_str()?.trim();
+    (!said.is_empty()).then(|| (said.to_string(), id.year))
 }
 
 // ---- The web ----
@@ -328,7 +338,7 @@ fn cache_put(f: &Found) {
     while c.len() > KEPT { let Some(old) = c.iter().min_by_key(|(_, f)| f.at).map(|(k, _)| k.clone()) else { break }; c.remove(&old); }
     if let Ok(t) = serde_json::to_string(&c) { let _ = write_atomic(&cache_file(), &t); }
 }
-fn is_fresh(f: &Found, now: i64) -> bool { (f.wide || !f.state.is_empty() || !["movie", "series"].contains(&f.kind.as_str())) && now - f.at < if f.state.is_empty() { FRESH } else { DAY } }
+fn is_fresh(f: &Found, now: i64) -> bool { (f.wide || !f.state.is_empty() || !["movie", "series"].contains(&f.kind.as_str())) && (now - f.at).abs() < if f.state.is_empty() { FRESH } else { DAY } }
 
 // ---- The TMDB key ----
 
@@ -339,7 +349,7 @@ fn key_ok(k: &str) -> bool {
     (k.len() == 32 && k.bytes().all(|b| b.is_ascii_hexdigit())) || (k.starts_with("eyJ") && (60..=1200).contains(&k.len()) && k.bytes().all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b)))
 }
 /// Sealed by Windows for this user on this machine, like the clipboard history. Not in settings.json: a paired phone reads that file.
-fn key() -> Option<String> { String::from_utf8(dpapi(&std::fs::read(key_file()).ok()?, false).ok()?).ok().filter(|k| key_ok(k)) }
+pub(crate) fn key() -> Option<String> { String::from_utf8(dpapi(&std::fs::read(key_file()).ok()?, false).ok()?).ok().filter(|k| key_ok(k)) }
 
 // ---- Places ----
 
@@ -361,7 +371,7 @@ fn place_of(line: &str) -> Option<Place> {
         else if let Some((s, e)) = both { (p.season, p.number) = (s, e); }
         else if let Some(n) = word("episode").or_else(|| word("chapter")) { p.number = n; }
         else if ymd(x) { p.date = x.into(); }
-        else if let Some(s) = LIST.iter().find(|s| norm(&s.name) == norm(x)) && p.service.is_empty() { p.service = s.id.clone(); }
+        else if p.service.is_empty() && let n = norm(x) && let Some(s) = LIST.iter().find(|s| norm(&s.name) == n) { p.service = s.id.clone(); }
         else { p.extra.push(x.into()); }
     }
     (!p.kind.is_empty() && p.number > 0).then_some(p)
@@ -619,7 +629,7 @@ mod tests {
         assert_eq!(c.keys().collect::<Vec<_>>(), ["a"]);
         assert_eq!(c["a"].links, [link("netflix", "https://www.netflix.com/1"), link("prime", "")]);
         assert!(c["a"].episodes.is_empty() && c["a"].art.is_empty());
-        assert!(is_fresh(&c["a"], now) && !is_fresh(&c["a"], now + 3 * DAY));
+        assert!(is_fresh(&c["a"], now) && !is_fresh(&c["a"], now + 3 * DAY) && !is_fresh(&c["a"], now - 400 * DAY));
         assert!(!is_fresh(&Found { state: "none".into(), at: now, ..Found::default() }, now + DAY), "a title that was not found is asked for sooner");
         let film = Found { kind: "movie".into(), at: now, ..Found::default() };
         assert!(!is_fresh(&film, now) && is_fresh(&Found { wide: true, ..film.clone() }, now) && is_fresh(&Found { state: "none".into(), ..film }, now), "an answer that knows two countries only");
@@ -654,4 +664,13 @@ mod tests {
         for _ in 0..20 { assert!(turn_at(&mut v, t)); }
         assert!(!turn_at(&mut v, t + Duration::from_secs(59)) && turn_at(&mut v, t + Duration::from_secs(60)));
     }
+}
+
+/// For fuzz.rs: what this module does with the text of a file.
+#[cfg(test)]
+pub(crate) fn shake(g: &mut crate::fuzz::Gen, t: &str) {
+    let (w, d) = (g.word(), g.day());
+    g.run("words", || { split_year(&w); id_of(&w); by_link(&w, "watch"); place_of(&w); });
+    g.run("cache_from", || cache_from(t, i64::from(i32::MAX)).len());
+    g.edit("place_set", t, 1, || Ok(place_set(t, Place { title: "Tiny".into(), kind: "anime".into(), season: 1, number: u32::MAX, date: d.clone(), ..Place::default() })));
 }

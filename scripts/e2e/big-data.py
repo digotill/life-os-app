@@ -1,4 +1,4 @@
-"""A made-up library as big as a real one, for timing the app: tests/sample plus 29,000 photos, clips, lists and covers.
+"""A made-up library as big as a real one, for timing the app: tests/sample plus 30,000 photos, clips, lists and covers.
 Only the counts and sizes follow a real folder. Every name and picture is made here.
 Usage: python big-data.py <new folder>   (about 4 minutes and 700 MB, most files are hard links to a few pictures)"""
 import datetime as dt, os, random, re, shutil, subprocess, sys

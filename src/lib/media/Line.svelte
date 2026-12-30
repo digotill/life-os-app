@@ -1,11 +1,13 @@
 <!-- The line of a media page: the field that finds, and what adds something. With the menu at the left there is room for it beside the tabs, so it
-     stands on their line and the page begins with its picture. Else it stands above the picture. In full screen it goes with the tabs. -->
+     stands on their line and the page begins with its picture. Else it stands above the picture. It stays there when the page is scrolled. In full screen it goes with the tabs. -->
 <script lang="ts">
   import type { Snippet } from "svelte";
-  let { children, tell }: { children: Snippet; tell?: string } = $props();
+  import { onTabs } from "$lib/shell/line-end.svelte";
+  import { strip } from "$lib/shell/strips";
+  let { children }: { children: Snippet } = $props();
 </script>
 
-<div class="line" data-tell={tell}>{@render children()}</div>
+<div class="line stays" use:strip={".find, .btn"} use:onTabs>{@render children()}</div>
 
 <style>
   .line { display: flex; align-items: flex-start; gap: 8px; margin: 0 0 16px; position: relative; z-index: 4; }
@@ -15,7 +17,7 @@
     :global(.shell.whole) .line { display: none; }
   }
   @media (min-width: 1284px) {
-    :global(.shell.side:not(.whole) .stage:not(.duo)) .line { width: max-content; height: 40px; margin-top: -56px; }
+    :global(.shell.side:not(.whole) .stage:not(.duo)) .line { width: max-content; height: 40px; margin-top: -56px; top: 10px; }
     :global(.shell.side:not(.whole) .stage:not(.duo)) .line > :global(.seek) { flex: none; width: 236px; }
     :global(.shell.side:not(.whole) .stage:not(.duo)) .line > :global(.seek .out) { width: min(620px, 70vw); }
   }

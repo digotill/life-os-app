@@ -1,4 +1,5 @@
 // The user's own files, listed read only by library.rs and served by Tauri's asset protocol.
+import type { Sponsor } from "./lib-logic";
 import { invoke, convertFileSrc } from "@tauri-apps/api/core";
 import { patched, type Few, type Prog } from "./lib-logic";
 import { binned } from "$lib/undo.svelte";
@@ -10,7 +11,7 @@ import { learnFolders } from "./album-logic";
 
 /** After a move to the bin: offers Undo for what went, and says how many stayed. `says`: what it is called when all of it went. */
 const went = (paths: string[], one: string, says?: string) => (keys: string[]) => {
-  binned(says && keys.length === paths.length ? says : paths.length === 1 ? fileSays(paths[0]) : `${keys.length} ${one}s`)(keys);
+  binned(says && keys.length === paths.length ? says : paths.length === 1 ? fileSays(paths[0]) : `${keys.length} ${one}${keys.length === 1 ? "" : "s"}`)(keys);
   const left = paths.length - keys.length;
   if (left > 0) throw `${left} of ${paths.length} ${one}s stayed. Another program has ${left > 1 ? "them" : "it"} open.`;
   return keys;
@@ -50,27 +51,42 @@ export async function recycle(by: { photos?: string[]; clips?: string[]; shots?:
 }
 /** Renames a picture or video where it is; the extension and a clip's date stay, and a taken name gets a number. */
 export type Renamed = { path: string; name: string; key: string; thumb: string; rel: string; target: string };
+/** Into the folder of another game, a new one too. */
+export const mediaGame = (kind: "clips" | "shots", path: string, game: string) => invoke<Renamed>("media_game", { kind, path, game });
 export const mediaRename = (kind: "photos" | "clips" | "shots", path: string, name: string) => invoke<Renamed>("media_rename", { kind, path, name });
 /** Puts the file, and a picture's image, on the clipboard. Returns the line to show. */
 export const mediaCopy = (kind: "photos" | "clips" | "shots", path: string) => invoke<string>("media_copy", { kind, path });
-/** Saves the edited copy of a photo or screenshot beside it, with the date and the place of the original. Returns the new file. */
-export const mediaCut = async (kind: "photos" | "clips" | "shots", path: string, pic: Blob) => invoke<Clip>("media_cut", new Uint8Array(await pic.arrayBuffer()), { headers: { kind, path: encodeURIComponent(path) } });
+/** Many files at once, to paste together: the paths of each kind. */
+export const mediaCopyMany = (by: Record<string, string[]>) => invoke<void>("media_copy_many", { by });
+/** Saves an edited photo or screenshot, with the date and the place of the original: beside it, or `over` it. Then `kept` is the one before
+ *  it in the bin, for `mediaUncut`. `same`: nothing was cut or turned, so the faces found in it stay where they are. */
+export const mediaCut = async (kind: "photos" | "clips" | "shots", path: string, pic: Blob, over = false, same = false) => invoke<Clip & { kept: string }>("media_cut", new Uint8Array(await pic.arrayBuffer()), { headers: { kind, path: encodeURIComponent(path), over: over ? "1" : "", same: same ? "1" : "" } });
+/** Undo of a save over a photo: the one before it comes back, the edited one goes to the bin. */
+export const mediaUncut = (kind: "photos" | "clips" | "shots", path: string, kept: string, same: boolean) => invoke<Clip>("media_uncut", { kind, path, kept, same });
 /** Moves a YouTube download and its subtitles to the trash folder. */
 export const youtubeDelete = (path: string) => invoke<string[]>("youtube_delete", { path }).then(binned(fileSays(path)));
 export const subs = (path: string) => invoke<string | null>("library_subs", { path });
 /** Where the intro of an episode starts and ends, in seconds, found by the sound it shares with the episode beside it. */
+/** Where a YouTube video has its sponsors, in seconds. `of`: how long it was when they were marked, 0 = not known. */
+export const sponsors = (path: string) => invoke<Sponsor[]>("sponsor_find", { path });
 export const intro = (path: string) => invoke<[number, number] | null>("intro_find", { path });
 export const progress = () => invoke<Prog[]>("progress_list");
+/** Notes files as seen, all at once. It gives what `unsee` needs to put their old places back. */
+export const see = (rels: string[]) => invoke<unknown>("progress_seen", { rels });
+export const unsee = (seen: unknown) => invoke<void>("progress_unseen", { seen });
 export const setProgress = (rel: string, pos: number, done: boolean) => invoke<void>("progress_set", { rel, pos, done });
 
 /** A path from the library as a URL the page may load. In the browser dev mock a path that starts with `/` is already one. */
 // Video and audio go through stream://, which sends 16 MB per range reply; the asset protocol sends 1 MB and playback stalls.
 // What is behind the PIN goes that way too, its pictures with it: there the lock is asked at each read (stream.rs).
 const HIDDEN = /[\\/]_private[\\/]/i, PLAYS = /\.(mp4|m4v|mov|webm|mkv|m4a|mp3|flac|ogg|wav)$/i;
+const anew = new Map<string, string>(); // files that were written again under the same name: their address needs another end
+/** This file has another picture in it now. `key` is its new one. */
+export const written = (c: Clip) => void anew.set(c.path, c.key);
 export function url(path: string) {
-  if (path.startsWith("/") || path.startsWith("data:") || path.startsWith("blob:")) return path;
-  const [file, again] = path.split("?"); // no Windows file has a ? in its name: what follows asks for a picture that was made again
-  return convertFileSrc(file, PLAYS.test(file) || HIDDEN.test(file) ? "stream" : "asset") + (again ? `?${again}` : "");
+  if (path.startsWith("data:") || path.startsWith("blob:")) return path;
+  const [file, again = anew.get(path)] = path.split("?"); // no Windows file has a ? in its name: what follows asks for a picture that was made again
+  return (path.startsWith("/") ? file : convertFileSrc(file, PLAYS.test(file) || HIDDEN.test(file) ? "stream" : "asset")) + (again ? `?${again}` : "");
 }
 
 /** Photos from the Google export: the sorted library and the flagged files waiting in `_review`. `Flagged.game` is the reason. */
@@ -98,13 +114,17 @@ export type Preview = { path: string; w: number; h: number };
 export const photoPreview = (path: string, key: string, full: boolean) => invoke<Preview>("photo_preview", { path, key, full });
 /** The width / height of small pictures that are made already, 0 for one that is not. */
 export const previewShapes = (keys: string[]) => invoke<number[]>("preview_shapes", { keys });
+/** How long the films in Photos run, in seconds, by their key. */
+export const photosLong = () => invoke<[string, number][]>("photos_long");
 /** "Add photos" (photoadd.rs): each file is copied into the month it was taken. Tells how far it is with the event `photos-add`. */
-export const photosAddPick = () => inDialog(invoke<string[]>("photos_add_pick"));
+export const photosAddPick = (folders: boolean) => inDialog(invoke<string[]>("photos_add_pick", { folders }));
 export const photosAdd = (paths: string[], album: string, secret: boolean) => invoke<Added>("photos_add", { paths, album, secret });
 export const photosAddStop = () => invoke<void>("photos_add_stop");
 export const photosAddUndo = (undo: number) => invoke<void>("photos_add_undo", { undo });
 /** He read what waited inside Private. */
 export const photosAddHeard = () => invoke<void>("photos_add_heard");
+/** Another day for photos of the library: their files go to its month. `back`, for Undo of one photo, is the path it had. */
+export const photosDay = (paths: string[], day: string, back = "") => invoke<Dated>("photos_day", { paths, day, back });
 export const photosAddDate = (undo: number, paths: string[], day: string) => invoke<Dated>("photos_add_date", { undo, paths, day });
 /** Nobody looks at these any more: the ones that still wait for their turn are not made, and their promise fails with "taken back". */
 export const previewsBack = (keys: string[]) => invoke<void>("previews_back", { keys }).catch(() => {});
@@ -113,12 +133,17 @@ export const previewsRest = () => invoke<boolean>("previews_rest").catch(() => t
 /** Keep moves the files back to their target path; otherwise they go to the bin. Returns the bin keys. */
 export const photosReview = (rels: string[], keep: boolean) => invoke<string[]>("photos_review", { rels, keep }).then((k) => (keep ? k : went(rels, "photo")(k)));
 /** The PIN-locked folder Photos\_private: photos, clips, screenshots and albums. Hiding works while it is locked; seeing and unhiding need the PIN, and stay open 5 minutes. */
-export type Private = { has_pin: boolean; open: boolean };
+/** `lock`: "off", the PIN only hides, "on", all is encrypted, "lost", only the rescue file opens it. `left` things are not encrypted yet, also said while it is shut. */
+export type Private = { has_pin: boolean; open: boolean; lock: "off" | "on" | "lost"; left: number; why: string };
 /** `out` are the things of a private album that are not hidden yet. */
 export type PrivateAlbum = Album & { out: string[] };
 /** What a hide or an unhide did: `left` says what stayed and why, "" when nothing did; `undo` takes it back. */
 export type Done = { n: number; left: string; undo: number };
-export const privateState = () => invoke<Private>("private_state");
+export const privateState = () => invoke<Private>("private_state").then((s) => ({ ...s, open: s.open && s.lock !== "lost" })); // a PIN that opens nothing shows nothing
+/** Asks for a folder and gives the path of the rescue file, "" when none was chosen. The first time, all that is private is encrypted from then on. */
+export const privateRescueSave = () => invoke<string>("private_rescue_save");
+/** Asks for the rescue file and sets a new PIN with it. False when none was chosen. */
+export const privateRescueUse = (pin: string) => invoke<boolean>("private_rescue_use", { pin });
 export const privateSetPin = (old: string | null, pin: string) => invoke<void>("private_set_pin", { old, new: pin });
 export const privateUnlock = (pin: string) => invoke<void>("private_unlock", { pin });
 /** Locks the private photos, the documents and the private things of the Bin. Another one of them can stand beside the page that asks: it hears of it here. */

@@ -30,7 +30,7 @@
 
 {#if hits}
   {#if hits.length}
-    <ul class="card more" data-tell="Lines from your own pages that may help." aria-label="Lines from your files">
+    <ul class="card more" aria-label="Lines from your files">
       {#each hits as h (h.file + h.line + h.parts[0]?.[0])}
         <li><button onclick={() => show(h)}>
           <span class="from">

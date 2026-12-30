@@ -23,7 +23,7 @@ use std::time::Duration;
 type R<T> = Result<T, String>;
 
 /// `%LOCALAPPDATA%\LifeOSDesktop\youtube`: the videos of this computer, named by their ids, and nothing else of the user's.
-fn dir() -> PathBuf { PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join(r"LifeOSDesktop\youtube") }
+pub(crate) fn dir() -> PathBuf { PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join(r"LifeOSDesktop\youtube") }
 /// The small pictures of the videos, also of those that are not here.
 fn pics() -> PathBuf { dir().join("pics") }
 fn sources_file() -> PathBuf { root().join(r"media\channels.md") }
@@ -257,4 +257,18 @@ pub fn channels_remove(id: String) -> R<String> {
     let key = crate::recycle::cut(&sources_file(), "deleted in Life OS watch", || write_atomic(&sources_file(), &drop_source(&read(&sources_file())?, &id)))?;
     let _ = work::change(|b| { b.stop(Some(&id)); b.sources.remove(&id) }); // when he follows it again, its newest videos come again
     Ok(key)
+}
+
+/// For fuzz.rs: what this module does with the text of a file.
+#[cfg(test)]
+pub(crate) fn shake(g: &mut crate::fuzz::Gen, t: &str) {
+    let w = g.word();
+    g.run("link", || drop(link(&w)));
+    g.run("words", || { clean(&w); file_name(&w, &w); });
+    let all = g.run("sources", || sources(t)).unwrap_or_default();
+    if let Some(s) = all.first() { g.edit("put_source", t, 1, || Ok(put_source(t, s))); }
+    let v = g.run("videos", || videos(t)).unwrap_or_default();
+    g.run("write_videos", || drop(write_videos(&w, &v)));
+    g.run("feed", || drop(feed(t)));
+    g.run("json", || { facts(t); drop(answer(t, Kind::Channel)); });
 }

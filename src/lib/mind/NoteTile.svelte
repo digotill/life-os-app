@@ -5,10 +5,10 @@
   import Tile from "./Tile.svelte";
   import { peek } from "./notes-logic";
 
-  let { n, words, open, rise, delay, onopen, onpin, onturn }: { n: Note; words: string[]; open: boolean; rise: boolean; delay: number; onopen: () => void; onpin: () => void; onturn: () => void } = $props();
+  let { n, words, tall, open, rise, delay, onopen, onpin, onturn }: { n: Note; words: string[]; tall: number; open: boolean; rise: boolean; delay: number; onopen: () => void; onpin: () => void; onturn: () => void } = $props();
 </script>
 
-<Tile file={n.file} title={n.title} pinned={n.pinned} {open} more={peek(n.body, words) !== n.body} text={n} {rise} {delay} {onopen} {onpin} {onturn} tell="One note; press it to read, or pin it on top.">
+<Tile file={n.file} title={n.title} pinned={n.pinned} {tall} {open} more={peek(n.body, words) !== n.body} text={n} {rise} {delay} {onopen} {onpin} {onturn}>
   {#snippet children(full)}
     <h2 data-cut="2"><Marked text={n.title} {words} /></h2>
     <p data-cut="5">{#if n.body}<Marked text={full ? n.body : peek(n.body, words)} {words} />{:else}Empty note{/if}</p>

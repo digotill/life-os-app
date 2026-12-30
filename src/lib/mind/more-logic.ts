@@ -39,3 +39,8 @@ export function fit(w: number, h: number, most = 1568) {
 
 /** The picture of a paste. Words win: a copy from a text program can bring a picture of its words along. */
 export const pictureIn = <F extends { type: string }>(files: Iterable<F>, types: readonly string[]) => (types.includes("text/plain") ? undefined : [...files].find((f) => f.type.startsWith("image/")));
+
+/** How he sounds in a talk (voice/mod.rs). His own voice is a download, and until it is here the one of Windows speaks. */
+export const VOICES = [{ id: "man", name: "A man" }, { id: "woman", name: "A woman" }, { id: "windows", name: "The voice of Windows" }, { id: "none", name: "Only words" }] as const;
+export type Voice = (typeof VOICES)[number]["id"];
+export const voiceOf = (v: unknown): Voice => VOICES.find((x) => x.id === v)?.id ?? "man";

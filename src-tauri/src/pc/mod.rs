@@ -37,15 +37,18 @@ struct Cfg {
     on: [bool; 3],
     keys: [String; 3],
     seconds: u32,
-    height: u32,
-    fps: u32,
-    mic: bool,
+    /// The picture of a clip, and of a recording.
+    clip: Quality,
+    take: Quality,
+    /// A screenshot of the whole screen is never higher than this, 0 for the screen's own. `jpg`: a smaller file, not quite as sharp.
+    shot_height: u32,
+    jpg: bool,
     /// The clip buffer runs only while a game does.
     games: bool,
 }
 
-/// The `capture` setting, each part falling back to its default: all switches off, F7, F8, F9, 30 s, 1080p, 30 fps, no
-/// mic, and clips only while a game runs. It lies in this machine's own folder, so laptop and PC each have theirs.
+/// The `capture` setting, each part falling back to its default: all switches off, F7, F8, F9, 30 s, 1080p, 30 fps,
+/// and clips only while a game runs. The microphone is always in: an old `mic` in the file counts for nothing. It lies in this machine's own folder, so laptop and PC each have theirs.
 fn cfg(v: Option<&Value>) -> Cfg {
     let flag = |k: &str| v.and_then(|v| v.get(k)).and_then(Value::as_bool).unwrap_or(false);
     let num = |k: &str, d: u32| v.and_then(|v| v.get(k)).and_then(Value::as_u64).map_or(d, |n| n as u32);
@@ -53,7 +56,11 @@ fn cfg(v: Option<&Value>) -> Cfg {
     Cfg {
         on: [flag("shot"), flag("clip"), flag("record")],
         keys: [key("shot_key", "F7"), key("clip_key", "F8"), key("record_key", "F9")],
-        seconds: num("seconds", 30), height: num("height", 1080), fps: num("fps", 30), mic: flag("mic"),
+        seconds: num("seconds", 30),
+        clip: Quality { height: num("height", 1080), fps: num("fps", 30), rate: num("rate", 100) },
+        // what was chosen when both had one picture still holds for a recording
+        take: Quality { height: num("record_height", num("height", 1080)), fps: num("record_fps", num("fps", 30)), rate: num("record_rate", num("rate", 100)) },
+        shot_height: num("shot_height", 0), jpg: v.and_then(|v| v.get("shot_kind")).and_then(Value::as_str) == Some("jpg"),
         games: v.and_then(|v| v.get("clip_when")).and_then(Value::as_str) != Some("always"),
     }
 }
@@ -63,11 +70,14 @@ pub fn valid_settings(v: &Value) -> bool {
     let Some(o) = v.as_object() else { return false };
     let listed = |v: &Value, list: &[u64]| v.as_u64().is_some_and(|n| list.contains(&n));
     let each = o.iter().all(|(k, v)| match k.as_str() {
-        "shot" | "clip" | "record" | "mic" => v.is_boolean(),
+        "shot" | "clip" | "record" | "mic" => v.is_boolean(), // `mic`: from an older version
         "shot_key" | "clip_key" | "record_key" => v.as_str().is_some_and(|n| KEYS.iter().any(|(name, _)| *name == n)),
         "seconds" => listed(v, &[15, 30, 60, 120]),
-        "height" => listed(v, &[0, 720, 1080, 1440]),
-        "fps" => listed(v, &[30, 60]),
+        "height" | "record_height" => listed(v, &[0, 720, 1080, 1440]),
+        "fps" | "record_fps" => listed(v, &[30, 60]),
+        "rate" | "record_rate" => listed(v, &[50, 100, 200]),
+        "shot_height" => listed(v, &[0, 1080, 1440]),
+        "shot_kind" => matches!(v.as_str(), Some("png" | "jpg")),
         "clip_when" => matches!(v.as_str(), Some("game" | "always")),
         _ => false,
     });
@@ -124,10 +134,10 @@ fn room(dir: &Path, bytes: u64) -> Result<(), String> {
     match files::free(at) { Some(n) if n < bytes => Err("The disk is full".into()), _ => Ok(()) }
 }
 
-/// The picture as a PNG under `root`.
-fn picture_file(root: &Path, picture: &shot::Picture, game: &str, when: chrono::NaiveDateTime) -> Result<PathBuf, String> {
+/// The picture as a PNG or a JPEG under `root`.
+fn picture_file(root: &Path, picture: &shot::Picture, jpg: bool, game: &str, when: chrono::NaiveDateTime) -> Result<PathBuf, String> {
     room(root, 200 << 20)?;
-    let t = temp("png")?;
+    let t = temp(if jpg { "jpg" } else { "png" })?;
     if let Err(e) = picture.save(&t) { let _ = std::fs::remove_file(&t); return Err(e); }
     files::keep(&t, root, game, files::Kind::Shot, when).map_err(|e| format!("{e}. The picture is kept in {}", t.display()))
 }
@@ -142,7 +152,9 @@ fn screenshot(part: bool, game: &str) {
         let whole = shot::grab()?;
         let Some(picture) = (if part { pick::choose(&whole)? } else { Some(whole) }) else { return Ok(None) };
         let copied = crate::photos::set_clipboard(&[(8, picture.dib())]).is_ok().then(clipboard_number); // 8 is CF_DIB, a picture
-        picture_file(&folder(false), &picture, game, when).map(|p| Some((p, copied)))
+        let c = read_cfg().unwrap_or_else(|| cfg(None));
+        let small = (!part).then(|| picture.within(c.shot_height)).flatten(); // a part stays as it was dragged
+        picture_file(&folder(false), small.as_ref().unwrap_or(&picture), c.jpg, game, when).map(|p| Some((p, copied)))
     })();
     BUSY.store(false, Relaxed);
     match done {
@@ -334,9 +346,10 @@ impl Engine {
         let game = self.game_now();
         let go = (|| {
             room(&home(), 2 << 30)?;
-            if self.session.as_mut().is_none_or(|s| !s.alive()) {
+            // Clips have another picture: the recorder starts again with the one of a recording, and goes back after it.
+            if self.session.as_mut().is_none_or(|s| !s.alive() || s.quality != c.take) {
                 self.session = None;
-                self.session = Some(Session::start(Quality { height: c.height, fps: c.fps }, c.mic, self.seconds())?);
+                self.session = Some(Session::start(c.take, true, self.seconds())?);
             }
             let path = temp("ts")?;
             let path = path.with_file_name(format!("{}~{game}.ts", path.file_stem().unwrap_or_default().to_string_lossy()));
@@ -375,8 +388,6 @@ impl Engine {
             if self.game.is_none() && (c.on[CLIP] || c.on[RECORD]) { self.game = files::front_game(); }
         }
         self.more_keys();
-        // The microphone closes at once, also in the middle of a recording.
-        if let Some(s) = self.session.as_ref().filter(|s| s.mic) { s.hush(!c.mic); }
         if self.take.is_some() && !c.on[RECORD] { self.stop("Recording saved"); }
         if self.take.is_some() {
             let problem = self.session.as_ref().and_then(Session::record_error)
@@ -394,13 +405,13 @@ impl Engine {
             (self.fails, self.retry, self.cpu, self.mb) = (0, None, None, None);
             return;
         }
-        let (quality, seconds) = (Quality { height: c.height, fps: c.fps }, self.seconds());
+        let (quality, seconds) = (if self.again.is_some() { c.take } else { c.clip }, self.seconds());
         let mut dead = None;
         if let Some(s) = self.session.as_mut() {
             let stuck = s.stuck();
             if stuck || !s.alive() || (!s.has_picture() && s.started.elapsed() > Duration::from_secs(15)) {
                 dead = Some((if stuck { "The picture stopped".into() } else { s.last_error() }, s.started.elapsed(), s.has_picture()));
-            } else if self.take.is_none() && (s.quality != quality || s.mic != c.mic || s.seconds != seconds || (look && s.stale())) {
+            } else if self.take.is_none() && (s.quality != quality || s.seconds != seconds || (look && s.stale())) {
                 self.session = None;
             } else if look && let Some((used, mb)) = s.usage() {
                 let now = Instant::now();
@@ -431,7 +442,7 @@ impl Engine {
         }
         if self.session.is_none() && self.retry.is_none_or(|t| Instant::now() >= t) && wanted {
             self.last_use = None;
-            match Session::start(quality, c.mic, seconds) {
+            match Session::start(quality, true, seconds) {
                 Ok(s) => self.session = Some(s),
                 Err(e) => self.failure(&e, true),
             }
@@ -526,13 +537,14 @@ pub fn capture_state() -> Value {
     let state = crate::notes::read(&state_path()).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok());
     let running = crate::settings::lock_exists(crate::BACKGROUND_LOCK);
     json!({
-        "settings": { "shot": c.on[SHOT], "clip": c.on[CLIP], "record": c.on[RECORD], "shot_key": c.keys[SHOT], "clip_key": c.keys[CLIP], "record_key": c.keys[RECORD], "seconds": c.seconds, "height": c.height, "fps": c.fps, "mic": c.mic, "clip_when": if c.games { "game" } else { "always" } },
+        "settings": { "shot": c.on[SHOT], "clip": c.on[CLIP], "record": c.on[RECORD], "shot_key": c.keys[SHOT], "clip_key": c.keys[CLIP], "record_key": c.keys[RECORD], "seconds": c.seconds, "height": c.clip.height, "fps": c.clip.fps, "rate": c.clip.rate, "record_height": c.take.height, "record_fps": c.take.fps, "record_rate": c.take.rate, "shot_height": c.shot_height, "shot_kind": if c.jpg { "jpg" } else { "png" }, "clip_when": if c.games { "game" } else { "always" } },
         "keys": KEYS.iter().map(|k| k.0).collect::<Vec<_>>(),
         "running": running,
         "ffmpeg": crate::convert::tool("ffmpeg").is_some(),
         "state": state.filter(|_| running),
         "folders": { "shots": crate::captures::told("shots"), "clips": crate::captures::told("clips") },
-        "cost": video::cost(Quality { height: c.height, fps: c.fps }, c.seconds),
+        "cost": video::cost(c.clip, c.seconds),
+        "weight": [video::weight(c.clip, c.seconds), video::weight(c.take, 60)],
     })
 }
 
@@ -657,10 +669,16 @@ mod tests {
     #[test]
     fn capture_settings_are_checked_and_off_until_turned_on() {
         let c = cfg(None);
-        assert_eq!((c.on, c.seconds, c.height, c.fps, c.mic), ([false; 3], 30, 1080, 30, false));
+        assert_eq!((c.on, c.seconds, c.clip, c.take, c.shot_height, c.jpg), ([false; 3], 30, Quality { height: 1080, fps: 30, rate: 100 }, Quality { height: 1080, fps: 30, rate: 100 }, 0, false));
         assert_eq!(c.keys, ["F7", "F8", "F9"].map(String::from));
         assert!(valid_settings(&json!({ "clip": true, "clip_key": "Pause", "seconds": 120, "height": 0, "fps": 60 })));
-        for bad in [json!({ "clip_key": "A" }), json!({ "seconds": 31 }), json!({ "height": 999 }), json!({ "other": true }), json!({ "shot": "yes" }), json!({ "shot_key": "F8" }), json!({ "clip_when": "never" }), json!(true)] {
+        // A recording has a picture of its own, and until then the one that both had.
+        let own = json!({ "height": 720, "rate": 50, "record_height": 1440, "record_fps": 60, "record_rate": 200, "shot_height": 1080, "shot_kind": "jpg" });
+        assert!(valid_settings(&own));
+        let c = cfg(Some(&own));
+        assert_eq!((c.clip, c.take, c.shot_height, c.jpg), (Quality { height: 720, fps: 30, rate: 50 }, Quality { height: 1440, fps: 60, rate: 200 }, 1080, true));
+        assert_eq!(cfg(Some(&json!({ "height": 0, "fps": 60 }))).take, Quality { height: 0, fps: 60, rate: 100 });
+        for bad in [json!({ "clip_key": "A" }), json!({ "seconds": 31 }), json!({ "height": 999 }), json!({ "rate": 1000 }), json!({ "shot_kind": "exe" }), json!({ "other": true }), json!({ "shot": "yes" }), json!({ "shot_key": "F8" }), json!({ "clip_when": "never" }), json!(true)] {
             assert!(!valid_settings(&bad), "{bad}");
         }
     }
@@ -671,6 +689,7 @@ mod tests {
         assert_eq!(from_text(r#"{ "capture": { "clip": tr"#), None);
         let good = from_text(r#"{ "capture": { "clip": true, "clip_when": "always" } }"#).unwrap();
         assert!(good.on[CLIP] && !good.games && cfg(None).games);
+        assert_eq!(from_text(r#"{ "capture": { "clip": true, "clip_when": "always", "mic": false } }"#), Some(good), "an old file with the microphone off still counts");
         assert_eq!(from_text(r#"{ "capture": { "clip": true, "seconds": 100000 } }"#), Some(cfg(None)));
     }
 
@@ -741,11 +760,11 @@ mod tests {
         let t = Instant::now();
         let picture = shot::grab().unwrap();
         println!("screen taken in {} ms", t.elapsed().as_millis());
-        let shot = picture_file(&root, &picture, files::DESKTOP, chrono::Local::now().naive_local()).unwrap();
+        let shot = picture_file(&root, &picture, false, files::DESKTOP, chrono::Local::now().naive_local()).unwrap();
         println!("screenshot saved in {} ms, {} KB", t.elapsed().as_millis(), shot.metadata().unwrap().len() / 1024);
         probe(&shot);
 
-        let mut s = Session::start(Quality { height: 1080, fps: 30 }, false, 30).unwrap();
+        let mut s = Session::start(Quality { height: 1080, fps: 30, rate: 100 }, false, 30).unwrap();
         println!("encoder {:?}", video::encoder().unwrap());
         std::thread::sleep(Duration::from_secs(5));
         assert!(s.alive() && s.has_picture(), "ffmpeg: {}", s.last_error());

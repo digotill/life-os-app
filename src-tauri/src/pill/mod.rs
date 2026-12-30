@@ -2,7 +2,7 @@
 //! Contract shared by dictation, volume and devices. `send` is safe from any thread and never blocks.
 
 mod behind;
-mod chime;
+pub(crate) mod chime;
 pub(crate) mod host;
 mod layers;
 pub mod levels;
@@ -32,6 +32,8 @@ pub enum PillEvent {
     Listening { level: f32 },
     /// Key released, speech is being turned into text.
     Working,
+    /// Key released, and the speech model still loads: the first dictation after a start.
+    Loading,
     /// Claude is cleaning up the text before the paste.
     Cleaning,
     /// Text was pasted. `text` is shown briefly.
@@ -78,7 +80,7 @@ pub(crate) fn timing(e: &PillEvent) -> Option<(u8, f32)> {
     Some(match e {
         PillEvent::Hide | PillEvent::Note(_) | PillEvent::Unsay(_) | PillEvent::Clicked | PillEvent::Settings | PillEvent::Behind(_) | PillEvent::Picture(_) => return None,
         PillEvent::Listening { .. } => (1, 30.0), // safety: a lost Hide still ends
-        PillEvent::Working | PillEvent::Cleaning => (1, 60.0),
+        PillEvent::Working | PillEvent::Loading | PillEvent::Cleaning => (1, 60.0),
         PillEvent::Done { .. } => (2, 1.5),
         PillEvent::Filed { .. } => (2, 3.5),
         PillEvent::Ask { .. } => (2, crate::capture::WAIT_SECS as f32),
@@ -105,7 +107,7 @@ impl Lasting {
             _ => self.1 = None,
         }
         match e {
-            PillEvent::Listening { .. } | PillEvent::Working | PillEvent::Cleaning | PillEvent::Ask { .. } => self.0 = Some((e.clone(), now + Duration::from_secs_f32(secs))),
+            PillEvent::Listening { .. } | PillEvent::Working | PillEvent::Loading | PillEvent::Cleaning | PillEvent::Ask { .. } => self.0 = Some((e.clone(), now + Duration::from_secs_f32(secs))),
             _ => self.end(),
         }
     }
@@ -165,7 +167,6 @@ pub fn start() {
 
 /// Queues an event for the pill.
 pub fn send(e: PillEvent) {
-    if over::takes(&e) { return; }
     if let Some((tx, tid)) = PILL.get() {
         if tx.send(e).is_ok() {
             window::wake(*tid);
@@ -248,9 +249,8 @@ pub fn demo() {
     for percent in (60..=90).chain((30..90).rev()) { send(PillEvent::Brightness { percent }); wait(16); }
     wait(2000);
     for (kind, title, line) in [
-        (Kind::Event, "Dentist", "at 15:00"), (Kind::Todo, "Call the bank", "now"), (Kind::Birthday, "Sam's birthday", "today"), (Kind::Timer, "Focus done", "25 minutes"),
-        (Kind::Jarvis, "Jarvis has an answer", "How do I plan a trip to three cities in one week?"), (Kind::Phone, "3 photos from your phone", ""),
-        (Kind::Script, "A script waits for your yes", "tidy-downloads.ps1"), (Kind::Device, "WH-1000XM4", "Connected"),
+        (Kind::Event, "Dentist", "at 15:00"), (Kind::Todo, "3 habits left today", "Read, Walk, Water"), (Kind::Birthday, "Sam's birthday", "today"), (Kind::Timer, "Focus done", "25 minutes"),
+        (Kind::Jarvis, "Jarvis has an answer", "How do I plan a trip to three cities in one week?"), (Kind::Photos, "All your photos are scanned", ""), (Kind::Device, "Headphones", "Connected"),
     ] {
         note(Note { line: line.into(), open: Open::Page("/today".into()), ..Note::new(kind, format!("demo {}", kind.name()), title) });
     }
@@ -259,7 +259,7 @@ pub fn demo() {
     let bgr = (0..1000 * 1600u32).flat_map(|i| { let (x, y) = (i % 1600, i / 1600); if (x / 200 + y / 200) % 2 == 0 { [(x / 8) as u8, 120, 220] } else { [90, (y / 4) as u8, 60] } }).collect();
     let _ = crate::pc::shot::Picture { bgr, w: 1600, h: 1000, left: 0, top: 0 }.save(&shot);
     note(Note { open: Open::File(shot.clone()), ..Note::new(Kind::Saved, "demo saved", "Screenshot saved") });
-    wait(9 * 2500 + 4000);
+    wait(8 * 2500 + 4000);
     let _ = std::fs::remove_file(shot);
     send(PillEvent::Error("Microphone not found".into()));
     wait(3500);
@@ -385,7 +385,7 @@ mod tests {
             if back > 0.0 { s.open(197.0); }
             for _ in 0..back as u32 { s.step(1.0 / 120.0, 197.0); }
             let at = s.shape(197.0);
-            same(&format!("splash {i}"), &p["gives"], [at.l, at.r, at.h, at.words, at.body].into_iter().chain(s.ring().into_iter().flat_map(|r| [r.x, r.wide, r.shows]).chain(s.beads().flat_map(|b| [b.x, b.y, b.long, b.size, b.turn, b.shows]))).collect());
+            same(&format!("splash {i}"), &p["gives"], [at.l, at.r, at.h, at.words, at.body].into_iter().chain(s.rings().flat_map(|r| [r.x, r.wide, r.shows, r.thick]).chain(s.beads().flat_map(|b| [b.x, b.y, b.long, b.size, b.turn, b.shows]))).collect());
         }
     }
 

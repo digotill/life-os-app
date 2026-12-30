@@ -148,8 +148,8 @@ pub fn release(name: &str) {
 
 /// Waits for ffmpeg, then writes the sound in step with the clock until `stop` or the pipe breaks.
 /// Silence fills gaps: a loopback sends nothing while nothing plays, and ffmpeg must not wait for it.
-/// Headphones that come or go while it runs are followed. `hush` closes the device, and silence goes on.
-pub fn serve(input: &Input, mut pipe: std::fs::File, stop: Arc<AtomicBool>, hush: Arc<AtomicBool>) {
+/// Headphones that come or go while it runs are followed.
+pub fn serve(input: &Input, mut pipe: std::fs::File, stop: Arc<AtomicBool>) {
     use std::os::windows::io::AsRawHandle;
     use windows_sys::Win32::{Foundation::{GetLastError, ERROR_PIPE_CONNECTED}, System::Pipes::ConnectNamedPipe};
     let connected = unsafe { ConnectNamedPipe(pipe.as_raw_handle() as _, std::ptr::null_mut()) != 0 || GetLastError() == ERROR_PIPE_CONNECTED };
@@ -163,9 +163,7 @@ pub fn serve(input: &Input, mut pipe: std::fs::File, stop: Arc<AtomicBool>, hush
     let mut written = 0u64;
     let rate = input.rate as u64;
     while !stop.load(Relaxed) {
-        let quiet = hush.load(Relaxed);
-        if quiet && ear.take().is_some() { queue.lock().unwrap_or_else(|e| e.into_inner()).clear(); }
-        if !quiet && looked.is_none_or(|t| t.elapsed() > Duration::from_secs(1)) {
+        if looked.is_none_or(|t| t.elapsed() > Duration::from_secs(1)) {
             looked = Some(Instant::now());
             let now = default_id(input.mic);
             if ear.as_ref().is_none_or(|e| e.gone.load(Relaxed)) || default != now {

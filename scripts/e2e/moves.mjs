@@ -36,10 +36,10 @@ window.__over = async () => { for (let i = 0; i < 200 && document.documentElemen
 const HOPS = [
   ["/media/read", "/media/watch"], ["/media/watch", "/media/read"],
   ["/plan", "/plan/focus"], ["/plan/focus", "/plan"],
-  ["/fitness", "/wellbeing/meals"], ["/wellbeing/meals", "/fitness"], ["/wellbeing/cleaning", "/money"], ["/money", "/wellbeing/cleaning"],
-  ["/plan/travel", "/learning"], ["/learning", "/plan/travel"], ["/journal", "/notes"], ["/notes", "/journal"],
+  ["/fitness", "/wellbeing/meals"], ["/wellbeing/meals", "/fitness"], ["/wellbeing/self-care", "/money"], ["/money", "/wellbeing/self-care"],
+  ["/travel", "/learning"], ["/learning", "/travel"], ["/journal", "/notes"], ["/notes", "/journal"],
   ["/pc/apps", "/pc/activity"], ["/pc/activity", "/pc/apps"], ["/pc/activity", "/pc/storage"], ["/pc/storage", "/pc/activity"], ["/photos", "/photos/clips"], ["/photos/clips", "/photos"], ["/notes", "/media/watch"], ["/media/watch", "/notes"],
-  ["/calendar/week", "/"], ["/", "/calendar/week"], ["/plan", "/settings"], ["/settings", "/settings/wallpapers"], ["/", "/updates"], ["/updates", "/plan"], ["/media/games", "/media/read", "back"],
+  ["/calendar/week", "/"], ["/", "/calendar/week"], ["/plan", "/settings"], ["/settings", "/settings/wallpapers"], ["/", "/updates"], ["/updates", "/plan"], ["/games", "/media/read", "back"],
 ];
 const SIZES = { top: [1294, 800], side: [1294, 800], phone: [390, 844] };
 const only = opt("only"); let bad = 0;
@@ -54,8 +54,7 @@ for (const mode of opt("mode", "top,side,phone").split(",")) {
     await p.c("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
     await p.c("Emulation.setUserAgentOverride", { userAgent: "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36" });
   }
-  const d = new Date(), ymd = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-  const seed = { "start.seen": "1", "morning.seen": ymd, scheme: a.includes("--dark") ? "dark" : "light", prefs: JSON.stringify({ menu: mode === "side" ? "side" : "top", ...JSON.parse(opt("ls", "{}")) }) };
+  const seed = { "start.seen": "1", scheme: a.includes("--dark") ? "dark" : "light", prefs: JSON.stringify({ menu: mode === "side" ? "side" : "top", ...JSON.parse(opt("ls", "{}")) }) };
   await p.c("Page.addScriptToEvaluateOnNewDocument", { source: `if (!sessionStorage.getItem("seeded")) { sessionStorage.setItem("seeded", "1"); ${Object.entries(seed).map(([k, v]) => `localStorage.setItem(${JSON.stringify(k)},${JSON.stringify(v)})`).join(";")} }\n${PROBE}` });
   await p.c("Page.navigate", { url: `http://127.0.0.1:${port}/` });
   await sleep(6000);
@@ -94,11 +93,11 @@ for (const mode of opt("mode", "top,side,phone").split(",")) {
     await go("/media/read"); await sleep(1500); await over();
     await p.ev("__f.length = 0; __on = true; 0");
     await go("/plan"); await p.ev(`(async () => { while (!(document.documentElement.dataset.stands !== undefined && +getComputedStyle(document.querySelector(".stage")).opacity > 0.3)) await new Promise(requestAnimationFrame); })()`);
-    await go("/media/games"); await sleep(300); await over();
+    await go("/games"); await sleep(300); await over();
     const f = await p.ev("__on = false; __f"), left = await p.ev("__left()"), here = await p.ev("location.pathname"), i = f.findIndex((x, i) => i && f[i - 1].in && !x.in), wrong = [];
     if (i < 0) wrong.push("the second press did not change the page");
     else if (f[i].o > f[i - 1].o + 0.15 || f[i].m === "none") wrong.push(`it jumped from ${JSON.stringify(f[i - 1])} to ${JSON.stringify(f[i])}`);
-    if (here !== "/media/games" || left) wrong.push(`at ${here}, left behind: ${left}`);
+    if (here !== "/games" || left) wrong.push(`at ${here}, left behind: ${left}`);
     say(`press in the middle, ${mode}`, wrong, i > 0 ? `: it left at opacity ${f[i - 1].o.toFixed(2)}` : "");
   }
   await p.close(); await call("Target.disposeBrowserContext", { browserContextId });

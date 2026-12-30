@@ -1,4 +1,5 @@
 use super::*;
+use super::book::{Block, Book};
 use serde_json::json;
 
 #[test]
@@ -365,6 +366,11 @@ fn the_button_copies_once_and_the_files_take_over() {
         return std::fs::remove_dir_all(&d).unwrap();
     }
     let dir = own::dir();
+    // The real folder has no test-data.txt: nothing made up goes in.
+    let sign = crate::library::onedrive().join("test-data.txt");
+    assert!(calendar_copy().unwrap_err().contains("never go into a real folder") && !dir.exists());
+    std::fs::write(&sign, "").unwrap();
+    let _ = std::fs::remove_file(google::dir().join("calendar-copy.json"));
     start_test();
     let h = calendar_home();
     assert!(!h.own && !h.empty && !h.tried.done && calendar_list().unwrap().len() == 3, "with `google` nothing copies before the button");
@@ -811,4 +817,15 @@ fn a_note_keeps_the_line_that_came_in_meanwhile() {
     assert_eq!(both("Bring the card", "Bring the blue card", "Bring the card\nGate 4, from the phone"), "Bring the blue card\nGate 4, from the phone");
     assert_eq!(both("Bring the card", "", "Bring the card"), "", "taken out here");
     assert_eq!(both("", "Mine", "Mine"), "Mine", "the same words on both");
+}
+
+#[test]
+fn an_event_that_is_only_said_gets_its_tag() {
+    let mut all: Vec<Book> = [("alex@example.com", true), ("Uni", false), ("Work", false), ("Gym", false)].iter().map(|(n, main)| Book::new(&n.to_lowercase(), n, "#33b679", *main)).collect();
+    let day = book::parse_when("2027-02-01 10:00 to 11:00").unwrap();
+    all[3].push(Block::new("a", "Push day", day, "Europe/London"));
+    let tag = |t: &str| own::tag_for(t, &all);
+    for (said, want) in [("Maths lecture", Some("uni")), ("Late shift", Some("work")), ("push day", Some("gym")), ("Uni open day", Some("uni")), ("Dentist", None), ("Unicorn film", None), ("", None)] { assert_eq!(tag(said).as_deref(), want, "{said}"); }
+    assert_eq!(all[0].calendar().name, "Personal", "an address is no tag");
+    assert_eq!(all[1].calendar().name, "Uni");
 }

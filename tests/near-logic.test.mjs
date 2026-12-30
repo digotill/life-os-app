@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { apart, inWords, nearDue, nearEvents, nearNow, nearText, once } from "../src/lib/near-logic.ts";
 import { dueSoon, dueWord } from "../src/lib/overview/brief.ts";
-import { items, onPill } from "../src/lib/shell/bell-logic.ts";
+import { items } from "../src/lib/shell/bell-logic.ts";
 
 const paper = (name, date, from) => ({ kind: "paper", name, date, from });
 const T = "2026-12-23";
@@ -27,7 +27,7 @@ test("due soon: the last week, three days after, and the first week of a reminde
   const task = (text, date) => ({ text, date, done: false, goal: "" });
   const full = dueSoon([1, 2, 3, 4, 5].map((n) => task(`T${n}`, `2026-12-2${n + 3}`)), [], T, 7, 5, all);
   assert.deepEqual(full.map((d) => d.text), ["Just ended ended", "T1", "T2", "T3", "Passport ends"]); // a new reminder has a place in a full week
-  assert.deepEqual([dueWord(full[4], T), dueWord(full[1], T), full[4].href, full[4].tag], ["in 8 months", "Tomorrow", "/plan/documents", "Paper"]);
+  assert.deepEqual([dueWord(full[4], T), dueWord(full[1], T), full[4].href, full[4].tag], ["in 8 months", "Tomorrow", "/photos/albums/documents", "Paper"]);
 });
 
 test("two papers that say the same are one line, so no list has the same key twice", () => {
@@ -40,11 +40,10 @@ test("two papers that say the same are one line, so no list has the same key twi
 test("the bell: a line put away comes back two weeks before the day, and once it has passed", () => {
   const p = [paper("Visa", "2027-03-20", "2026-12-20")], stage = (today) => nearNow(p, today).map((n) => n.stage)[0];
   assert.deepEqual(["2026-12-19", "2026-12-20", "2027-03-05", "2027-03-06", "2027-03-20", "2027-03-21", "2027-04-19", "2027-04-20"].map(stage), [undefined, "early", "early", "close", "close", "past", "past", undefined]);
-  const now = { now: new Date(2026, 11, 23, 9), today: T, events: [], journalToday: true, habitsLeft: [], births: [], backup: null, backupKnown: false, off: () => false };
+  const now = { now: new Date(2026, 11, 23, 9), today: T, events: [], births: [], off: () => false };
   const [one] = items({ ...now, dates: p });
-  assert.deepEqual([one.kind, one.title, one.sub, one.href], ["dates", "Visa ends", "In 2 months", "/plan/documents"]);
-  assert.deepEqual(items({ ...now, dates: p, off: (h) => h === "/plan/documents" }), []);
-  assert.ok(onPill(one.key, {}) && !onPill(one.key, { todo: false })); // the pill says it at 9, with the to-dos
+  assert.deepEqual([one.kind, one.title, one.sub, one.href], ["dates", "Visa ends", "In 2 months", "/photos/albums/documents"]);
+  assert.deepEqual(items({ ...now, dates: p, off: (h) => h === "/photos/albums/documents" }), []);
 });
 
 test("the calendar: the last day, and the day its reminder starts", () => {

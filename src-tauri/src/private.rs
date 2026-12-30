@@ -1,14 +1,14 @@
 //! The PIN, and what it opens: photos, clips, screenshots and albums under `Photos\_private`. `hide.rs` moves them there.
-//! This hides them inside the app. The files stay readable in OneDrive and on this PC; it is not encryption.
+//! Once the rescue file is saved they are locked for real, with a key that the PIN opens (vault.rs). Until then they are only hidden.
 //! The PIN is never stored: only a salted, slow hash, in `%LOCALAPPDATA%\LifeOSDesktop\private.key`, not in OneDrive.
-//! The same PIN opens Documents (documents/), which are encrypted, and both lock together.
+//! The same PIN opens Documents (documents/), and both lock together.
 //! Each wrong PIN waits twice as long as the one before. What is open locks after 5 minutes, and at once when you leave (`shut`).
 
 use crate::albums;
 use crate::hide::{self, Home, Job, Went};
 use crate::library::{free_name, move_file, scan_clips, text, Clip};
-use crate::notes::read;
 use crate::photos::{scan_library, sidecars};
+use crate::vault::{self, album_free, album_read, album_there, there};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -125,46 +125,87 @@ fn gather(dir: &Path, list: &[Clip]) {
 }
 
 #[derive(Serialize)]
-pub struct State { pub has_pin: bool, pub open: bool }
+pub struct State { pub has_pin: bool, pub open: bool, /** whether things are locked for real, and whether only the rescue file opens them */ pub lock: vault::Lock, /** so many things are not locked yet, also while it is shut */ pub left: usize, pub why: String }
 
 #[tauri::command(async)]
 pub fn private_state() -> State {
-    State { has_pin: !matches!(read_key(&key_file()), Ok(None)), open: gate(|g| g.open(Instant::now())) }
+    let (open, lock) = (is_open(), vault::state(is_open(), &lost));
+    let left = if lock == vault::Lock::On { left_open(&|_| true) } else { 0 };
+    // The file of the PIN can be gone while its key is there: then the PIN is the one that opens the key.
+    State { has_pin: vault::has_book() || !matches!(read_key(&key_file()), Ok(None)), open, lock, left, why: if left > 0 { SWEPT.lock().unwrap_or_else(|e| e.into_inner()).clone() } else { String::new() } }
 }
+fn lost() -> bool { some_locked().is_some() }
+fn some_locked() -> Option<PathBuf> { vault::any_locked(&[Home::here().private(), crate::documents::dir()]) }
+const ONLY_RESCUE: &str = "This PIN is right, but only the rescue file opens what is locked.";
 
 /// Sets the PIN, or changes it: the old PIN is needed once one is set.
 #[tauri::command(async)]
 pub fn private_set_pin(old: Option<String>, new: String) -> R<()> {
     if new.chars().count() < 4 { return Err("Use at least 4 characters. Longer is safer.".into()); }
     let shuts = gate(|g| g.shuts);
-    if let Some(k) = read_key(&key_file())? {
-        let old = old.unwrap_or_default();
-        check(|| matches(&k, &old))?;
-        crate::documents::new_pin(&old, &new)?;
+    let was = read_key(&key_file())?;
+    let old = old.unwrap_or_default();
+    match &was {
+        Some(k) => { check(|| matches(k, &old))?; }
+        None if vault::has_book() => return Err("There is a PIN already. Open it with that one, or use the rescue file.".into()),
+        None => {}
     }
-    let p = key_file();
-    if let Some(d) = p.parent() { fs::create_dir_all(d).map_err(|e| e.to_string())?; }
-    let key = make_key(&new)?;
-    gate(|g| save_tries(&tries_file(), g)); // before the key, which says that it is there
-    crate::notes::write_atomic(&p, &key)?;
+    let locks = vault::has_book();
+    if locks {
+        if !vault::unlock(&old, &lost)? { return Err(ONLY_RESCUE.into()); }
+        vault::also(&new)?; // from here on both PINs open the key
+    }
+    { let _one = (!locks).then(making); set_key(&new)?; }
+    if locks { let _ = vault::only(&new); }
     gate(|g| g.open_since = Some(Instant::now()).filter(|_| g.shuts == shuts)); // not when you left while it was saved
-    opened(&new);
+    opened();
+    if !locks { make_ready(new); } // after it is open: the key goes again when it is shut
     Ok(())
 }
+fn set_key(pin: &str) -> R<()> {
+    let p = key_file();
+    if let Some(d) = p.parent() { fs::create_dir_all(d).map_err(|e| e.to_string())?; }
+    let key = make_key(pin)?;
+    gate(|g| save_tries(&tries_file(), g)); // before the key, which says that it is there
+    crate::notes::write_atomic(&p, &key)
+}
 
-/// The PIN was right. The key of the documents comes into memory, and goes when the time is over, also when nobody asks for anything.
-fn opened(pin: &str) {
-    crate::documents::unlocked(pin);
+static MAKING: Mutex<()> = Mutex::new(());
+fn making() -> std::sync::MutexGuard<'static, ()> { MAKING.lock().unwrap_or_else(|e| e.into_inner()) }
+/// The key that a rescue file will need, made ready beside everything: with a PIN that takes a third of a second, and nobody waits
+/// for it while nothing is locked. Only with the PIN that counts now.
+fn make_ready(pin: String) {
+    let go = move || {
+        let _one = making();
+        if vault::has_book() || !matches!(read_key(&key_file()), Ok(Some(k)) if matches(&k, &pin)) { return; }
+        let _ = vault::unlock(&pin, &lost);
+        if !is_open() { vault::forget(); } // it was shut in between
+    };
+    if cfg!(test) { go() } else { std::thread::spawn(go); } // a test has its vault on its own thread
+}
+
+/// The PIN was right. Documents may save now, until the time is over, also when nobody asks for anything.
+fn opened() {
+    crate::documents::unlocked();
+    round(Duration::ZERO);
     if !is_open() { return crate::documents::forget(); } // you left while the PIN was looked at
     std::thread::spawn(|| { std::thread::sleep(OPEN_FOR + Duration::from_secs(1)); if !is_open() { crate::documents::forget(); } });
 }
 
 #[tauri::command(async)]
 pub fn private_unlock(pin: String) -> R<()> {
-    let k = read_key(&key_file())?.ok_or("Set a PIN first.")?;
+    let Some(k) = read_key(&key_file())? else {
+        if !vault::has_book() { return Err("Set a PIN first.".into()); }
+        check(|| vault::unlock(&pin, &lost).unwrap_or(false))?;
+        set_key(&pin)?;
+        opened();
+        return Ok(());
+    };
     check(|| matches(&k, &pin))?;
+    if !vault::has_book() { make_ready(pin); } // nothing is locked yet: what is private shows at once
+    else if vault::unlock(&pin, &lost).unwrap_or(false) { let _ = vault::only(&pin); } // else the page says that it takes the rescue file
     if !counts(&k) && tries_file().is_file() { let _ = crate::notes::write_atomic(&key_file(), &format!("{}{COUNTS}\n", k.trim())); } // a key from before v13
-    opened(&pin);
+    opened();
     Ok(())
 }
 
@@ -173,8 +214,8 @@ pub fn private_lock() { close(); crate::documents::forget(); }
 fn close() { gate(|g| { g.open_since = None; g.shuts += 1; }); }
 
 /// Locks it from this side, whatever the page does: the window is made small, the idle screen starts, Win+L, sleep (away.rs). From
-/// here on nothing can be read. The page hears it and takes all off the screen. The keys of the documents stay a moment longer, for
-/// the last word that you typed (`documents_set`), but never into a sleep.
+/// here on nothing can be read. The page hears it and takes all off the screen. Documents may save a moment longer,
+/// for the last word that you typed (`documents_set`), but never into a sleep.
 pub(crate) fn shut(app: Option<tauri::AppHandle>, sleeps: bool) {
     close();
     if sleeps { crate::documents::forget(); }
@@ -193,7 +234,98 @@ pub(crate) fn is_open() -> bool { open_since().is_some() }
 /// The moment of the PIN that opened it. Another PIN is another moment, so what began before a lock sees that its time is over.
 pub(crate) fn open_since() -> Option<Instant> { gate(|g| g.open_since.filter(|_| g.open(Instant::now()))) }
 #[cfg(test)]
+pub(crate) fn lock_now() { locks(&|_| true); }
+#[cfg(test)]
+pub(crate) fn undo_is_over() { *UNDO.lock().unwrap() = None; }
+#[cfg(test)]
 pub(crate) fn open_for_a_test() { gate(|g| g.open_since = Some(Instant::now())); }
+
+// ---- The rescue file, and the round that locks what is still open (vault.rs) ----
+
+/// Why something is not locked yet, without a name.
+static SWEPT: Mutex<String> = Mutex::new(String::new());
+
+/// Things that Undo can still bring back without the PIN stay open for these two minutes.
+fn undoable(p: &Path) -> bool {
+    let u = UNDO.lock().unwrap_or_else(|e| e.into_inner());
+    let Some((_, _, job)) = u.as_ref().filter(|(_, at, job)| !job.hide && at.elapsed() < UNDO_FOR) else { return false };
+    let home = Home::here();
+    let low = |p: &Path| text(p).to_lowercase();
+    job.album.as_ref().is_some_and(|(from, _)| low(from) == low(p))
+        || job.rels.iter().any(|(r, _)| { let f = home.place(r, true); f.parent() == p.parent() && low(p).starts_with(&low(&f.with_extension(""))) })
+}
+
+/// Locks what is still open, on a thread that lets everything else go first.
+fn round(after: Duration) {
+    std::thread::spawn(move || {
+        std::thread::sleep(after);
+        crate::review::calm();
+        // A file that is open somewhere, or another round that is just at it: what is left is asked again soon, not at the next PIN.
+        for wait in [0, 3, 10, 30, 60] {
+            std::thread::sleep(Duration::from_secs(wait));
+            locks(&|_| true);
+            if left_open(&|p| !undoable(p)) == 0 { break; }
+        }
+    });
+}
+/// So many private things are not locked yet. Counted from the files themselves, also while it is shut, so no page says "encrypted" of a thing that is not.
+fn left_open(which: &dyn Fn(&Path) -> bool) -> usize {
+    if !vault::on() { return 0; }
+    vault::still_open(&Home::here().private()).iter().filter(|p| which(p)).count() + crate::documents::still_open()
+}
+fn locks(also: &dyn Fn(&Path) -> bool) {
+    if !vault::on() { return; }
+    let home = Home::here();
+    hide::recover(&home);
+    if home.moving() { return; }
+    crate::documents::lock_all();
+    let s = vault::sweep(&home.private(), &|p| also(p) && !undoable(p) && !home.moving(), &|| true);
+    *SWEPT.lock().unwrap_or_else(|e| e.into_inner()) = s.why;
+}
+/// The program without a window looks every ten minutes for what a closed window left. It takes only what it saw the last time too: a
+/// thing that was hidden just now may still come back with Undo, and that is known only in the window.
+pub fn start() {
+    std::thread::spawn(|| {
+        crate::review::calm();
+        let seen = std::cell::RefCell::new(std::collections::HashSet::<PathBuf>::new());
+        loop {
+            std::thread::sleep(Duration::from_secs(600));
+            if !vault::on() { continue; }
+            let now = vault::still_open(&Home::here().private());
+            if now.iter().any(|p| seen.borrow().contains(p)) { locks(&|p| seen.borrow().contains(p)); }
+            *seen.borrow_mut() = now.into_iter().collect();
+        }
+    });
+}
+
+/// Asks for a folder, saves the rescue file there and reads it back. The first time, all that is private is locked from then on.
+#[tauri::command(async)]
+pub fn private_rescue_save(window: tauri::WebviewWindow) -> R<String> {
+    need_open()?;
+    let Some(dir) = crate::picker::pick(&window, crate::picker::Pick { folders: true, many: false, title: "Where should the rescue file go?", types: &[] })?.pop() else { return Ok(String::new()) };
+    need_open()?;
+    for _ in 0..100 { if vault::is_open() || !is_open() { break; } std::thread::sleep(Duration::from_millis(100)); } // the key may still be on its way
+    let _one = making();
+    let f = vault::save_rescue(&dir, &[crate::library::onedrive(), crate::notes::root()], &today())?;
+    round(Duration::ZERO);
+    Ok(f.to_string_lossy().into_owned())
+}
+fn today() -> String { chrono::Local::now().format("%Y-%m-%d").to_string() }
+
+/// Opens with the rescue file, and sets a new PIN. False: nothing was picked.
+#[tauri::command(async)]
+pub fn private_rescue_use(window: tauri::WebviewWindow, pin: String) -> R<bool> {
+    if pin.chars().count() < 4 { return Err("Use at least 4 characters. Longer is safer.".into()); }
+    let shuts = gate(|g| g.shuts);
+    let Some(f) = crate::picker::pick(&window, crate::picker::Pick { folders: false, many: false, title: "Choose the rescue file", types: &["txt"] })?.pop() else { return Ok(false) };
+    let _one = making();
+    vault::use_rescue(&f, &pin, some_locked().as_deref(), &today())?;
+    gate(|g| (g.wrong, g.wait_until) = (0, None));
+    set_key(&pin)?;
+    gate(|g| g.open_since = Some(Instant::now()).filter(|_| g.shuts == shuts));
+    opened();
+    Ok(true)
+}
 
 fn need_open() -> R<()> {
     if is_open() { Ok(()) } else { Err("Locked. Enter the PIN.".into()) }
@@ -211,7 +343,7 @@ fn list_in(home: &Home) -> Vault {
     let photos = scan_library(&p);
     gather(&home.photos, &photos);
     let albums = albums::list_in(&home.private_albums()).into_iter().map(|a| {
-        let (items, out) = a.items.into_iter().partition(|r| home.place(r, true).is_file() || !home.place(r, false).is_file());
+        let (items, out) = a.items.into_iter().partition(|r| there(&home.place(r, true)) || !home.place(r, false).is_file());
         Album { name: a.name, cover: a.cover, items, out }
     }).collect();
     Vault { items: photos.into_iter().chain(scan_clips(&p.join("clips"), false)).chain(scan_clips(&p.join("shots"), true)).collect(), albums, later: crate::photoadd::later() }
@@ -273,6 +405,7 @@ fn run(job: Job) -> R<(Done, Went)> {
     let moved = went.gone > 0 || went.back.album.as_ref().is_some_and(|(a, b)| a != b);
     if !moved && !left.is_empty() { return Err(left); }
     let undo = if moved { keep_undo(went.back.clone()) } else { 0 };
+    if hide && moved { round(UNDO_FOR + Duration::from_secs(1)); }
     Ok((Done { n: went.gone, left, undo }, went))
 }
 pub(crate) fn need_pin() -> R<()> { if read_key(&key_file())?.is_none() { Err("Set a PIN first.".into()) } else { Ok(()) } }
@@ -294,7 +427,8 @@ pub fn private_restore(paths: Vec<String>) -> R<Done> {
 /// Takes back the hide or unhide with this number. It needs no PIN: it moves only what was moved a moment ago.
 #[tauri::command(async)]
 pub fn private_undo(undo: u32) -> R<()> {
-    let (done, _) = run(take_undo(undo, Instant::now())?)?;
+    let job = take_undo(undo, Instant::now())?;
+    let (done, _) = run(job.clone()).inspect_err(|_| *UNDO.lock().unwrap_or_else(|e| e.into_inner()) = Some((undo, Instant::now(), job)))?;
     if done.left.is_empty() { Ok(()) } else { Err(done.left) }
 }
 
@@ -310,9 +444,9 @@ pub fn private_album_hide(name: String, rest: bool) -> R<Done> {
 fn album_job(home: &Home, name: &str, rest: bool) -> R<Job> {
     let dir = home.private_albums();
     let from = albums::file(if rest { &dir } else { &home.albums }, name)?;
-    if !from.is_file() { return Err("That album is not there any more".into()); }
-    let rels = albums::parse(String::new(), &read(&from)?).items.into_iter().filter(|r| home.rel(&text(&home.place(r, false)), false).is_some()).collect();
-    let to = if rest { from.clone() } else { free_name(&dir, &from.file_name().unwrap_or_default().to_string_lossy()) };
+    if !album_there(&from) { return Err("That album is not there any more".into()); }
+    let rels = albums::parse(String::new(), &album_read(&from)?).items.into_iter().filter(|r| home.rel(&text(&home.place(r, false)), false).is_some()).collect();
+    let to = if rest { from.clone() } else { album_free(&dir, &from.file_name().unwrap_or_default().to_string_lossy()) };
     Ok(Job { hide: true, rels: now(rels), album: Some((from, to)), ..Job::default() })
 }
 
@@ -322,13 +456,13 @@ pub fn private_album_show(name: String) -> R<Done> {
     need_open()?;
     let home = Home::here();
     let from = private_file(&home, &name)?;
-    let rels = albums::parse(String::new(), &read(&from)?).items.into_iter().filter(|r| home.rel(&text(&home.place(r, true)), true).is_some()).collect();
+    let rels = albums::parse(String::new(), &album_read(&from)?).items.into_iter().filter(|r| home.rel(&text(&home.place(r, true)), true).is_some()).collect();
     let to = free_name(&home.albums, &from.file_name().unwrap_or_default().to_string_lossy());
     let (mut done, went) = run(Job { rels: now(rels), album: Some((from, to)), ..Job::default() })?;
     if done.left.is_empty() && went.back.album.is_none() { done.left = "The album stays private: something in it is still hidden.".into(); }
     Ok(done)
 }
-fn private_file(home: &Home, name: &str) -> R<PathBuf> { albums::file(&home.private_albums(), name).and_then(|f| if f.is_file() { Ok(f) } else { Err("That album is not there any more".into()) }) }
+fn private_file(home: &Home, name: &str) -> R<PathBuf> { albums::file(&home.private_albums(), name).and_then(|f| if album_there(&f) { Ok(f) } else { Err("That album is not there any more".into()) }) }
 
 /// Takes away a private album, never what is in it: that stays hidden. Its file stays in the private folder: the bin would show its name.
 #[tauri::command(async)]
@@ -336,7 +470,7 @@ pub fn private_album_delete(name: String) -> R<Done> {
     need_open()?;
     let home = Home::here();
     let from = private_file(&home, &name)?;
-    let to = free_name(&home.private_albums().join("_deleted"), &from.file_name().unwrap_or_default().to_string_lossy());
+    let to = album_free(&home.private_albums().join("_deleted"), &from.file_name().unwrap_or_default().to_string_lossy());
     let (done, went) = run(Job { hide: true, album: Some((from, to)), ..Job::default() })?;
     Ok(Done { undo: keep_undo(Job { hide: true, ..went.back }), ..done }) // back among the private ones, never outside
 }
@@ -353,7 +487,7 @@ fn edit_in(home: &Home, name: String, edit: Edit) -> R<String> {
     let dir = home.private_albums();
     match edit {
         Edit::Add(rels) => {
-            if rels.iter().any(|r| !albums::in_library(r) || !home.place(r, true).is_file()) { return Err("Only what is hidden goes in a private album".into()); }
+            if rels.iter().any(|r| !albums::in_library(r) || !there(&home.place(r, true))) { return Err("Only what is hidden goes in a private album".into()); }
             albums::add_in(&dir, &name, &rels)?;
         }
         Edit::Take(rels) => albums::take_in(&dir, &name, &rels)?,

@@ -27,7 +27,6 @@ pub struct Summary {
     pub habits_left: Vec<String>,
     pub due: usize, pub due_done: usize,
     pub focus_week: u32,
-    pub goals: usize,
     pub deadline: Option<Deadline>,
     /// Some only when the spending plan has categories.
     pub money_left: Option<f64>,
@@ -64,22 +63,20 @@ pub fn summary_in(dir: &Path, today: NaiveDate, on: impl Fn(&str) -> bool) -> Su
     s.habits = habits.len();
     s.habits_today = habits.iter().filter(|h| ticked(&t, h)).count();
     if !low.contains_key(&t) { s.habits_left = habits.iter().filter(|h| !ticked(&t, h)).cloned().collect(); } // on a low day they wait
-    for d in mon.iter_days().take_while(|d| *d <= today) {
-        let day = ymd(d);
-        let over = d < today && !low.contains_key(&day);
-        let done = habits.iter().filter(|h| ticked(&day, h)).count();
+    for (h, first) in habits.iter().zip(&first) {
+        let days = || mon.iter_days().take_while(|d| *d <= today);
+        let done = days().filter(|d| ticked(&ymd(*d), h)).count();
+        let missed = days().map(|d| (d < today, ymd(d))).filter(|(over, d)| *over && !low.contains_key(d) && first.is_some_and(|f| f <= d) && !ticked(d, h)).count();
         s.week_done += done;
-        s.week_of += if over { first.iter().filter(|f| f.is_some_and(|f| *f <= day)).count() } else { done };
+        s.week_of += done + missed.saturating_sub(2); // two spare days a week, as `spares` in plan-logic.ts has them
     }
 
     // Due today: the same items as allTasks in plan.ts.
-    let goals = plan::read_goals_in(dir).unwrap_or_default();
     let projects = projects::read_in(dir, "projects", false).unwrap_or_default();
     let work = projects::read_in(dir, "work", false).unwrap_or_default(); // old Work files that no change has moved yet
     let groups = || projects.iter().chain(&work);
     let todos = plan::parse_items(&text(&dir.join("todo.md")), true);
     let items = todos.iter()
-        .chain(goals.iter().flat_map(|g| &g.steps))
         .chain(groups().flat_map(|e| &e.items))
         .filter(|i| i.date.as_deref() == Some(t.as_str()));
     for i in items { s.due += 1; s.due_done += i.done as usize; }
@@ -87,12 +84,12 @@ pub fn summary_in(dir: &Path, today: NaiveDate, on: impl Fn(&str) -> bool) -> Su
     s.focus_week = plan::parse_focus(&text(&dir.join("focus.md"))).iter()
         .filter(|f| f.date >= ymd(mon) && f.date <= t).map(|f| f.minutes).sum();
 
-    // Next deadline from today on: an unfinished goal's By, an unfinished project's Due, an open "Exam:" or "Due:" task.
-    s.goals = goals.len();
-    let mut dl: Vec<Deadline> = goals.iter().filter(|g| !g.finished()).filter_map(|g| Some(Deadline { name: g.title.clone(), date: g.by.clone()?, href: "/plan/goals".into() })).collect();
+    // Next deadline from today on: an unfinished project's Due, an open "Exam:" or "Due:" task.
+    let mut dl: Vec<Deadline> = vec![];
     for p in groups() {
-        let done = p.fields.get("status").is_some_and(|v| v.trim().eq_ignore_ascii_case("done"));
-        if let Some(d) = p.fields.get("due").and_then(|d| NaiveDate::parse_from_str(d.trim(), "%Y-%m-%d").ok()) && !done {
+        // Every task ticked is done too, as on the Plan page.
+        let done = p.fields.get("status").is_some_and(|v| v.trim().eq_ignore_ascii_case("done")) || (!p.items.is_empty() && p.items.iter().all(|i| i.done));
+        if let Some(d) = p.fields.get("due").and_then(|d| NaiveDate::parse_from_str(d.trim(), "%Y-%m-%d").ok().filter(crate::notes::real)) && !done {
             dl.push(Deadline { name: p.title.clone(), date: ymd(d), href: "/plan/projects".into() });
         }
     }
@@ -109,14 +106,14 @@ pub fn summary_in(dir: &Path, today: NaiveDate, on: impl Fn(&str) -> bool) -> Su
 
     let jobs = home::parse_jobs(&text(&dir.join("cleaning.md")));
     s.jobs = jobs.len();
-    s.cleaning_due = jobs.iter().filter(|j| j.last.as_deref().and_then(|l| NaiveDate::parse_from_str(l, "%Y-%m-%d").ok())
+    s.cleaning_due = jobs.iter().filter(|j| j.last.as_deref().and_then(|l| NaiveDate::parse_from_str(l, "%Y-%m-%d").ok().filter(crate::notes::real))
         // A date typed wrong by hand can lie past the last day there is.
         .is_none_or(|l| l.checked_add_signed(Duration::days(j.days as i64)).is_some_and(|d| d <= today))).count();
 
     s.births = life::parse_people(&text(&dir.join("people.md"))).into_iter()
         .filter(|p| !p.born.is_empty()).map(|p| Birth { name: p.name, born: p.born }).collect();
     // The first dated trip that has not ended; the list comes sorted by start.
-    if on("/plan/travel") { s.trip = life::read_trips_in(dir).unwrap_or_default().into_iter()
+    if on("/travel") { s.trip = life::read_trips_in(dir).unwrap_or_default().into_iter()
         .find(|x| !x.from.is_empty() && !(!x.to.is_empty() && x.to < t))
         .map(|x| Trip { name: x.name, from: x.from, to: x.to }); }
 
@@ -135,7 +132,7 @@ pub fn summary_in(dir: &Path, today: NaiveDate, on: impl Fn(&str) -> bool) -> Su
 
 #[tauri::command(async)]
 pub fn overview_summary(date: String) -> Result<Summary, String> {
-    let d = NaiveDate::parse_from_str(&date, "%Y-%m-%d").map_err(|_| format!("Bad date: {date}"))?;
+    let d = NaiveDate::parse_from_str(&date, "%Y-%m-%d").ok().filter(crate::notes::real).ok_or_else(|| format!("Bad date: {date}"))?;
     Ok(summary_in(&root(), d, crate::settings::page_on))
 }
 
@@ -231,7 +228,7 @@ mod tests {
     fn a_date_past_the_last_year_does_not_stop_the_app() {
         let d = tmp("wild");
         put(&d, "cleaning.md", "## Kitchen\n\n- Oven \u{b7} every 4 weeks \u{b7} last +262142-12-31\n");
-        assert_eq!(summary_in(&d, day("2026-12-19"), |_| true).cleaning_due, 0);
+        assert_eq!(summary_in(&d, day("2026-12-19"), |_| true).cleaning_due, 1, "a day that cannot be is none, so the job is due, as on its page");
         summary_in(&d, NaiveDate::MIN, |_| true);
         summary_in(&d, NaiveDate::MAX, |_| true);
     }
@@ -245,7 +242,7 @@ mod tests {
         put(&d, "today/2026-12-14.md", "## Habits\n\n- [x] Stretch\n- [x] Read\n");
         put(&d, "today/2026-12-13.md", "## Habits\n\n- [x] Stretch\n");
         put(&d, "todo.md", "- [ ] Call bank (2026-12-19)\n- [x] Post card (2026-12-19)\n- [ ] Later (2026-12-20)\n- Someday\n");
-        put(&d, "goals/Run.md", "# Run a 10k\n\nBy: 2027-03-01\n\n## Steps\n\n- [ ] Buy shoes (2026-12-19)\n");
+        put(&d, "projects/Run.md", "# Run a 10k\n\nDue: 2027-03-01\n\n## Steps\n\n- [ ] Buy shoes (2026-12-19)\n");
         put(&d, "projects/Hall.md", "# Paint the hall\n\nStatus: Doing\nDue: 2027-01-02\n\n## Steps\n");
         put(&d, "projects/Old.md", "# Old thing\n\nStatus: Done\nDue: 2026-12-20\n");
         put(&d, "projects/Uni.md", "# Uni\n\n## Steps\n\n- [ ] Exam: Oral (2026-12-23)\n");
@@ -268,10 +265,9 @@ mod tests {
         assert_eq!(s.habits_left.len(), 1);
         put(&d, "today/2026-12-19.md", &low_set(&text(&d.join("today/2026-12-19.md")), "x", true));
         assert!(summary_in(&d, day("2026-12-19"), |_| true).habits_left.is_empty(), "on a low day no habit is left over");
-        assert_eq!((s.week_done, s.week_of), (3, 11)); // 5 days that are over x 2 habits, and the one ticked today
+        assert_eq!((s.week_done, s.week_of), (3, 7)); // 5 days that are over x 2 habits, and the one ticked today, without two spare days each
         assert_eq!((s.due, s.due_done), (3, 1));
         assert_eq!(s.focus_week, 75);
-        assert_eq!(s.goals, 1);
         assert_eq!(s.deadline, Some(Deadline { name: "Final".into(), date: "2026-12-22".into(), href: "/plan/projects".into() }));
         assert_eq!(s.money_left, Some(359.5)); // rent is a bill, the refund is money in
         assert!(s.money_set);
@@ -302,7 +298,8 @@ mod tests {
         put(&d, "today/2026-12-14.md", "## Habits\n\n- [x] Stretch\n- [x] Read\n");
         assert_eq!(week("2026-12-14"), (2, 2));
         assert_eq!(week("2026-12-15"), (2, 2), "all kept so far, Tuesday morning is still 100%");
-        assert_eq!(week("2026-12-16"), (2, 4), "Tuesday is over and was missed");
+        assert_eq!(week("2026-12-17"), (2, 2), "Tuesday and Wednesday were missed: the two spare days pay for them");
+        assert_eq!(week("2026-12-18"), (2, 4), "a third one counts");
         assert_eq!(week("2026-12-21"), (0, 0), "a new week");
     }
 
@@ -318,7 +315,7 @@ mod tests {
         put(&d, "today/2026-12-18.md", "## Habits\n\n- [x] Stretch\n- [x] Read\n");
         assert_eq!(week("2026-12-18"), (6, 6));
         put(&d, "today/2026-12-19.md", "## Habits\n\n- [x] Stretch\n");
-        assert_eq!(week("2026-12-20"), (7, 8), "from then on a missed day counts");
+        assert_eq!(week("2026-12-20"), (7, 7), "a missed day after it is a spare one");
     }
 
     #[test]
@@ -345,30 +342,40 @@ mod tests {
         put(&d, "today/2026-12-14.md", "## Habits\n\n- [x] Stretch\n\n## Low day\n\n- [ ] Drink some water\n");
         put(&d, "today/notes.md", "## Low day\n");
         let s = summary_in(&d, day("2026-12-16"), |_| true);
-        assert_eq!((s.week_done, s.week_of), (1, 2), "Monday counts its tick, Tuesday the one habit that has begun");
+        assert_eq!((s.week_done, s.week_of), (1, 1), "Monday counts its tick, Tuesday is a spare day of the one habit that has begun");
         assert_eq!(lows_in(&d, "2026-12-14", "2026-12-20").unwrap().keys().collect::<Vec<_>>(), ["2026-12-14"]);
         assert!(lows_in(&d, "2026-12-15", "2026-12-20").unwrap().is_empty());
     }
 
     #[test]
-    fn a_finished_goal_is_no_deadline() {
+    fn a_project_with_every_task_ticked_is_no_deadline() {
         let d = tmp("finished");
-        put(&d, "goals/Run.md", "# Run a 10k\n\nBy: 2026-12-20\n\n## Steps\n\n- [x] Buy shoes\n- [x] Run\n");
-        assert_eq!(summary_in(&d, day("2026-12-19"), |_| true).deadline, None);
-        put(&d, "goals/Save.md", "# Save\n\nBy: 2026-12-30\n"); // no steps yet: not finished
-        assert_eq!(summary_in(&d, day("2026-12-19"), |_| true).deadline.map(|d| d.name), Some("Save".into()));
-        put(&d, "goals/Run.md", "# Run a 10k\n\nBy: 2026-12-20\n\n## Steps\n\n- [x] Buy shoes\n- [ ] Run\n");
-        assert_eq!(summary_in(&d, day("2026-12-19"), |_| true).deadline.map(|d| d.name), Some("Run a 10k".into()));
+        let next = || summary_in(&d, day("2026-12-19"), |_| true).deadline.map(|d| d.name);
+        put(&d, "projects/Run.md", "# Run a 10k\n\nDue: 2026-12-20\n\n- [x] Buy shoes\n- [x] Run\n");
+        assert_eq!(next(), None);
+        put(&d, "projects/Save.md", "# Save\n\nDue: 2026-12-30\n"); // no tasks yet: not finished
+        assert_eq!(next().as_deref(), Some("Save"));
+        put(&d, "projects/Run.md", "# Run a 10k\n\nDue: 2026-12-20\n\n- [x] Buy shoes\n- [ ] Run\n");
+        assert_eq!(next().as_deref(), Some("Run a 10k"));
     }
 
     #[test]
-    fn a_trip_under_way_is_next_and_no_plan_means_no_money_left() {
+    fn a_trip_under_way_is_next_and_a_months_income_is_left_to_spend() {
         let d = tmp("trip");
         put(&d, "trips/Now.md", "# Now\n\nFrom: 2026-12-18\nTo: 2026-12-21\n");
         put(&d, "money/money.md", "## Income\n\n- Pay · £2,000 · every month · next 2026-12-23\n");
         let s = summary_in(&d, day("2026-12-19"), |_| true);
         assert_eq!(s.trip.map(|t| t.name), Some("Now".into()));
         assert!(s.money_set);
-        assert_eq!(s.money_left, None);
+        assert_eq!(s.money_left, Some(2000.0));
     }
+}
+
+/// For fuzz.rs: what this module does with the text of a file.
+#[cfg(test)]
+pub(crate) fn shake(g: &mut crate::fuzz::Gen, t: &str) {
+    let w = g.word();
+    g.run("low_day", || drop(low_day(t)));
+    g.edit("low_set", t, 0, || Ok(low_set(t, "Title", true)));
+    g.edit("low_tick", t, 1, || Ok(low_tick(t, &w, true)));
 }

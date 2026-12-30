@@ -1,0 +1,3 @@
+/* Archivo (LICENSE-archivo) is only for the stage of Music > Lyrics: one file holds every weight and width. It is read when the page is opened. */
+@font-face { font-family: "Lyrics Heavy"; src: url("./archivo-latin.woff2") format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; font-display: block; unicode-range: U+0-FF, U+131, U+152-153, U+2C6, U+2DA, U+2DC, U+2013-2026, U+20AC; }
+@font-face { font-family: "Lyrics Heavy"; src: url("./archivo-latin-ext.woff2") format("woff2"); font-weight: 100 900; font-stretch: 62% 125%; font-display: block; unicode-range: U+100-130, U+132-151, U+154-24F, U+1E02-1E9F, U+1EF2-1EF3; }

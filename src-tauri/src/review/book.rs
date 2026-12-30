@@ -130,6 +130,11 @@ impl Book {
     pub fn came(&mut self, rel: &str) { if let Ok(m) = fs::metadata(self.dir.join(rel)) { self.there.insert(rel.to_lowercase(), (m.len(), mtime(&m))); } }
     pub fn went(&mut self, rel: &str) { self.there.remove(&rel.to_lowercase()); }
 
+    /// The size each file had when it was unpacked, by its path here in small letters.
+    pub fn sizes(&self) -> HashMap<String, u64> {
+        self.things.iter().flat_map(|t| [&t.rel, &t.film].into_iter().zip(&t.parts).map(|(rel, p)| (rel.to_lowercase(), p.size))).collect()
+    }
+
     /// All that wait.
     pub fn waiting(&self) -> impl Iterator<Item = &Thing> {
         let lone = self.lone.iter().filter(|(pic, t)| self.file(&t.rel).is_some() && self.file(pic).is_none()).map(|x| &x.1);
@@ -184,26 +189,6 @@ impl Book {
         }
     }
 
-    /// Takes the names of these out of the file, for ones that went behind the PIN. That their pictures came by stays known. Gives what
-    /// was known of them, for Undo.
-    pub fn forget(&mut self, rels: &[String]) -> io::Result<Vec<Thing>> {
-        let gone: HashSet<String> = rels.iter().map(|r| r.to_lowercase()).collect();
-        let is = |rel: &str| gone.contains(&rel.to_lowercase());
-        let text: String = lines(&self.dir)?.lines().filter_map(|l| match serde_json::from_str(l).ok()? {
-            Line::Thing(t) if is(&t.rel) => serde_json::to_string(&Line::With { parts: t.parts }).ok(),
-            Line::Thing(t) if is(&t.film) => serde_json::to_string(&Line::Thing(Thing { film: String::new(), ..t })).ok(),
-            Line::Film { rel, film, parts } if is(&rel) || is(&film) => serde_json::to_string(&Line::With { parts }).ok(),
-            Line::Mark { rel, .. } | Line::Day { rel, .. } | Line::Doubt { rel } if is(&rel) => None,
-            _ => Some(l.to_string()),
-        }).map(|l| l + "\n").collect();
-        crate::notes::write_atomic(&self.dir.join(FILE), &text).map_err(io::Error::other)?;
-        let was = self.things.iter().chain(self.lone.iter().map(|x| &x.1)).filter(|t| is(&t.rel)).cloned().collect();
-        let there = std::mem::take(&mut self.there);
-        *self = Self { dir: std::mem::take(&mut self.dir), there, ..Self::default() };
-        text.lines().filter_map(|l| serde_json::from_str(l).ok()).for_each(|l| self.hear(l));
-        Ok(was)
-    }
-
     /// As if its line and its file were there.
     #[cfg(test)]
     pub fn know(&mut self, l: Line) { if let Line::Thing(t) = &l { self.there.insert(t.rel.to_lowercase(), (1, 1)); } self.hear(l); }
@@ -230,19 +215,13 @@ fn lines(dir: &Path) -> io::Result<String> { fs::read(dir.join(FILE)).map(|b| St
 pub fn bare(rel: &str) -> String { let low = rel.to_lowercase(); low.rfind('.').map_or(low.clone(), |i| low[..i].to_string()) }
 
 /// The last line has no end: the power went while it was written.
-fn cut_off(f: &mut fs::File) -> io::Result<bool> {
+pub fn cut_off(f: &mut fs::File) -> io::Result<bool> {
     use std::io::{Read, Seek, SeekFrom};
     if f.seek(SeekFrom::End(0))? == 0 { return Ok(false); }
     let mut last = [0u8];
     f.seek(SeekFrom::End(-1))?;
     f.read_exact(&mut last)?;
     Ok(last != *b"\n")
-}
-
-/// Whether a path is one of a thing: `2019/2019-07/a.jpg` or `No date/a.jpg`, and nothing that leads elsewhere.
-pub fn is_rel(rel: &str) -> bool {
-    let p: Vec<&str> = rel.split('/').collect();
-    (2..=3).contains(&p.len()) && !p[0].starts_with('_') && p.iter().all(|x| !x.is_empty() && !x.starts_with('.') && !x.ends_with(['.', ' ']) && !x.contains(['\\', ':']))
 }
 
 /// The path of a library file in the library.
@@ -295,11 +274,5 @@ mod tests {
         assert_eq!(b.waiting().count(), 1);
         assert!(d.join("2019/2019-07/a.mp4").is_file() && !d.join("parts/9.jpg").exists());
         fs::remove_dir_all(&d).unwrap();
-    }
-
-    #[test]
-    fn a_path_of_a_thing_leads_nowhere_else() {
-        for ok in ["2019/2019-07/_DSC0001.jpg", "No date/a (2).jpg"] { assert!(is_rel(ok), "{ok}"); }
-        for no in ["a.jpg", "../a.jpg", "2019/../a.jpg", "_trash/2026-01-01/a.jpg", "C:/a/b.jpg", "2019\\a/b.jpg", "2019//a.jpg", "/2019/a.jpg", "2019/2019-07/a.jpg.", "2019/2019-07/x/a.jpg", ""] { assert!(!is_rel(no), "{no}"); }
     }
 }

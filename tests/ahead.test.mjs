@@ -22,10 +22,10 @@ test("a press elsewhere, a failed read and other words give a new answer", async
   await ask("life_lists");
   assert.equal(count("life_lists"), 2);
   answer = async () => { throw "no file"; };
-  readAhead("/plan/focus");
+  readAhead("/travel");
   await new Promise((r) => setTimeout(r, 0));
   answer = async (cmd) => cmd;
-  assert.equal(await ask("plan_focus"), "plan_focus");
+  assert.equal(await ask("life_trips"), "life_trips");
   readAhead("/journal");
   await ask("journal_list", {});
   assert.equal(count("journal_list"), 2, "the whole list is another question than the last weeks");
@@ -33,7 +33,7 @@ test("a press elsewhere, a failed read and other words give a new answer", async
 
 test("a page without files to read ahead asks nothing, and only pages that exist are named", async () => {
   const n = calls.length;
-  for (const p of ["/plan/documents", "/photos/private", "/updates", "/calendar/week"]) readAhead(p);
+  for (const p of ["/photos/albums/documents", "/photos/private", "/updates", "/calendar/week"]) readAhead(p);
   assert.equal(calls.length, n);
   for (const p of Object.keys(AHEAD)) assert.ok(fs.existsSync(new URL(`../src/routes${p}/+page.svelte`, import.meta.url)), p);
 });

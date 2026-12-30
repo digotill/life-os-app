@@ -58,7 +58,7 @@
       <svg class:shut={!open} viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4l4-4" /></svg>{of.length} put away
     </button>
     {#if open}
-      <div class="card old" data-tell="What you put away; Restore brings one back.">
+      <div class="card old">
         {#each of.slice(0, built) as s (s.file)}
           <div class="gone" class:here={s.file === show} data-file={s.file}>
             <span class="what"><Marked text={s.title} {words} />{#if about(s)}<small>{about(s)}</small>{/if}</span>

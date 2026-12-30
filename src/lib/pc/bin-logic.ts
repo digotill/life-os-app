@@ -1,6 +1,8 @@
 // The page Bin (PC > Bin): the section and the format of a thing, its order, its words, and where it stands on the long page.
 // @ts-expect-error node needs the .ts extension here and the app build does not allow it
 import { fmtDate } from "../fmt.ts";
+// @ts-expect-error the same
+import { room } from "./activity-logic.ts";
 
 /** One thing of either bin (src-tauri/src/pc/bin.rs). `key` is all that goes back to Rust: a path never leaves it. */
 export type Thing = {
@@ -118,9 +120,19 @@ export function backLine(done: Back[], all: Map<string, Thing>): string {
   return out.join(" ");
 }
 
+/** The question before both bins are emptied: all that goes, whatever is on the screen. `shut`: the private ones, whose size nobody knows here.
+    `unread`: a bin could not be read. It is emptied too, so no number is right then. */
+export function emptyAsk(n: number, size: number, shut: number, unread = false): [string, string] {
+  if (unread) return ["Delete everything in the bin for good?", "The Windows bin and the bin of Life OS are emptied. One of them could not be read now, so there can be more in it than you see here. This cannot be undone."];
+  const all = n + shut;
+  return [`Delete ${all === 1 ? "the one thing" : `all ${many(all)}`} in the bin for good?`,
+    `${size ? `${shut ? "More than " : ""}${room(size)}. ` : ""}The Windows bin and the bin of Life OS are emptied${shut ? `, with ${many(shut, "private thing")}` : ""}. This cannot be undone.`];
+}
+/** What the page says after that. */
+export const emptyLine = (left: number) => (left ? `${many(left)} ${left === 1 ? "stays, because another program uses it" : "stay, because another program uses them"}. Close it and empty the bin again.` : "The bin is empty now.");
+
 // ---- The sections ----
 
-export type Order = "new" | "size" | "name";
 export type Sec = { id: Kind | "secret" | "secrets"; title: string; line?: string; /** a wall of pictures, else rows */ wall: boolean; items: Thing[]; size: number };
 
 const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
@@ -131,18 +143,15 @@ export function find(l: Thing[], words: string[], q: string): Thing[] {
   return all.length ? l.filter((_, i) => all.every((w) => words[i].includes(w))) : l;
 }
 
-const names = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
-export function inOrder(l: Thing[], by: Order): Thing[] {
-  const late = (a: Thing, b: Thing) => b.at - a.at || (a.key < b.key ? -1 : 1);
-  return l.toSorted(by === "size" ? (a, b) => b.size - a.size || late(a, b) : by === "name" ? (a, b) => names.compare(titleOf(a), titleOf(b)) || late(a, b) : late);
-}
+/** The newest first. */
+export const inOrder = (l: Thing[]): Thing[] => l.toSorted((a, b) => b.at - a.at || (a.key < b.key ? -1 : 1));
 const sum = (l: Thing[]) => l.reduce((n, t) => n + t.size, 0);
 const pictured = (t: Thing) => { const k = kindOf(t); return k === "photos" || k === "videos"; };
 /** The sections that have something in them. `walls`: small pictures can be had, which a phone cannot. `secret`: what the PIN opened, first. */
-export function sections(l: Thing[], by: Order, walls: boolean, secret: Thing[] = []): Sec[] {
+export function sections(l: Thing[], walls: boolean, secret: Thing[] = []): Sec[] {
   const parts = new Map<Kind, Thing[]>(ORDER.map((k) => [k, []]));
-  for (const t of inOrder(l, by)) parts.get(kindOf(t))!.push(t);
-  const s = inOrder(secret, by), seen = walls ? s.filter(pictured) : [], rest = walls ? s.filter((t) => !pictured(t)) : s;
+  for (const t of inOrder(l)) parts.get(kindOf(t))!.push(t);
+  const s = inOrder(secret), seen = walls ? s.filter(pictured) : [], rest = walls ? s.filter((t) => !pictured(t)) : s;
   return [
     { id: "secret" as const, title: "Private pictures", wall: true, items: seen, size: sum(seen) },
     { id: "secrets" as const, title: "Private files", wall: false, items: rest, size: sum(rest) },

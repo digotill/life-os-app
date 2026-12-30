@@ -8,7 +8,6 @@
 </script>
 
 <script lang="ts">
-  import { goto } from "$app/navigation";
   import { invoke } from "@tauri-apps/api/core";
   import { inDialog } from "$lib/idle/dialogs";
   import { leftAt, swap } from "$lib/motion";
@@ -19,7 +18,6 @@
   import { remember, sameOr } from "$lib/remember";
   import Segmented from "$lib/settings/Segmented.svelte";
   import { closes } from "$lib/shell/first.svelte";
-  import { leaves } from "$lib/shell/keep.svelte";
   import { onBack } from "$lib/ui/back";
   import { offerBack } from "$lib/undo.svelte";
   import { tick, untrack } from "svelte";
@@ -34,17 +32,20 @@
   import Line from "./Line.svelte";
   import Plan from "./Plan.svelte";
   import Tile from "./Tile.svelte";
+  import type { Game as Known } from "$lib/discover/api";
+  import { cost } from "$lib/discover/logic";
+  import { likeName, seeGame } from "$lib/discover/see.svelte";
   import Time, { type Played } from "./Time.svelte";
   import { caseOf } from "./case";
   import { slug } from "./cover-logic";
   import { coversReady, posterOf, wantGames } from "./covers.svelte";
   import { inner } from "./dialog";
-  import { gamesWithTime, listed, type By } from "./games-logic";
-  import { ask } from "./history-ask.svelte";
+  import { LATER } from "./foryou-logic";
+  import { gamesWithTime, listed, withUsed, type By } from "./games-logic";
   import { url } from "./library";
   import { earlyList, firstRead } from "./lists";
   import { near } from "./near";
-  import { openSteam, owns, takes } from "./open.svelte";
+  import { openSteam, owns } from "./open.svelte";
 
   type Kept = { games: Game[] | undefined; times: Played[] | undefined; at: string };
   const kept: Partial<Kept> = remember<Kept>("installed", (): Kept => ({ games, times, at }));
@@ -52,15 +53,18 @@
   let times: Played[] | undefined = $state.raw(kept.times ?? earlyList<Played[]>("playtime"));
   const before = localStorage.getItem("games.top") ?? ""; // the game on top last time, so the page holds its place in its colours
   const wait = Number(localStorage.getItem("games.n")) || 0; // and how many there were
-  let problem = $state(""), unread = $state(""); // of a press, and of the list
+  let problem = $state(""), unread = $state(""), untimed = $state(""); // of a press, of the list, and of the time played
   let started = $state("");
 
   /** The games and their time come together, or the order would change in front of him. The games are the slow ones. */
   async function load(from = "") {
-    const time = (from ? firstRead("playtime", playtime) : playtime()).catch(() => times ?? []); // without it the games still show
+    let bad = "";
+    const time = (from ? firstRead("playtime", playtime) : playtime()).catch((e) => { bad = String(e); return times ?? []; }); // without it the games still show
     try {
-      const [g, t] = await Promise.all([from ? firstRead("installed", installed) : installed(), time]);
-      games = sameOr(games, g); times = sameOr(times, t); unread = "";
+      let used: Promise<Parameters<typeof withUsed>[2]> = Promise.resolve({});
+      used = invoke<{ apps: Awaited<typeof used> }>("apps_used").then((u) => u.apps, () => ({}));
+      const [g, own, more] = await Promise.all([from ? firstRead("installed", installed) : installed(), time, used]), t = withUsed(own, g, more);
+      games = sameOr(games, g); times = sameOr(times, t); unread = ""; untimed = bad;
       localStorage.setItem("games.n", String(mine!.length)); localStorage.setItem("games.top", mine![0]?.name ?? "");
       wantGames(g);
     } catch (e) { unread = String(e); }
@@ -83,12 +87,11 @@
   const ORDER = "games.order", LOOK = "games.look"; // his choices, kept
   let by = $state<By>((["time", "name"] as const).find((v) => v === localStorage.getItem(ORDER)) ?? "played");
   let covers = $state(localStorage.getItem(LOOK) === "covers");
-  let q = $state(""), at = $state<string>(kept.at ?? "");
+  let at = $state<string>(kept.at ?? "");
   type View = "" | "plan" | "picks" | "scores";
-  let view = $state<View>(ask.kind === "played" ? "scores" : "");
-  let from = $state(""); // the page that asked for this game: Back leads there
-  const NAMES = { plan: "your plan", picks: "picked for you", scores: "your scores" };
-  const list = $derived(mine && listed(mine, by, q));
+  let view = $state<View>("");
+  const NAMES = { plan: LATER.games.toLowerCase(), picks: "picked for you", scores: "your ratings" };
+  const list = $derived(mine && listed(mine, by));
   const chosen = $derived(mine?.find((g) => idOf(g) === at) ?? mine?.[0]); // the first one was played last
   let shown = $state(60); // the wall builds more as he comes near its end
 
@@ -103,7 +106,7 @@
   const setBy = (v: By) => { by = v; localStorage.setItem(ORDER, v); };
   function setCovers(on: boolean) {
     localStorage.setItem(LOOK, on ? "covers" : "list");
-    swap(async () => { covers = on; view = ""; opened = false; from = ""; await tick(); main()?.scrollTo(0, 0); if (!on) left?.reveal(); });
+    swap(async () => { covers = on; view = ""; opened = false; await tick(); main()?.scrollTo(0, 0); if (!on) left?.reveal(); });
   }
   /** Changes what stands at the right. With less room, or out of the wall, the whole page changes. */
   function show(set: () => void) {
@@ -112,32 +115,28 @@
     if (wall || !inPlace) spot = main()?.scrollTop ?? 0;
     swap(async () => { covers = false; set(); await tick(); main()?.scrollTo(0, 0); right?.scrollTo(0, 0); if (wall) left?.reveal(); if (narrow) right?.focus({ preventScroll: true }); });
   }
-  function choose(g: Mine, back = "") {
-    if (!narrow && !covers && !view && chosen && idOf(chosen) === idOf(g)) { at = idOf(g); from = back; return; }
-    show(() => { at = idOf(g); view = ""; opened = true; from = back; });
+  function choose(g: Mine) {
+    if (!narrow && !covers && !view && chosen && idOf(chosen) === idOf(g)) { at = idOf(g); return; }
+    show(() => { at = idOf(g); view = ""; opened = true; });
   }
-  const go = (to: View) => show(() => { view = to; opened = false; from = ""; });
+  const go = (to: View) => show(() => { view = to; opened = false; });
   /** Back to the list, or from a whole list to the game. */
   function shut() {
-    if (from) { const to = from; from = ""; opened = false; return void goto(to); }
     if (!narrow) { view = ""; right?.scrollTo(0, 0); return; }
     const was = view;
     swap(async () => { view = ""; opened = false; await tick(); main()?.scrollTo(0, spot); if (was) page?.querySelector<HTMLElement>(`.foot [data-view="${was}"]`)?.focus({ preventScroll: true }); else left?.reveal(true); });
   }
-  const over = $derived(!!view || (narrow && opened) || !!from);
+  const over = $derived(!!view || (narrow && opened));
   $effect(() => (over ? onBack(shut) : undefined));
   closes(() => view || (narrow && opened), shut);
   function key(e: KeyboardEvent) {
     if (e.key !== "Escape" || e.defaultPrevented || !over || document.querySelector("[role=dialog]:not([inert] *)")) return;
     e.preventDefault(); shut();
   }
-  leaves(() => { from = ""; });
-  $effect(() => { if (ask.n && ask.kind === "played") untrack(() => view !== "scores" && go("scores")); });
 
   const byName = (title: string) => mine?.find((g) => slug(g.name) === slug(title));
-  takes("/media/games", (name, back) => { if (!mine) return false; const g = byName(name); if (g) choose(g, back); return true; });
   // A planned or finished game that is installed opens here.
-  owns("games", (title) => { const g = byName(title); if (g) choose(g); return !!g; });
+  owns("games", ({ title }) => { const g = byName(title); if (g) choose(g); return !!g; });
 
   // ---- What he does ----
   const away = onPhone(); // a phone cannot start a game: there the button opens its page in the shop
@@ -163,6 +162,9 @@
     problem = "";
     try { await inDialog(invoke<Folder[]>("apps_folder_add")); await load(); } catch (e) { problem = String(e); }
   }
+  // The games that Discover knows, under his own.
+  let others = $state.raw<Known[]>([]), asked = "";
+  async function look(q: string) { asked = q; const l = await likeName(q); if (asked === q) others = l; }
   let adding = $state(false), adds = $state<{ button: () => HTMLElement | null | undefined }>();
   const NONE = `No game found on ${away ? "the" : "this"} PC.${away ? "" : " Press Add, then Folder with games, and choose the folder they are in."}`;
 </script>
@@ -170,7 +172,7 @@
 <svelte:window onkeydown={key} />
 
 {#snippet foot()}
-  {#each [["plan", "Your plan"], ["picks", "Picked for you"], ["scores", "Your scores"]] as [v, label] (v)}
+  {#each [["plan", LATER.games], ["picks", "Picked for you"], ["scores", "Your ratings"]] as [v, label] (v)}
     <button data-view={v} aria-pressed={view === v} onclick={() => (view === v ? shut() : go(v as View))}>{label}</button>
   {/each}
   <Time list={times} {icons} />
@@ -179,12 +181,12 @@
 <h1 class="sr">Your games</h1>
 <div class="page-games" class:fixed={!covers && !phone.current} class:narrow bind:this={page} bind:clientWidth={width}>
   <Line>
-    <Find page="games" own={mine} onopen={(g) => choose(g)} />
+    <Find page="games" own={mine} onopen={(g) => choose(g)} {others} onq={look} saidOther={(g) => ["Discover", cost(g)].filter(Boolean).join(" · ")} onother={seeGame} />
     {#if !away}<Add bind:this={adds} choices={[["game", "Game"], ["folder", "Folder with games"]]} onpick={(w) => (w === "folder" ? folder() : (adding = true))} />{/if}
   </Line>
-  {#if problem || unread}<p class="problem" role="alert">{problem || `The games could not be read. ${unread}`}{#if !problem}<button class="btn sm" onclick={() => load()}>Try again</button>{/if}</p>{/if}
+  {#if problem || unread || untimed}<p class="problem" role="alert">{problem || (unread ? `The games could not be read. ${unread}` : `The time played could not be read. ${untimed}`)}{#if !problem}<button class="btn sm" onclick={() => load()}>Try again</button>{/if}</p>{/if}
   {#if covers}
-    <section class="card wall" data-tell="Every game on this PC; press one to see its page." aria-label="Games">
+    <section class="card wall" aria-label="Games">
       <header><h2 class="media-h">Games{#if list}<span class="n">{list.length}</span>{/if}</h2><Segmented label="Look" value="covers" options={[{ v: "list", label: "List" }, { v: "covers", label: "Covers" }]} onchange={(v) => setCovers(v === "covers")} /></header>
       {#if list && !list.length}<p class="empty">{NONE}</p>
       {:else}
@@ -201,7 +203,7 @@
   {:else}
     <div class="panes">
       <div class="pane-l" class:gone={narrow && inPlace}>
-        <GameList bind:this={left} {list} at={view && !narrow ? undefined : chosen} bind:q {by} onby={setBy} oncovers={() => setCovers(true)} onpick={(g) => choose(g)} moves={!narrow} {counted} {wait} none={!mine?.length} empty={NONE} {foot} />
+        <GameList bind:this={left} {list} at={view && !narrow ? undefined : chosen} {by} onby={setBy} oncovers={() => setCovers(true)} onpick={(g) => choose(g)} moves={!narrow} {counted} {wait} empty={NONE} {foot} />
       </div>
       {#if !narrow || inPlace}
         <div class="pane-r nobar" tabindex="-1" bind:this={right}>
@@ -211,7 +213,7 @@
               {#if view === "plan"}<Plan file="games" />{:else if view === "picks"}<ForYou page="games" />{:else}<History kind="played" />{/if}
             </section>
           {:else if chosen}
-            <GamePage g={chosen} starting={started === idOf(chosen)} {counted} onplay={() => play(chosen!)} ondrop={() => drop(chosen!)} onback={from || narrow ? shut : undefined} />
+            <GamePage g={chosen} starting={started === idOf(chosen)} {counted} onplay={() => play(chosen!)} ondrop={() => drop(chosen!)} onback={narrow ? shut : undefined} />
           {:else if !mine && before}<Banner title={before} scene="games" />
           {:else}<Banner title="Your games" kind="games" scene="games" plain note={mine ? "The game you played last will stand here." : ""} />{/if}
         </div>

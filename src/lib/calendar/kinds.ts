@@ -8,10 +8,11 @@ export type Kind = "periods" | "travel" | "work" | "lessons" | "tasks" | "birthd
 /** The colour picked for a kind stands in settings.json beside those of the calendars, under this name. */
 export const colorId = (k: Kind) => `kind:${k}`;
 
-type Cal = { id: string; name: string };
+type Cal = { id: string; name: string; primary?: boolean };
 type Event = { id: string; calendar_id: string; title: string; start: string; end: string; all_day: boolean; recurring_id?: string };
 
-// Work and lessons are a calendar with such a name. Without one they are the events that say so in their own name.
+// Work and lessons are a calendar with such a name: all in it counts, whatever its title. In the main calendar, where things land that got no
+// place, the events that say so in their own name count too. They stay in the list of the main calendar as well.
 const NAMED = {
   work: /\b(work|job|shifts?|rota|trabalho)\b/i,
   lessons: /\b(uni|university|college|school|lessons?|lectures?|classes|timetable|faculdade|escola|aulas?)\b/i,
@@ -25,16 +26,36 @@ type Own = keyof typeof NAMED;
 /** The calendars that are a kind as a whole, such as one called Uni. */
 export const calsOf = <C extends Cal>(k: Kind, cals: C[]): C[] => (k in NAMED ? cals.filter((c) => NAMED[k as Own].test(c.name) && !(k === "lessons" && NAMED.work.test(c.name))) : []);
 
-/** Which kind an event is, null when it is only one of its calendar's. */
+/** Which kind an event is, null when it is only one of its calendar's. An event of another calendar is never work or a lesson by its title. */
 export function sorter(cals: Cal[]): (e: Event) => Kind | null {
   const by = new Map<string, Own>();
   for (const k of ["lessons", "work"] as const) for (const c of calsOf(k, cals)) by.set(c.id, k);
-  const taken = new Set(by.values()), says = (["work", "lessons"] as const).filter((k) => !taken.has(k));
+  const main = cals.find((c) => c.primary)?.id;
+  // All in a calendar called Birthdays is one, also a name without its star: no other list has that calendar.
+  const births = new Set(cals.filter((c) => /^birthdays$/i.test(c.name)).map((c) => c.id));
   return (e) => {
     const m = mark(e.title);
+    if (births.has(e.calendar_id)) return "birthdays";
     if (m.kind !== "event") return m.kind === "birthday" ? "birthdays" : "periods";
-    return by.get(e.calendar_id) ?? says.find((k) => SAYS[k].test(m.name)) ?? null;
+    return by.get(e.calendar_id) ?? (e.calendar_id === main ? (["work", "lessons"] as const).find((k) => SAYS[k].test(m.name)) : null) ?? null;
   };
+}
+
+/** The name of a kind: its calendar's own, such as "Uni", when it is made of one. The main calendar is no kind as a whole. */
+export function kindName(k: Kind, cals: Cal[], name: string): string {
+  const all = calsOf(k, cals).filter((c) => !c.primary);
+  return all.length === 1 ? all[0].name : name;
+}
+
+/** The tag that a new event most likely has, by its name: the one of an event with this name, the one that is named in it, else the one for
+ *  lectures or for shifts. The same as `tag_for` in calendar/own.rs, for what is added in words. "" when nothing says it. */
+export function tagFor(title: string, cals: Cal[], events: Pick<Event, "calendar_id" | "title">[] = []): string {
+  const split = (s: string): string[] => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+  const want = split(title), all = want.join(" ");
+  if (!all) return "";
+  const same = events.find((e) => cals.some((c) => c.id === e.calendar_id) && split(e.title).join(" ") === all);
+  const said = (["lessons", "work"] as const).find((k) => (k === "lessons" ? /\b(lectures?|seminar|tutorial|lesson)\b/ : /\b(shifts?|rota)\b/).test(all));
+  return same?.calendar_id ?? cals.find((c) => { const n = split(c.name); return n.length && n.every((w) => want.includes(w)); })?.id ?? (said && calsOf(said, cals)[0]?.id) ?? "";
 }
 
 const day = (d: Date, now: Date) => {

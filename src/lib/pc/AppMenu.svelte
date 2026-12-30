@@ -8,19 +8,25 @@
   import { onBack } from "$lib/ui/back";
   import { pop } from "$lib/ui/pop";
   import AppIcon from "./AppIcon.svelte";
-  import { about, type Mark, type Row } from "./app-rows";
-  import { note, question, type Update } from "./apps-logic";
+  import StartLine from "./StartLine.svelte";
+  import { launcher, type Mark, type Row } from "./app-rows";
+  import { lastly, note, question, spent, type Update, type Used } from "./apps-logic";
+  import type { Row as Entry } from "./startup-logic";
+  import type { Starts } from "./starts.svelte";
   import { whatIs } from "./what";
 
-  let { a, at, point, offer, web, fresh, full, wait, windowless, going, told, onact, onmark, onupdate, onhold, onwindows, onclose }: {
+  let { a, at, point, offer, web, fresh, full, wait, going, told, used, today, entries, starts, onact, onmark, onupdate, onhold, onwindows, onclose }: {
     a: Row; /** the row it belongs to */ at: HTMLElement; /** where the mouse was */ point?: { x: number; y: number }; /** the new version first */ offer?: boolean; web: boolean; /** its new version */ fresh?: Update; /** the versions are being looked for, or a hold is on its way */ full: boolean; /** the same, or an update is on its way: Update stands in line then */ wait: boolean;
-    /** it has no window that Windows could open at sign-in */ windowless: boolean; /** Windows uninstalls it now */ going: boolean;
+    /** Windows uninstalls it now */ going: boolean;
+    /** its time */ used?: Used; /** as 2026-12-23 */ today: string; /** what of it starts with Windows */ entries: Entry[]; starts: Starts;
     told: { text: string; bad?: boolean; there?: boolean } | null;
     onact: (command: "app_open" | "app_uninstall", text: string) => void; onmark: (what: Mark) => void; onupdate: () => void; onhold: (on: boolean) => void; onwindows: () => void; onclose: () => void;
   } = $props();
   const tile = untrack(() => at), from = untrack(() => point); // the page forgets them as soon as the pop-up closes
   const row = tile.closest(".row") ?? tile;
   const known = $derived(whatIs(a.name, a.publisher));
+  /** One line: how big, which version, how long used. */
+  const facts = $derived(a.gone ? "Not on this PC any more, only its entry is left" : [a.size && room(a.size), launcher(a.from) || (a.version.length < 16 && a.version && `version ${a.version}`), spent(used) && `${spent(used)} used, ${lastly(used!.last, today).toLowerCase()}`].filter(Boolean).join(" · ") || a.publisher);
   let box = $state<HTMLElement>();
   let asks = $state(false); // the question before an uninstall
   let news = $state(untrack(() => !!offer));
@@ -59,7 +65,7 @@
   onfocusout={(e) => { const to = e.relatedTarget as Node | null; if (to && !box?.contains(to) && to !== tile) shut(false); }}>
   <div class="head">
     <AppIcon id={a.id} name={a.name} icon={a.icon} tool={a.tool} px={44} />
-    <div><b>{a.name}</b>{#if known}<span>{known.line}</span>{/if}<span>{[a.size ? room(a.size) : "", about(a)].filter(Boolean).join(" · ")}</span></div>
+    <div><b>{a.name}</b>{#if known}<span>{known.line}</span>{/if}<span>{facts}</span></div>
   </div>
   {#if web}<p>Opening and uninstalling work on the laptop.</p>
   {:else if going}<p class="told" role="status">Uninstalling. This can take a minute.</p>
@@ -67,8 +73,8 @@
     <p><b>Uninstall {a.name}?</b> {question(a)}</p>
     <div class="two"><button class="btn" data-first onclick={() => (asks = false)}>Keep it</button><button class="btn pri" onclick={() => { asks = false; onact("app_uninstall", a.kind === "app" ? "Its uninstaller is open." : "Epic is open."); }}>Yes, uninstall</button></div>
   {:else if news && fresh}
-    <p><b>Version {fresh.available} is out.</b> You have {fresh.version}. {note(fresh)}</p>
-    <div class="two"><button class="btn" aria-label="Hold {a.name} back" disabled={wait} onclick={() => onhold(true)}>Hold back</button><button class="btn pri" data-first aria-label="Update {a.name}" disabled={full || fresh.running} onclick={onupdate}>{fresh.ok === false ? "Try again" : "Update"}</button></div>
+    <p><b>Version {fresh.available} is out.</b> You have {fresh.version}. {note(fresh)}{fresh.running && fresh.ok !== null ? " Close it first." : ""}</p>
+    <div class="two"><button class="btn" aria-label="Don't update {a.name}" disabled={wait} onclick={() => onhold(true)}>Don't update</button>{#if !fresh.running}<button class="btn pri" data-first aria-label="Update {a.name}" disabled={full} onclick={onupdate}>{fresh.ok === false ? "Try again" : "Update"}</button>{/if}</div>
   {:else}
     {#if told}<p class="told" class:bad={told.bad} role="status">{told.text}</p>{#if told.there}<button class="li" onclick={onwindows}>Open Windows' own list</button>{/if}{/if}
     {#if a.gone}<button class="li" data-first aria-label="Take {a.name} off the list" onclick={() => onmark("out")}>Take it off the list</button>
@@ -80,13 +86,13 @@
       {#if !a.tool && a.kind !== "other"}<button class="li" onclick={() => onmark(a.game ? "not-game" : "game")}>{a.game ? "Not a game" : "This is a game"}</button>{/if}
       {#if a.kind !== "other"}<button class="li" onclick={() => onmark("hide")}>Hide</button>{/if}
       {#if a.uninstall}<button class="li off" aria-label="Uninstall {a.name}" onclick={() => (asks = true)}>Uninstall</button>{/if}
-      {#if windowless}<p class="still">It has no window, so Windows cannot start it at sign-in.</p>{/if}
+      {#if entries.length}<div class="start"><StartLine name={a.name} {entries} {starts} /></div>{/if}
     {/if}
   {/if}
 </div>
 
 <style>
-  .menu { position: fixed; top: 0; left: 0; z-index: 90; width: min(290px, calc(100vw - 16px)); padding: 8px; border-radius: 20px; outline: none; }
+  .menu { position: fixed; top: 0; left: 0; z-index: 90; width: min(400px, calc(100vw - 16px)); padding: 8px; border-radius: 20px; outline: none; }
   .head { display: flex; align-items: center; gap: 12px; padding: 8px 8px 10px; }
   .head div { min-width: 0; display: grid; gap: 1px; }
   .head b { font-size: 15.5px; overflow-wrap: anywhere; }
@@ -100,7 +106,7 @@
   p b { color: var(--ink); }
   .told { padding-block: 0 8px; font-weight: 600; }
   .told.bad { color: var(--bad); }
-  .still { padding-block: 6px 8px; font-size: 13px; }
+  .start { margin-top: 4px; padding: 8px 12px 4px; border-top: 1px solid var(--card-line); }
   .two { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 8px 8px; }
   .two .btn { flex: 1; }
   @media (max-width: 720px) { .li { min-height: 44px; } }

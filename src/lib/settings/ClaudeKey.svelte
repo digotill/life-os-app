@@ -1,4 +1,4 @@
-<!-- The key for Claude, and what each feature used this month. The key goes to claude/key.rs, which seals it on this PC. It never comes
+<!-- Jarvis > Settings: the key for Claude, and what it cost this month. The key goes to claude/key.rs, which seals it on this PC. It never comes
      back to the page. -->
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
@@ -27,7 +27,7 @@
   }
 </script>
 
-<Row id="s-key" label="Key for Claude" help={has?.on ? "The key is saved on this PC, and sealed by Windows." : "Jarvis, For you, Updates and the lessons ask Claude with a key of your own."}>
+<Row id="s-key" label="Key for Claude" help={has?.on ? `Saved. ${has.month.length ? `${money(total(has.month)).replace(/^a/, "A")} this month.` : ""}` : "Jarvis, For you, Updates and the lessons ask Claude with a key of your own."}>
   {#snippet detail()}
     {#if has && !has.on}
       <ol>
@@ -47,15 +47,6 @@
     </form>
   {/if}
 </Row>
-{#if has?.month.length}
-  <div class="used">
-    <p>This month {money(total(has.month))}, counted from Claude's answers. The bill is on platform.claude.com.</p>
-    <ul>
-      {#each has.month as l (l.name)}<li><span>{l.name === "Make" ? "Tools" : l.name}</span><span>{l.asks} {l.asks === 1 ? "answer" : "answers"}</span><span>{money(l.dollars)}</span></li>{/each}
-    </ul>
-  </div>
-{/if}
-
 <style>
   ol { margin: 8px 0 0; padding-left: 24px; font-size: 13px; line-height: 1.6; color: var(--ink-soft); }
   .link { padding: 0; color: var(--ink); font-size: inherit; text-decoration: underline; text-underline-offset: 3px; }
@@ -63,17 +54,10 @@
   .bad { color: var(--accent); }
   form { display: flex; align-items: center; gap: 8px; max-width: 100%; }
   form input { width: 220px; }
-  .used { padding-bottom: 14px; font-variant-numeric: tabular-nums; }
-  .used p { margin: 0; line-height: 1.4; }
-  ul { display: grid; grid-template-columns: max-content max-content max-content; gap: 2px 24px; margin: 6px 0 0; padding: 0; list-style: none; font-size: 13px; color: var(--ink-soft); }
-  ul li { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; }
-  ul li span:first-child { color: var(--ink); }
-  ul li span:not(:first-child) { text-align: right; }
   @media (max-width: 720px) {
     .link { padding: 10px 0; margin: -10px 0; text-align: left; }
     form { flex: 1; }
     form input { flex: 1; }
     .btn { min-height: 44px; }
-    ul { grid-template-columns: 1fr max-content max-content; column-gap: 16px; }
   }
 </style>

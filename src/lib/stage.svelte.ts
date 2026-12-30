@@ -7,7 +7,8 @@ export function staged(total: () => number, first: number, step: number) {
     const t = total();
     let id = 0;
     const tick = () => {
-      if (n < t) { n = Math.min(t, n + step); id = requestAnimationFrame(tick); }
+      if (n < t && document.documentElement.dataset.stands !== undefined) id = requestAnimationFrame(tick); // the page glides in: the rest comes after
+      else if (n < t) { n = Math.min(t, n + step); id = requestAnimationFrame(tick); }
     };
     id = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(id);

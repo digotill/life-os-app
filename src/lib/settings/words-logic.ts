@@ -1,22 +1,23 @@
-// Pure helpers for the word lists on Settings. No Svelte or Tauri here: tests import it.
+// Pure helpers for the Dictionary of PC > Settings. No Svelte or Tauri here: tests import it.
 
 /** The lists as they stand in the file: what he types and what is written, what speech hears and what is written, the words that
- *  are right, and the ones speech favours. */
-export type Lists = { typing?: { typed: string; written: string }[]; fixes?: { written: string; heard: string }[]; spelling?: string[]; prioritise?: string[]; last?: string };
-/** One of "Your words": the word, what he types for it, and how it is heard. */
-export type Mine = { word: string; typed: string[]; heard: string[] };
-/** All of them as one list, A to Z, each word once with all it has. */
-export function yourWords(w: Lists | null): Mine[] {
-  const all = new Map<string, Mine>();
-  const of = (word: string) => all.get(word) ?? all.set(word, { word, typed: [], heard: [] }).get(word)!;
-  for (const s of [...(w?.spelling ?? []), ...(w?.prioritise ?? [])]) of(s);
-  for (const p of w?.typing ?? []) of(p.written).typed.push(p.typed);
-  for (const f of w?.fixes ?? []) { const m = of(f.written); for (const x of split(f.heard)) if (!m.heard.includes(x)) m.heard.push(x); }
-  return [...all.values()].sort((a, b) => a.word.localeCompare(b.word, undefined, { sensitivity: "base" }) || (a.word < b.word ? -1 : 1));
-}
+ *  are right, and the ones speech favours. `line` is the line of the file itself. */
+export type Lists = { typing?: { written: string; line: string }[]; fixes?: { written: string; line: string }[]; spelling?: string[]; prioritise?: string[]; last?: string };
+/** A section of the file and one of its lines. */
+export type Line = [section: string, line: string];
 
-/** What stands in a field for more than one: he may write a comma or the bar of the file between them. */
-export const split = (text: string): string[] => text.split(/[|,]/).map((x) => x.trim()).filter(Boolean);
+/** Every word of the lists once, A to Z. */
+export const dictionary = (w: Lists | null): string[] =>
+  [...new Set([...(w?.spelling ?? []), ...(w?.prioritise ?? []), ...[...(w?.typing ?? []), ...(w?.fixes ?? [])].map((x) => x.written)])]
+    .sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }) || (a < b ? -1 : 1));
+
+/** All that goes with a word, so that Undo can put it back. */
+export const linesOf = (w: Lists | null, word: string): Line[] => [
+  ...(w?.typing ?? []).filter((x) => x.written === word).map((x): Line => ["typing", x.line]),
+  ...(w?.fixes ?? []).filter((x) => x.written === word).map((x): Line => ["words", x.line]),
+  ...(w?.spelling ?? []).filter((x) => x === word).map((x): Line => ["spelling", x]),
+  ...(w?.prioritise ?? []).filter((x) => x === word).map((x): Line => ["prioritise", x]),
+];
 
 /** The words of the last dictation, without their punctuation, each once, in order. */
 export function lastWords(text: string): string[] {
@@ -31,18 +32,3 @@ export function lastWords(text: string): string[] {
   }
   return out;
 }
-
-/** The forms to show. Pieces of letters of an older list still work and are not shown. */
-export function shownForms(heard: string[]): string[] {
-  const words = heard.filter((f) => !spelled(f));
-  return words.length ? words : heard;
-}
-
-/** True for a form said letter by letter, like "p z g" or "g l a" (a dot or space between single letters). Dictation knows those by itself. */
-export const spelled = (form: string): boolean => /^(?:[a-z]\\?\.? ?){2,}$/i.test(form.trim()) && form.trim().split(/[\s.\\]+/).filter(Boolean).every((p) => p.length === 1);
-
-/** The words that hold the search in any of their parts, case ignored. */
-export const matchWords = (all: Mine[], q: string): Mine[] => {
-  const s = q.trim().toLowerCase();
-  return s ? all.filter((m) => [m.word, ...m.typed, ...m.heard].some((x) => x.toLowerCase().includes(s))) : all;
-};

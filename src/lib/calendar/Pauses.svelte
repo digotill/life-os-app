@@ -37,7 +37,7 @@
 <style>
   .rest { display: flex; align-items: center; gap: 8px; margin: -4px 0 0 30px; font-size: 13px; color: var(--ink-soft); }
   button { border-radius: 10px; font-size: 12.5px; font-weight: 600; }
-  .back { padding: 0 10px; min-height: 28px; background: var(--hover); color: var(--ink); }
+  .back { flex: none; white-space: nowrap; padding: 0 10px; min-height: 28px; background: var(--hover); color: var(--ink); }
   .back:hover { background: var(--accent-tint); color: var(--accent); }
   .add { justify-self: start; margin: -4px 0 0 20px; padding: 0 10px; min-height: 28px; color: var(--ink-soft); }
   .add:hover { color: var(--accent); background: var(--hover); }

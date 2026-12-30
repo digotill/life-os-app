@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { nothing, pageOf, paragraphs, pieces, spread, writable } from "../src/lib/mind/look-logic.ts";
+import { nothing, pageOf, paragraphs, pieces, placeIn, spread, writable } from "../src/lib/mind/look-logic.ts";
 
 const none = { look: null, habits: [], events: [], photos: [], tasks: [], focus: [], gym: [] };
 const at = (h, m = 0) => new Date(2026, 11, 24, h, m);
@@ -49,4 +49,15 @@ test("a page of the book: its paragraphs, its lists and its number", () => {
   assert.deepEqual([pageOf("2026-01-01"), pageOf("2026-12-31"), pageOf("2028-12-31")], [1, 365, 366]);
   assert.deepEqual(spread([1, 2, 3], 6), [1, 2, 3]);
   assert.deepEqual(spread(Array.from({ length: 11 }, (_, i) => i), 6), [0, 2, 4, 6, 8, 10]);
+});
+
+test("a press on a word puts the cursor at that word of the text", () => {
+  const text = "  First line\n\n- milk\n*  tea \n\nLast";
+  const after = (i, n) => text.slice(placeIn(text, i, n));
+  assert.equal(after(0, 6).split("\n")[0], "line");
+  assert.equal(after(1, 0).split("\n")[0], "milk");
+  assert.equal(after(2, 1).split("\n")[0], "ea ");
+  assert.equal(after(3, Infinity), "", "beside the words: the end of the line");
+  assert.equal(placeIn(text, 9, 0), text.length);
+  assert.equal(placeIn("", 0, 3), 0);
 });

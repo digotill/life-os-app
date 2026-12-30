@@ -1,5 +1,5 @@
 //! The speech model holds about 700 MB. After a rest its pages leave RAM; a key press reads them back while he talks.
-//! It stays loaded: a new load takes 5 to 6 s, more than most dictations.
+//! Once it came it stays loaded: a new load takes 5 to 6 s, more than most dictations.
 
 use windows_sys::Win32::System::Memory::{PrefetchVirtualMemory, VirtualQuery, VirtualUnlock, MEM_COMMIT, MEM_PRIVATE, MEMORY_BASIC_INFORMATION, PAGE_GUARD, PAGE_NOACCESS, WIN32_MEMORY_RANGE_ENTRY};
 use windows_sys::Win32::System::Threading::GetCurrentProcess;

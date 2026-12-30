@@ -43,7 +43,7 @@ const COLORS: [&str; 11] = ["#7986cb", "#33b679", "#8e24aa", "#e67c73", "#f6bf26
 
 fn text<'a>(v: &'a Value, k: &str) -> &'a str { v[k].as_str().unwrap_or_default() }
 fn list(v: &Value) -> Vec<&Value> { v["items"].as_array().into_iter().flatten().collect() }
-fn ymd(s: &str) -> Option<NaiveDate> { NaiveDate::parse_from_str(s, "%Y-%m-%d").ok() }
+fn ymd(s: &str) -> Option<NaiveDate> { NaiveDate::parse_from_str(s, "%Y-%m-%d").ok().filter(crate::notes::real) }
 fn name_of(c: &Value) -> String { title_of([text(c, "summaryOverride"), text(c, "summary")].into_iter().find(|n| !n.trim().is_empty()).unwrap_or(text(c, "id"))) }
 fn zone_of<'a>(c: &'a Value, all: &'a Value) -> &'a str { [text(all, "timeZone"), text(c, "timeZone")].into_iter().find(|z| zones::known(z)).unwrap_or("UTC") }
 
@@ -110,9 +110,9 @@ fn times(line: &str, zone: &str, whole: bool) -> Option<Vec<NaiveDateTime>> {
     let (head, days) = line.split_once(':')?;
     let said = head.split(';').find_map(|p| p.strip_prefix("TZID=")).unwrap_or(zone);
     days.split(',').map(|t| {
-        if whole { return NaiveDate::parse_from_str(t, "%Y%m%d").ok().map(|d| d.and_time(NaiveTime::MIN)); }
-        if let Some(utc) = t.strip_suffix('Z') { return NaiveDateTime::parse_from_str(utc, "%Y%m%dT%H%M%S").ok().map(|t| zones::wall(zone, t.and_utc().timestamp())); }
-        let t = NaiveDateTime::parse_from_str(t, "%Y%m%dT%H%M%S").ok()?;
+        if whole { return NaiveDate::parse_from_str(t, "%Y%m%d").ok().filter(crate::notes::real).map(|d| d.and_time(NaiveTime::MIN)); }
+        if let Some(utc) = t.strip_suffix('Z') { return NaiveDateTime::parse_from_str(utc, "%Y%m%dT%H%M%S").ok().filter(crate::notes::real).map(|t| zones::wall(zone, t.and_utc().timestamp())); }
+        let t = NaiveDateTime::parse_from_str(t, "%Y%m%dT%H%M%S").ok().filter(crate::notes::real)?;
         if said == zone { Some(t) } else { zones::known(said).then(|| zones::wall(zone, zones::moment(said, t))) }
     }).collect()
 }
@@ -403,6 +403,7 @@ pub fn press() -> R<()> {
 pub fn now() -> R<Option<Tried>> {
     let Some(_one) = lock("copy", 0) else { return Err(BUSY.into()) };
     if own::on() { return Ok(None); }
+    if super::made_up::on() && crate::on_real_data(true, &crate::library::onedrive()) { return Err("Made-up events never go into a real folder.".into()); }
     if !crate::notes::root().is_dir() { return Err(own::not_here(&crate::notes::root())); }
     let at = chrono::Local::now().timestamp();
     // A deleted event is still at Google while its Undo bar stands.

@@ -61,9 +61,9 @@ export function factsOf({ kind, items }: Title, prog: Places, lengthOf: (rel: st
 export const seasonsOf = (items: { sub: string }[]) => { const all = [...new Set(items.map((e) => e.sub))]; return all.length > 1 ? all : []; };
 
 /** Which rows of a list lie in view, with a few more at both ends so Tab always finds the next: from this one up to, not with, that one.
-    `top` is how far the list has gone up past the top of the view. A list of 100 or fewer is built whole. */
-export function rowsIn(n: number, top: number, view: number, h: number): [number, number] {
-  if (n <= 100) return [0, n];
+    `top` is how far the list has gone up past the top of the view. A list of 100 or fewer is built whole, `cols` of them in a row. */
+export function rowsIn(n: number, top: number, view: number, h: number, cols = 1): [number, number] {
+  if (n * cols <= 100) return [0, n];
   const from = Math.min(n - 1, Math.max(0, Math.floor(top / h) - 6));
   return [from, Math.min(n, Math.max(from + 1, Math.ceil((top + view) / h) + 6))];
 }

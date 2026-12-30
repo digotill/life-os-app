@@ -1,27 +1,19 @@
-<!-- Settings > Capture: the keys for a screenshot, a clip and a recording, and the last file they made. The background process
-     does the work, so the keys work with this window closed. This part saves the `capture` setting and shows what the background says. -->
+<!-- PC > Settings: a card each for a screenshot, a clip and a recording: its key, its switch, what it costs, and folded under it how the file is
+     made and where it goes. The background process does the work, so the keys work with this window closed. This part saves the `capture`
+     setting and shows what the background says. Your voice is always in a clip and a recording. -->
 <script lang="ts">
   import { untrack } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
-  import { goto } from "$app/navigation";
   import Fold from "./Fold.svelte";
-  import Row from "./Row.svelte";
-  import Segmented from "./Segmented.svelte";
   import Switch from "./Switch.svelte";
   import Problem from "$lib/ui/Problem.svelte";
   import Select from "$lib/ui/Select.svelte";
   import Skeleton from "$lib/ui/Skeleton.svelte";
   import { inDialog } from "$lib/idle/dialogs";
   import { remember } from "$lib/remember";
-  import { clock } from "$lib/media/lib-logic";
-  import { clips, mediaCopy, url } from "$lib/media/library";
-  import { fileSays } from "$lib/media/names";
-  import { duration, makeThumbs } from "$lib/media/thumbs";
-  import { keyClash, keyLine, partLine, bufferLine, costLine, elapsed, KINDS, samePath, type CaptureSettings, type CaptureState, type Feature } from "$lib/pc/capture-logic";
+  import { keyClash, keyLine, partLine, bufferLine, costLine, elapsed, type CaptureSettings, type CaptureState, type Feature } from "$lib/pc/capture-logic";
 
-  let { live: looks }: { /** this part is open: only then it asks the background */ live: boolean } = $props();
-  type Seen = { path: string; thumb: string; sec: number };
-  const kept: Partial<{ c: CaptureState | null; seen: Seen }> = remember("settings.capture", (): { c: CaptureState | null; seen: Seen } => ({ c, seen }));
+  const kept: { c?: CaptureState | null } = remember("settings.capture", (): { c?: CaptureState | null } => ({ c }));
   let c = $state<CaptureState | null>(kept.c ?? null);
   let problem = $state("");
   let unread = false; // the problem is that the state cannot be read
@@ -55,45 +47,18 @@
     else save({ [`${f}_key`]: key });
   }
   $effect(() => {
-    if (!looks) { untrack(() => c || load()); return; } // once: the search of Settings reads the rows of a shut part too
-    load();
+    untrack(load);
     const t = setInterval(() => { now = Date.now(); if (!document.hidden) load(); }, 1500);
     window.addEventListener("focus", load);
     return () => { clearInterval(t); window.removeEventListener("focus", load); };
   });
 
+  const NAMED: Record<Feature, string> = { shot: "Screenshot", clip: "Clip", record: "Record" }, FILES: Record<Feature, string> = { shot: "screenshots", clip: "clips", record: "recordings" };
   const s = $derived(c?.settings);
   const live = $derived(c?.state);
-  const lengths = [15, 30, 60, 120].map((n) => ({ v: String(n), label: `${n} s` }));
-  const heights = [{ v: "720", label: "720p" }, { v: "1080", label: "1080p" }, { v: "1440", label: "1440p" }, { v: "0", label: "Screen" }];
-  const whens = [{ v: "game", label: "While a game runs" }, { v: "always", label: "Always" }];
-  const rates = [{ v: "30", label: "30" }, { v: "60", label: "60" }];
   const part = $derived(c ? partLine(c) : { text: "", bad: false });
 
-  // ---- The last file ----
-  const last = $derived(live?.last);
-  const path = $derived(live?.last?.path ?? "");
-  let seen = $state.raw<Seen>(kept.seen ?? { path: "", thumb: "", sec: 0 });
-  let said = $state("");
-  // Its picture and its length, read once for each file. Without them its name and the buttons stay.
-  $effect(() => {
-    const file = path;
-    if (!file || !looks || untrack(() => seen.path === file && !!seen.thumb)) return;
-    const video = untrack(() => last?.kind !== "shot");
-    let on = true, stop = () => {};
-    seen = { path: file, thumb: "", sec: 0 };
-    said = "";
-    clips(video ? "clips" : "shots").then((all) => {
-      const clip = all.find((x) => samePath(x.path, file));
-      if (!on || !clip) return;
-      seen = { ...seen, thumb: clip.thumb };
-      if (!clip.thumb) stop = makeThumbs([clip], video, new Set([clip.key]), {}, (_, thumb) => { if (on) seen = { ...seen, thumb }; }, () => {});
-      if (video && !clip.cloud) duration(url(clip.path)).then((sec) => { if (on) seen = { ...seen, sec }; }, () => {});
-    }, () => {});
-    return () => { on = false; stop(); };
-  });
-  /** A folder opens in Explorer. The last file opens on the page of its kind, which takes it when it opens. */
-  const open = (what: "shots" | "clips" | "last" | "show") => invoke("capture_open", { what }).then(() => { problem = ""; if (what === "last") goto(live?.last?.kind === "shot" ? "/photos/screenshots" : "/photos/clips"); }, (e) => (problem = String(e)));
+  const open = (what: "shots" | "clips") => invoke("capture_open", { what }).then(() => (problem = ""), (e) => (problem = String(e)));
   // ---- The folders. What is there already stays there and still shows. ----
   let picking = $state(false);
   async function change(kind: "shots" | "clips") {
@@ -103,105 +68,94 @@
     picking = false;
   }
   const drop = (kind: "shots" | "clips", path: string) => invoke("capture_folder_drop", { kind, path }).then(() => { problem = ""; return load(); }, (e) => (problem = String(e)));
-  function copy() {
-    const file = path;
-    mediaCopy(last?.kind === "shot" ? "shots" : "clips", file.replaceAll("\\", "/")).then((t) => { said = t; setTimeout(() => (said = ""), 2500); }, (e) => (problem = String(e)));
-  }
 </script>
 
 <Problem text={problem || (live?.problem ?? "")} />
 
 {#snippet key(f: Feature)}
-  {#if s}<Select bind:value={() => s[`${f}_key`], (v) => setKey(f, v)} label="{f === 'shot' ? 'Screenshot' : f === 'clip' ? 'Clip' : 'Record'} key" options={c!.keys} />{/if}
+  {#if s}<Select bind:value={() => s[`${f}_key`], (v) => setKey(f, v)} label="{NAMED[f]} key" options={c!.keys} />{/if}
 {/snippet}
 {#snippet bad(f: Feature)}
   {@const line = keyLine(c!, f)}
   {#if line.bad}<div class="bad" role="alert">{line.text}</div>{/if}
 {/snippet}
 
-{#snippet folder(kind: "shots" | "clips", label: string, one: string)}
+{#snippet pick(f: Feature, label: string, key: keyof CaptureSettings, options: [string | number, string][])}
+  <div class="opt"><span>{label}</span><Select class="sm" bind:value={() => String(s![key]), (v) => save({ [key]: options.find((o) => String(o[0]) === v)![0] })} label="{NAMED[f]}: {label.toLowerCase()}" options={options.map(([v, l]) => ({ value: String(v), label: l }))} /></div>
+{/snippet}
+{#snippet folder(f: Feature)}
+  {@const kind = f === "shot" ? "shots" : "clips"}
   {@const [now, ...rest] = c!.folders[kind]}
-  <Row {label} help="New ones go to {now?.path}">
-    {#snippet detail()}
-      <div class="help">These show too:</div>
-      <ul class="also">{#each rest as f (f.path)}<li><span>{f.path}</span>{#if f.own}<button class="quiet" aria-label="Stop showing the folder {f.path}" onclick={() => drop(kind, f.path)}>Stop showing</button>{/if}</li>{/each}</ul>
-    {/snippet}
-    <button class="btn sm" aria-label="Open the folder of {one}" onclick={() => open(kind)}>Open</button>
-    <button class="btn sm" disabled={picking} aria-label="Change the folder of {one}" onclick={() => change(kind)}>Change</button>
-  </Row>
+  <div class="opt where"><span>Folder</span>
+    <button class="btn sm" aria-label="Open the folder of {FILES[f]}" onclick={() => open(kind)}>Open</button>
+    <button class="btn sm" disabled={picking} aria-label="Change the folder of {FILES[f]}" onclick={() => change(kind)}>Change</button>
+    <i>{now?.path}</i>
+  </div>
+  {#if rest.some((x) => x.own) && f !== "record"}
+    <ul class="also" aria-label="These show too">{#each rest.filter((x) => x.own) as x (x.path)}<li><span>{x.path}</span><button class="quiet" aria-label="Stop showing the folder {x.path}" onclick={() => drop(kind, x.path)}>Stop showing</button></li>{/each}</ul>
+  {/if}
+{/snippet}
+
+{#snippet one(f: Feature)}
+  <section class="card one" aria-label={NAMED[f]} class:off={!s![f]}>
+    <div class="top"><h2>{NAMED[f]}</h2><Switch on={s![f]} label={NAMED[f]} onchange={(on) => save({ [f]: on })} /></div>
+    <div class="key">{@render key(f)}<p>{f === "shot" ? (part.bad ? "" : part.text) : f === "clip" ? `Keeps the last ${s!.seconds} seconds.` : live?.recording ? "" : "Start, and again to stop."}{#if f === "record" && live?.recording}<b class="rec">Recording {elapsed(live.recording, now)}</b>{/if}</p></div>
+    {@render bad(f)}
+    {#if f === "shot" && part.bad}<div class="bad" role="alert">{part.text}</div>{/if}
+    <p class="cost"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 11.5a5.8 5.8 0 1 1 11 0M8 10.4l2.6-3.6" /></svg>{costLine(c!, f)}{#if f === "clip" && bufferLine(c!)}<span class:bad={live?.buffer === "failed"}>{" "}{bufferLine(c!)}</span>{/if}</p>
+    <Fold label="Options">
+      {#if f === "shot"}
+        {@render pick(f, "Size", "shot_height", [[0, "Whole screen"], [1440, "1440p"], [1080, "1080p"]])}
+        {@render pick(f, "File", "shot_kind", [["png", "PNG, sharpest"], ["jpg", "JPG, small"]])}
+      {:else}
+        {#if f === "clip"}
+          {@render pick(f, "Length", "seconds", [[15, "15 seconds"], [30, "30 seconds"], [60, "1 minute"], [120, "2 minutes"]])}
+          {@render pick(f, "Ready", "clip_when", [["game", "In games"], ["always", "Always"]])}
+        {/if}
+        {@const p = f === "clip" ? "" : "record_"}
+        {@render pick(f, "Size", `${p}height` as "height", [[720, "720p"], [1080, "1080p"], [1440, "1440p"], [0, "Whole screen"]])}
+        {@render pick(f, "Frames a second", `${p}fps` as "fps", [[30, "30"], [60, "60"]])}
+        {@render pick(f, "Quality", `${p}rate` as "rate", [[50, "Small file"], [100, "Good"], [200, "Best"]])}
+      {/if}
+      {@render folder(f)}
+    </Fold>
+  </section>
 {/snippet}
 
 {#if !c || !s}
-  {#if !problem}<Skeleton id="settings-capture" lines={4} h={300} />{/if}
+  {#if !problem}<section class="card"><Skeleton id="settings-capture" lines={3} h={190} /></section>{/if}
 {:else}
-  {#if !c.ffmpeg}<p class="note">Clips and recordings need one more free program, ffmpeg, and it is not on this PC. To get it, open Terminal, type <b>winget install Gyan.FFmpeg</b>, then come back here. Screenshots work without it.</p>{/if}
-  {#if last}
-    <div class="last">
-      <span class="pic">{#if seen.path === path && seen.thumb}<img src={url(seen.thumb)} alt="" />{:else}<svg viewBox="0 0 24 24" aria-hidden="true"><path d={last.kind === "shot" ? "M4 6.5h16v11H4zM4 15l4.5-4 4 3.5 2.5-2 5 4" : "M9 7.5l7.5 4.5L9 16.5z"} /></svg>{/if}</span>
-      <div class="what">
-        <b>{fileSays(path)}</b>
-        <span role="status">{said || [KINDS[last.kind], seen.path === path && seen.sec ? clock(seen.sec) : ""].filter(Boolean).join(" · ")}</span>
-      </div>
-      <div class="acts">
-        <button class="btn sm" onclick={copy}>Copy</button>
-        <button class="btn sm" onclick={() => open("show")}>Show in folder</button>
-        <button class="btn sm pri" onclick={() => open("last")}>Open</button>
-      </div>
-    </div>
-  {/if}
-  <Row label="Screenshot" help="The whole screen under the mouse. It is copied too, so you can paste it. {part.bad ? '' : `For a part of the screen: ${part.text}`}">
-    {#snippet detail()}{@render bad("shot")}{#if part.bad}<div class="bad" role="alert">{part.text}</div>{/if}{/snippet}
-    {@render key("shot")}<Switch on={s.shot} label="Screenshot" onchange={(on) => save({ shot: on })} />
-  </Row>
-  <Row label="Clip" help="Press the key after a good moment, and the last {s.seconds} seconds of the main screen are kept.">
-    {#snippet detail()}{@render bad("clip")}{#if bufferLine(c!)}<div class="help" class:bad={live?.buffer === "failed"}>{bufferLine(c!)}</div>{/if}{/snippet}
-    {@render key("clip")}<Switch on={s.clip} label="Clip" onchange={(on) => save({ clip: on })} />
-  </Row>
-  <Row label="Record" help="Press the key to start on the main screen, press it again to stop.">
-    {#snippet detail()}{@render bad("record")}{#if live?.recording}<div class="rec">Recording {elapsed(live.recording, now)}</div>{/if}{/snippet}
-    {@render key("record")}<Switch on={s.record} label="Record" onchange={(on) => save({ record: on })} />
-  </Row>
-  <Row label="Microphone" help="Your voice in clips and recordings, from the next one on. Off: only the PC's sound. A Bluetooth microphone is never used, so headphones keep their quality.">
-    <Switch on={s.mic} label="Record the microphone" onchange={(on) => save({ mic: on })} />
-  </Row>
-  <Fold label="Length and picture" hint="{s.seconds} s, {heights.find((h) => h.v === String(s.height))?.label ?? s.height}, {s.fps} frames">
-    <Row label="Clip length">
-      <Segmented label="Clip length" options={lengths} value={String(s.seconds)} onchange={(v) => save({ seconds: +v })} />
-    </Row>
-    <Row label="Clips are ready" help="A game is one that is on Media, Games.">
-      <Segmented label="When clips are ready" options={whens} value={s.clip_when} onchange={(v) => save({ clip_when: v as "game" | "always" })} />
-    </Row>
-    <Row label="Picture size" help="Never larger than the screen. Smaller makes smaller files.">
-      <Segmented label="Picture size" options={heights} value={String(s.height)} onchange={(v) => save({ height: +v })} />
-    </Row>
-    <Row label="Frames a second">
-      <Segmented label="Frames a second" options={rates} value={String(s.fps)} onchange={(v) => save({ fps: +v })} />
-    </Row>
-    <Row label="What clips cost" help={costLine(c)} />
-  </Fold>
-  <Fold label="Folders" hint="Where the files go">
-    {@render folder("shots", "Screenshots", "screenshots")}
-    {@render folder("clips", "Clips and recordings", "clips")}
-  </Fold>
+  {#if !c.ffmpeg}<p class="card note">Clips and recordings need one more free program, ffmpeg. Open Terminal, type <b>winget install Gyan.FFmpeg</b>, then come back here.</p>{/if}
+  <div class="keys" id="s-capture">{@render one("shot")}{@render one("clip")}{@render one("record")}</div>
 {/if}
 
 <style>
-  .note { margin: 0; padding: 4px 0 14px; font-size: 14px; color: var(--ink-soft); }
-  .last { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; margin: 2px 0 12px; padding: 12px; border-radius: 20px; background: var(--hover); }
-  .pic { flex: none; display: grid; place-items: center; width: 142px; aspect-ratio: 16 / 9; border-radius: 12px; overflow: hidden; background: var(--card-2); }
-  .pic img { width: 100%; height: 100%; object-fit: cover; }
-  .pic svg { width: 30px; height: 30px; fill: none; stroke: var(--ink-soft); stroke-width: 1.7; stroke-linejoin: round; stroke-linecap: round; }
-  .what { flex: 1 1 200px; min-width: 0; display: grid; gap: 2px; }
-  .what b { font-size: 15px; font-weight: 650; overflow-wrap: anywhere; }
-  .what span { font-size: 13.5px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
-  .acts { display: flex; flex-wrap: wrap; gap: 8px; }
-  .help { margin-top: 1px; font-size: 13px; line-height: 1.4; color: var(--ink-soft); overflow-wrap: anywhere; }
+  .note { margin: 0 0 14px; padding: 14px 20px; font-size: 14px; color: var(--ink-soft); }
+  .keys { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 14px; align-items: start; scroll-margin-top: calc(var(--top) + 4px); }
+  .one { padding: 16px 20px 4px; }
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .top h2 { margin: 0; font-size: 19px; font-weight: 700; }
+  .key { display: flex; align-items: center; gap: 14px; min-height: 52px; margin: 12px 0 10px; }
+  .key > :global(:first-child) { flex: none; }
+  .key :global(button) { min-height: 52px; font-size: 22px; }
+  .off .key > :global(:first-child) { opacity: 0.55; }
+  .key p { min-width: 0; margin: 0; font-size: 14px; line-height: 1.4; color: var(--ink-soft); }
+  .cost { position: relative; margin: 0 0 10px; padding-left: 22px; font-size: 13px; line-height: 1.4; min-height: 2.8em; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
+  .cost svg { position: absolute; left: 0; top: 1px; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
+  .one :global(.fold > summary) { --in: 0px; }
+  .one :global(.fold > summary::before), .one :global(.fold > .in::before) { left: 0; }
+  .one :global(.fold > .in) { padding: 6px 0 10px; }
+  .opt { display: flex; align-items: center; gap: 8px; min-height: 42px; font-size: 14px; }
+  .opt > span { flex: 1; min-width: 0; }
+  .opt i { flex-basis: 100%; margin-top: -4px; font-style: normal; font-size: 13px; line-height: 1.35; color: var(--ink-soft); overflow-wrap: anywhere; }
+  .where { flex-wrap: wrap; padding: 4px 0; }
+  .where > span { flex-basis: 130px; }
   .also { list-style: none; margin: 2px 0 0; padding: 0; font-size: 13px; line-height: 1.4; color: var(--ink-soft); }
   .also li { display: flex; align-items: center; gap: 8px; min-height: 28px; }
-  .also span { min-width: 0; overflow-wrap: anywhere; }
-  .quiet { flex: none; min-height: 28px; padding: 0 10px; border-radius: 999px; font-size: 12.5px; font-weight: 600; color: var(--ink-soft); }
+  .also span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .quiet { flex: none; min-height: 28px; padding: 0 10px; border-radius: 999px; font-size: 13px; font-weight: 600; color: var(--ink-soft); }
   @media (hover: hover) and (pointer: fine) { .quiet:hover { background: var(--hover); color: var(--ink); } }
   .bad { font-size: 13px; color: var(--bad); }
-  .rec { margin-top: 2px; font-size: 13px; font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; }
-  @media (max-width: 720px) { .acts .btn, .quiet { min-height: 44px; } } /* app.css sets .btn.sm back to 28 px after its phone rule */
+  .rec { color: var(--accent); font-variant-numeric: tabular-nums; }
+  @media (max-width: 720px) { .quiet, .opt { min-height: 44px; } .opt .btn.sm { min-height: 44px; } } /* app.css sets .btn.sm back to 28 px after its phone rule */
 </style>

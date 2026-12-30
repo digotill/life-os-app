@@ -9,8 +9,8 @@
   import { fade, slide } from "svelte/transition";
   import { list, edit, rate, remove, type Kind } from "./history-api";
   import { again, shown, summary, tally, type Item, type Sort, type Stars } from "./history-logic";
-  import { ask } from "./history-ask.svelte";
   import { finish } from "./finish";
+  import { idsOf } from "./logic";
   import { kindWord } from "./foryou-logic";
   import { earlyList, firstRead, onLists } from "./lists";
   import { near } from "./near";
@@ -45,10 +45,8 @@
   let title = $state("");
   let tag = $state("");
   let rating = $state(0);
-  let files: string[] = []; // the film, or the episodes of the series, on this PC that "Mark watched" was pressed at
   let busy = $state(false);
   let input = $state<HTMLInputElement>();
-  let top = $state<HTMLElement>();
   // the row being edited
   let editing = $state.raw<Item>();
   let ed = $state({ title: "", tag: "" });
@@ -91,21 +89,15 @@
     e.preventDefault();
     if (!title.trim() || busy) return;
     busy = true;
-    const rels = files;
-    if (await run(() => finish(K, title, tag, rating, rels))) { title = ""; files = []; rating = 0; }
+    const was = { title, tag, rating };
+    title = ""; rating = 0; // empty at once: what he types while it is saved is the next one
+    if (!(await run(() => finish(K, was.title, was.tag, was.rating)))) {
+      if (title.trim()) problem = `“${was.title.trim()}” was not added. ${problem}`;
+      else ({ title, tag, rating } = was);
+    }
     busy = false;
     input?.focus();
   }
-  // "Mark as watched" in the library fills the form and moves to it, so the stars are one click away.
-  $effect(() => {
-    if (!short && ask.n && ask.kind === K) {
-      title = ask.title; tag = ask.tag; files = ask.rels; rating = 0;
-      ask.kind = ""; // taken once: a later visit opens at the top
-      top?.scrollIntoView({ block: "center", behavior: "smooth" });
-      queueMicrotask(() => input?.focus());
-    }
-  });
-
   function startEdit(e: Item) { editing = e; ed = { title: e.title, tag: e.tag }; }
   async function save(e: SubmitEvent) {
     e.preventDefault();
@@ -116,15 +108,15 @@
     busy = false;
   }
   const sure = new Sure();
-  const id = (e: Item) => `${e.title}:${e.line}`;
+  const id = $derived(idsOf(all));
   const tags = $derived(T.types);
   const picks = $derived(tags.map((v) => ({ v, label: kindWord(v) })));
   const kindFor = (e: Item) => (K === "played" ? "game" : e.tag || (K === "read" ? "read" : "watch"));
-  const open = (e: Item) => run(async () => { await openTitle(e.title, kindFor(e)); });
+  const open = (e: Item) => run(async () => { await openTitle(e.title, kindFor(e), "", `score:${e.title}`); });
 </script>
 
 {#snippet last(e: Item)}
-  <Tile title={e.title} kind={kindFor(e)} still label="Open {e.title}" onopen={() => open(e)}>
+  <Tile title={e.title} kind={kindFor(e)} still grow={K === "played" ? undefined : `score:${e.title}`} label="Open {e.title}" onopen={() => open(e)}>
     {#snippet foot()}{#if phone.current}<span class="got" role="img" aria-label="{e.rating} stars of 5">{"★".repeat(e.rating)}<i>{"☆".repeat(5 - e.rating)}</i></span>{:else}<span class="give"><StarPick value={starsOf(e)} label="Rating for {e.title}" size={17} onchange={(n) => give(e, n)} /></span>{/if}{/snippet}
   </Tile>
 {/snippet}
@@ -133,13 +125,13 @@
 <svelte:window onkeydown={(e) => e.key === "End" && !short && loaded && !/^(INPUT|TEXTAREA|SELECT)$/.test((e.target as HTMLElement).tagName) && (far = Math.max(far, rows.length))} />
 
 {#if short}
-  <Shelf title="Your" it="scores" keep="scores.{K}" tell="What you finished, with your stars." items={loaded ? rows : undefined} {id} tile={last} row still wait={6} d={190} {onall} empty="What you finish will stand here, with your stars." />
+  <Shelf title="Your" it="ratings" keep="scores.{K}" items={loaded ? rows : undefined} {id} tile={last} row still wait={6} d={190} {onall} empty={problem ? "Your ratings could not be read now." : "What you finish will stand here, with your stars."} />
 {:else}
 
-<h2 class="media-h rise" style="--d: 200ms" bind:this={top}>{T.h}</h2>
+<h2 class="media-h rise" style="--d: 200ms">Your ratings</h2>
 
 
-<section class="card hist rise" data-tell={all.length ? "Everything you finished, with your stars." : "What you finish will stand here, with your stars."} use:noteActs style="--d: 210ms" aria-label="{T.h} history">
+<section class="card hist rise" use:noteActs style="--d: 210ms" aria-label="{T.h} history">
   <div class="sum" aria-live="polite">
     <span><b>{sum.count}</b> {sum.count === 1 ? T.noun : T.noun + "s"}</span>
     <span><b>{sum.avg ? sum.avg.toFixed(1) : "-"}</b> average</span>
@@ -151,7 +143,7 @@
   </div>
 
   <form class="add" onsubmit={submit}>
-    <input class="field ti" bind:this={input} bind:value={title} oninput={() => { if (!title) files = []; }} placeholder={T.ph} aria-label="Add to {T.h.toLowerCase()} history" />
+    <input class="field ti" bind:this={input} bind:value={title} placeholder={T.ph} aria-label="Add to {T.h.toLowerCase()} history" />
     {#if tags.length}
       <Segmented label="Type" value={tag} options={picks} onchange={(v) => (tag = tag === v ? "" : v)} />
     {/if}
@@ -185,7 +177,7 @@
         {#if editing && id(editing) === id(e)}
           <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
           <form class="edit" onsubmit={save} onkeydown={(ev) => ev.key === "Escape" && (ev.preventDefault(), ev.stopPropagation(), (editing = undefined))}>
-            <input class="field" bind:value={ed.title} aria-label="Edit title" />
+            <input class="field" bind:value={ed.title} aria-label="Edit title" {@attach (i) => i.focus()} />
             {#if tags.length}
               <Segmented label="Type" value={ed.tag} options={picks} onchange={(v) => (ed.tag = ed.tag === v ? "" : v)} />
             {/if}

@@ -5,7 +5,8 @@
 
 use crate::albums::{map_lines, without, Change};
 use crate::library::{free_name, gaming, mtime, move_file, stem, text, thumb_key, thumbs_dir};
-use crate::notes::{read, saving, write_atomic};
+use crate::notes::saving;
+use crate::vault::{album_move, album_read, album_there, album_write, taken, there};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use std::io::{self, Write};
@@ -26,7 +27,13 @@ impl Home {
     pub fn private(&self) -> PathBuf { self.photos.join("_private") }
     pub fn private_albums(&self) -> PathBuf { self.private().join("albums") }
     /// One for each computer: OneDrive brings the folder to the other one, which must not end the work of this one.
-    fn note(&self) -> PathBuf { self.private().join(format!("moving-{}.json", std::env::var("COMPUTERNAME").unwrap_or_default())) }
+    fn note(&self) -> PathBuf {
+        let old = self.private().join(format!("moving-{}.json", std::env::var("COMPUTERNAME").unwrap_or_default()));
+        // It names what is private, so it stays out of OneDrive once things are locked.
+        if old.is_file() || !crate::vault::on() { old } else { self.thumbs.with_file_name("moving.json") }
+    }
+    /// A move is not ended yet.
+    pub(crate) fn moving(&self) -> bool { self.note().is_file() }
 
     /// The file of a thing, on the walls or hidden. `rel` is its name in an album: `2024/2024-03/a.jpg`, `clips/<Game>/a.mp4`.
     pub fn place(&self, rel: &str, hidden: bool) -> PathBuf {
@@ -52,7 +59,7 @@ impl Home {
             (y, 3) if y.len() == 4 && y.bytes().all(|b| b.is_ascii_digit()) => crate::photos::KINDS,
             _ => return None,
         };
-        (crate::albums::in_library(&rel) && kinds.contains(&ext.as_str()) && p.is_file()).then_some(rel)
+        (crate::albums::in_library(&rel) && kinds.contains(&ext.as_str()) && if hidden { there(p) } else { p.is_file() }).then_some(rel)
     }
 
     /// All of them, or an error before anything goes.
@@ -62,7 +69,7 @@ impl Home {
 
     /// Every file to move, with its new name. What describes a thing takes the same name: Google's `a.jpg.json` holds its place and people.
     fn plan(&self, rels: &[(String, Option<String>)], hide: bool) -> Vec<Move> {
-        let (mut taken, mut before) = (HashSet::new(), HashSet::new());
+        let (mut names, mut before) = (HashSet::new(), HashSet::new());
         rels.iter().map(|(rel, was)| {
             let (from, dir) = (self.place(rel, !hide), self.place(rel, hide).parent().map(Path::to_path_buf).unwrap_or_default());
             let tail = from.extension().map_or(String::new(), |e| format!(".{}", e.to_string_lossy()));
@@ -71,9 +78,9 @@ impl Home {
             let low = |p: &Path| text(p).to_lowercase();
             let name = stem(&from);
             let new = (1..).map(|n| if n == 1 { name.clone() } else { format!("{name} ({n})") })
-                .find(|s| all.iter().all(|(_, t)| { let to = dir.join(format!("{s}{t}")); !to.exists() && !taken.contains(&low(&to)) })).unwrap_or_default();
+                .find(|s| all.iter().all(|(_, t)| { let to = dir.join(format!("{s}{t}")); !taken(&to) && !names.contains(&low(&to)) })).unwrap_or_default();
             let files: Vec<(PathBuf, PathBuf)> = all.into_iter().map(|(p, t)| { let to = dir.join(format!("{new}{t}")); (p, to) }).collect();
-            taken.extend(files.iter().map(|f| low(&f.1)));
+            names.extend(files.iter().map(|f| low(&f.1)));
             before.extend(files.iter().map(|f| f.0.clone()));
             Move { rel: rel.clone(), to: rel.rsplit_once('/').map_or(String::new(), |(d, _)| format!("{d}/{new}{tail}")), was: was.clone(), files }
         }).collect()
@@ -136,6 +143,7 @@ impl Note {
                 let (a, b) = if went { (from, to) } else { (to, from) };
                 if a.is_file() && !b.exists() { all = all.and(move_file(a, b).map_err(|e| e.to_string())); }
             }
+            if went && !self.hide { for (from, to) in &m.files { crate::vault::let_go(from, to); step(); } }
         }
         let stays: HashSet<String> = self.moves.iter().filter(|m| m.stays()).map(|m| m.rel.to_lowercase()).collect();
         let low: HashSet<String> = self.moves.iter().map(|m| m.rel.to_lowercase()).collect();
@@ -144,14 +152,14 @@ impl Note {
         let Some((from, to)) = &self.album else { return all };
         // Its lines get the new names. Going out, the album goes last, and only when nothing in it is hidden any more.
         let here = if self.hide { to } else { from };
-        if !here.is_file() { return all; }
-        let old = read(here)?;
+        if !album_there(here) { return all; }
+        let old = album_read(here)?;
         let new = map_lines(&old, &|r| Some(self.moves.iter().find(|m| m.rel == r && m.went()).map_or(r, |m| &m.to).to_string()));
-        if new != old { write_atomic(here, &new)?; step(); }
-        let hidden = crate::albums::parse(String::new(), &new).items.iter().any(|r| home.place(r, true).is_file());
+        if new != old { album_write(here, &new)?; step(); }
+        let hidden = crate::albums::parse(String::new(), &new).items.iter().any(|r| there(&home.place(r, true)));
         if !self.hide && from != to && !hidden {
             fs::create_dir_all(&home.albums).map_err(|e| e.to_string())?;
-            move_file(from, &free_name(&home.albums, &to.file_name().unwrap_or_default().to_string_lossy())).map_err(|e| e.to_string())?;
+            album_move(from, &free_name(&home.albums, &to.file_name().unwrap_or_default().to_string_lossy())).map_err(|e| e.to_string())?;
             step();
         }
         all
@@ -181,8 +189,22 @@ fn ended(home: &Home) -> R<()> {
     fs::remove_file(&f).map_err(|e| e.to_string())
 }
 
+/// Things that come back stand open beside their locked files first, each with what describes it. The locked ones go when all is outside.
+/// It can take a while for a long film, so nobody waits for the save lock.
+fn open_again(home: &Home, rels: &[(String, Option<String>)]) -> R<()> {
+    for (rel, _) in rels {
+        let p = home.place(rel, true);
+        for f in std::iter::once(p.clone()).chain(crate::photos::sidecars(&p).into_iter().map(|s| s.0)) {
+            if there(&f) { crate::vault::unlock_file(&f).map_err(|e| format!("It is still hidden. {}", crate::vault::why(&e)))?; }
+        }
+    }
+    Ok(())
+}
+
 /// Hides things, or brings them back. One that cannot move stays, with its lines and what describes it, and the others go on.
 pub(crate) fn shift(home: &Home, job: Job) -> R<Went> {
+    let _hands = crate::vault::hands()?; // from the first open copy until the last locked one is gone
+    if !job.hide { open_again(home, &job.rels)?; }
     let _saving = saving(); // a scan of the phone's program saves its list before or after all of this
     ended(home)?;
     let hide = job.hide;
@@ -197,13 +219,14 @@ pub(crate) fn shift(home: &Home, job: Job) -> R<Went> {
     let mut note = Note { hide, moves, album: album.clone(), out, back: job.lines };
     let private = |e: io::Error| format!("Cannot write in the private folder, so nothing moved. {e}");
     fs::create_dir_all(home.private_albums()).map_err(private)?;
+    if let Some(d) = home.note().parent() { fs::create_dir_all(d).map_err(private)?; }
     let mut file = open_note(&home.note(), true).map_err(private)?;
     file.write_all(&serde_json::to_vec(&note).map_err(|e| e.to_string())?).and_then(|()| file.sync_all()).map_err(private)?;
     step();
     if hide { block(&keys); forget_previews(&home.thumbs, &keys); crate::photos::forget_cached(&home.thumbs, &was); step(); }
     // Its name first: the album shows nowhere while its things go.
     let album_went = match &album {
-        Some((from, to)) if hide && from != to => { let r = to.parent().map_or(Ok(()), fs::create_dir_all).and_then(|()| move_file(from, to)); step(); r }
+        Some((from, to)) if hide && from != to => { let r = to.parent().map_or(Ok(()), fs::create_dir_all).and_then(|()| album_move(from, to)); step(); r }
         _ => Ok(()),
     };
     if let Err(e) = album_went { allow(&keys); drop(file); let _ = fs::remove_file(home.note()); return Err(format!("The album could not move. {}", why(&e, 1))); }
@@ -219,7 +242,7 @@ pub(crate) fn shift(home: &Home, job: Job) -> R<Went> {
         forget_previews(&home.thumbs, &keys); // one that was being made just then
         allow(&keys_of(&note.moves.iter().filter(|m| m.stays()).map(|m| m.files[0].0.clone()).collect::<Vec<_>>()));
     } else { allow(&keys_of(&gone.iter().map(|m| m.files[0].1.clone()).collect::<Vec<_>>())); }
-    if album.as_ref().is_some_and(|(_, to)| !to.is_file()) { album = None; }
+    if album.as_ref().is_some_and(|(_, to)| !album_there(to)) { album = None; }
     let back = Job { hide: !hide, rels: gone.iter().map(|m| (m.to.clone(), Some(m.rel.clone()))).collect(), album: album.map(|(a, b)| (b, a)), lines: note.out };
     Ok(Went { gone: back.rels.len(), stayed, named, back })
 }
@@ -255,6 +278,7 @@ fn forget_previews(dir: &Path, keys: &[String]) {
     if keys.is_empty() { return; }
     crate::faces::forget(dir, &keys);
     crate::things::forget(dir, &keys);
+    crate::doubles::forget(dir, &keys);
     for e in fs::read_dir(dir).into_iter().flatten().flatten() {
         if e.file_name().to_string_lossy().get(..16).is_some_and(|k| keys.contains(k)) { let _ = fs::remove_file(e.path()); }
     }
@@ -276,7 +300,7 @@ pub(crate) mod tests {
         if n == 0 { std::panic::resume_unwind(Box::new("stop")); }
     }
     /// True when it was stopped before it was done.
-    fn until(n: u32, go: impl FnOnce()) -> bool {
+    pub fn until(n: u32, go: impl FnOnce()) -> bool {
         LEFT.set(Some(n));
         let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(go));
         LEFT.set(None);
@@ -286,9 +310,9 @@ pub(crate) mod tests {
     pub const PHOTO: &str = "2024/2024-03/secret-a.jpg";
     pub const CLIP: &str = "clips/Halo/secret-b.mp4";
     pub const SHOT: &str = "shots/Halo/secret-c.png";
-    const OTHER: &str = "2024/2024-03/open.jpg";
+    pub const OTHER: &str = "2024/2024-03/open.jpg";
     /// Each thing with the files that describe it.
-    const THINGS: [(&str, &[&str]); 3] = [(PHOTO, &["2024/2024-03/secret-a.jpg.json", "2024/2024-03/secret-a.xmp"]), (CLIP, &["clips/Halo/secret-b.vtt"]), (SHOT, &["shots/Halo/secret-c.jxr"])];
+    pub const THINGS: [(&str, &[&str]); 3] = [(PHOTO, &["2024/2024-03/secret-a.jpg.json", "2024/2024-03/secret-a.xmp"]), (CLIP, &["clips/Halo/secret-b.vtt"]), (SHOT, &["shots/Halo/secret-c.jxr"])];
 
     fn put(f: &Path, words: &str) { fs::create_dir_all(f.parent().unwrap()).unwrap(); fs::write(f, words).unwrap(); }
     /// Made-up files in a new folder. Each holds its own name, so it is known wherever it goes.
@@ -303,8 +327,8 @@ pub(crate) mod tests {
         h
     }
     pub fn job(hide: bool, rels: &[&str]) -> Job { Job { hide, rels: rels.iter().map(|r| (r.to_string(), None)).collect(), ..Job::default() } }
-    fn all(hide: bool) -> Job { job(hide, &[PHOTO, CLIP, SHOT]) }
-    fn base(h: &Home) -> PathBuf { h.photos.parent().unwrap().to_path_buf() }
+    pub fn all(hide: bool) -> Job { job(hide, &[PHOTO, CLIP, SHOT]) }
+    pub fn base(h: &Home) -> PathBuf { h.photos.parent().unwrap().to_path_buf() }
 
     /// Every file, by its path from the folder of the test.
     fn tree(h: &Home) -> Vec<(String, String)> {

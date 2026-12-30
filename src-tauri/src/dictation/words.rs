@@ -1,4 +1,4 @@
-//! "Your words" on Settings: one list of words, each with what he types for it and how speech hears it. Inside they stay apart, in
+//! The Dictionary of PC > Settings: one list of words. Some have what he types for them, or how speech hears them. Inside they stay apart, in
 //! four sections, so a fix for speech never changes what he typed, and the other way round. The list is the one in the code with his
 //! own lines, which stand in the Life OS folder (own.rs). Each change touches only its own line, so hand edits and notes stay.
 
@@ -254,13 +254,18 @@ fn mine(file: &str, old: Option<&str>, word: &str, typed: &[String], heard: &str
     }
     // A word alone is one that is right.
     if [TYPING, WORDS, SPELLING, PRIORITISE].iter().all(|s| of(&f, s, word).is_empty()) || (old.is_none() && typed.is_empty() && hear.is_empty()) {
+        // Two words, a dash or a digit: no field marks those, so they are only favoured in speech.
+        if typed_word(word).is_err() {
+            let w = word_line(word)?;
+            return if in_section(&f, PRIORITISE).any(|l| l == w) { Ok(f) } else { set_line(&f, PRIORITISE, None, Some(&w)) };
+        }
         f = add_spelling(&f, word)?;
         if a_name(word) && !in_section(&f, PRIORITISE).any(|l| l.eq_ignore_ascii_case(word)) { f = set_line(&f, PRIORITISE, None, Some(&word_line(word)?))?; }
     }
     Ok(f)
 }
 
-/// Adds one of "Your words" (`old` None), or changes the word `old`. `typed`: what he types for it. `heard`: forms with `|` between them.
+/// Adds a word of the Dictionary (`old` None), or changes the word `old`. `typed`: what he types for it. `heard`: forms with `|` between them.
 #[tauri::command(async)]
 pub fn dict_mine_set(old: Option<String>, word: String, typed: Vec<String>, heard: String) -> Result<Value, String> {
     change(|f| mine(f, old.as_deref(), &word, &typed, &heard))
@@ -274,6 +279,51 @@ fn gone(file: &str, word: &str) -> Result<String, String> {
     let mut f = file.to_string();
     for s in [TYPING, WORDS, SPELLING, PRIORITISE] { for l in of(file, s, word) { if in_section(&f, s).any(|x| x == l) { f = without(&f, s, &l)?; } } }
     if f == file { Err("That word changed in the meantime. Look again.".into()) } else { Ok(f) }
+}
+
+/// Undo of taking words out: their own lines again, each with its section, as `dict_words` gave them.
+#[tauri::command(async)]
+pub fn dict_mine_back(lines: Vec<(String, String)>) -> Result<Value, String> { change(|f| again(f, &lines)) }
+
+fn again(file: &str, lines: &[(String, String)]) -> Result<String, String> {
+    let mut f = file.to_string();
+    for (s, l) in lines {
+        let l = l.trim();
+        if ![TYPING, WORDS, SPELLING, PRIORITISE].contains(&s.as_str()) || l.is_empty() || l.contains(['\n', '\r']) || l.starts_with(['[', '#']) { return Err("That is no line of the Dictionary.".into()); }
+        if !in_section(&f, s).any(|x| x == l) { f = set_line(&f, s, None, Some(l))?; }
+    }
+    Ok(f)
+}
+
+/// The Dictionary in plain words, for Claude: each word once, then what was heard in place of some. The newest come first, so a very
+/// long list loses its oldest. A form that is a pattern or only letters says nothing to Claude and stays out.
+pub(super) fn told(file: &str) -> String {
+    const MOST: usize = 3000; // letters of each part: Claude has 4 seconds
+    let fit = |all: Vec<String>, by: &str| {
+        let mut n = 0;
+        all.into_iter().take_while(|w| { n += w.chars().count() + by.len(); n <= MOST }).collect::<Vec<_>>().join(by)
+    };
+    fn new<'a>(file: &'a str, s: &'a str) -> Vec<&'a str> { let mut l: Vec<&str> = in_section(file, s).collect(); l.reverse(); l }
+    let split = |s: &'static str| new(file, s).into_iter().filter_map(|l| l.split_once(" = ")).map(|(w, h)| (w.trim(), h.trim())).collect::<Vec<_>>();
+    let (heard, mut seen) = (split(WORDS), std::collections::HashSet::new());
+    let words: Vec<String> = new(file, SPELLING).into_iter().chain(new(file, PRIORITISE)).chain(heard.iter().map(|x| x.0)).chain(split(TYPING).into_iter().map(|x| x.0))
+        .filter(|w| seen.insert(*w)).map(String::from).collect();
+    let fixes: Vec<String> = heard.iter().filter_map(|(w, h)| {
+        let plain: Vec<String> = h.split('|').map(str::trim).filter(|f| !f.is_empty() && !pieces(f)).filter_map(unescaped).collect();
+        (!plain.is_empty()).then(|| format!("{}: {w}", plain.join(", ")))
+    }).collect();
+    if words.is_empty() { return String::new(); }
+    let list = format!("<dictionary>\n{}\n</dictionary>\n", fit(words, "\n"));
+    if fixes.is_empty() { list } else { format!("{list}<misheard_before>\n{}\n</misheard_before>\n", fit(fixes, "\n")) }
+}
+
+/// A heard form without the backslashes of the pattern. None for one that is a real pattern.
+fn unescaped(form: &str) -> Option<String> {
+    let (mut out, mut c) = (String::new(), form.chars());
+    while let Some(x) = c.next() {
+        match x { '\\' => { let n = c.next()?; if n.is_alphanumeric() { return None; } out.push(n); } '?' | '*' | '+' | '(' | ')' | '[' | ']' | '{' | '}' | '^' | '$' | '.' => return None, _ => out.push(x) }
+    }
+    Some(out)
 }
 
 #[tauri::command(async)]
@@ -397,9 +447,42 @@ mod tests {
         assert_eq!(mine(two, Some("PZG"), "PZG", &[], "punex|pune x|pzg|p z g").unwrap(), two, "opened and closed");
         assert_eq!(mine(two, Some("PZG"), "PZG", &[], "punex|pzg|p z g|pune six").unwrap(), "[words]\nPZG = punex|pzg|p z g|pune six\nDK = dk\n");
         assert_eq!(gone(two, "PZG").unwrap(), "[words]\nDK = dk\n");
-        for (w, t, h) in [("", "a", ""), ("two words", "", ""), ("x", "two words", ""), ("x", "", "p z g"), ("x", "", "(open"), ("a = b", "", "ab"), ("[x]", "", "ab"), ("a\nb", "ab", "")] {
+        for (w, t, h) in [("", "a", ""), ("two/words", "", ""), ("x", "two words", ""), ("x", "", "p z g"), ("x", "", "(open"), ("a = b", "", "ab"), ("[x]", "", "ab"), ("a\nb", "ab", "")] {
             assert!(mine(two, None, w, &[t.to_string()], h).is_err(), "{w:?} {t:?} {h:?}");
         }
+    }
+
+    #[test]
+    fn a_word_taken_out_comes_back_with_all_it_had() {
+        let f = "[typing]\nFrieren = frn\n\n[words]\nFrieren = free ran\nDK = dk\n\n[spelling]\nFrieren\n\n[prioritise]\nFrieren\n";
+        let all = |f: &str| [TYPING, WORDS, SPELLING, PRIORITISE].map(|s| in_section(f, s).map(String::from).collect::<std::collections::BTreeSet<_>>());
+        let lines: Vec<(String, String)> = [(TYPING, "Frieren = frn"), (WORDS, "Frieren = free ran"), (SPELLING, "Frieren"), (PRIORITISE, "Frieren")].map(|(s, l)| (s.into(), l.into())).into();
+        let out = gone(f, "Frieren").unwrap();
+        assert!(!out.contains("Frieren"));
+        let back = again(&out, &lines).unwrap();
+        assert_eq!(all(&back), all(f));
+        assert_eq!(again(&back, &lines).unwrap(), back, "twice changes nothing");
+        for (s, l) in [("commands", "x = y"), (WORDS, "[x]"), (WORDS, "a\nb"), (SPELLING, "")] { assert!(again(f, &[(s.into(), l.into())]).is_err(), "{s} {l:?}"); }
+    }
+
+    #[test]
+    fn two_words_and_digits_can_be_added_and_speech_writes_them_so() {
+        let f = mine(&mine("", None, "Life OS", &[], "").unwrap(), None, "GPT5", &[], "").unwrap();
+        assert_eq!(in_section(&f, PRIORITISE).collect::<Vec<_>>(), ["Life OS", "GPT5"]);
+        assert_eq!(mine(&f, None, "Life OS", &[], "").unwrap(), f);
+        assert_eq!(text::Rules::parse(&f).fix("open life os and gpt5"), "open Life OS and GPT5");
+    }
+
+    #[test]
+    fn claude_gets_the_words_and_what_was_heard_in_plain_letters() {
+        let f = "[typing]\nbecause = bc\n[words]\nPZG = punex|p z g\nCLAUDE.md = claude dot md|claude\\.md\nPR = p\\.? ?r\nC plus = c\\+\\+\n[spelling]\nMochi\n[prioritise]\nLife OS\nMochi\n[commands]\npr = p r\n";
+        assert_eq!(told(f), "<dictionary>\nMochi\nLife OS\nC plus\nPR\nCLAUDE.md\nPZG\nbecause\n</dictionary>\n<misheard_before>\nc++: C plus\nclaude dot md, claude.md: CLAUDE.md\npunex: PZG\n</misheard_before>\n");
+        assert_eq!((told(""), told("[prioritise]\nMochi\n")), (String::new(), "<dictionary>\nMochi\n</dictionary>\n".into()));
+        // One learned from the last dictation is there, and of a very long list the newest stay.
+        assert!(told(&learn(f, "tovana", "Leovanna").unwrap()).contains("\ntovana: Leovanna\n"));
+        let long = (0..5000).fold(String::from("[spelling]\n"), |t, i| t + &format!("word{i}\n"));
+        let t = told(&long);
+        assert!(t.chars().count() < 3100 && t.contains("word4999\n") && !t.contains("word0\n"));
     }
 
     #[test]
@@ -413,4 +496,18 @@ mod tests {
         // The new form works in the engine.
         assert_eq!(text::Rules::parse(&f).fix("ask tovana"), "ask Leovanna");
     }
+}
+
+/// For fuzz.rs: what this module does with the text of a file.
+#[cfg(test)]
+pub(crate) fn shake(g: &mut crate::fuzz::Gen, t: &str) {
+    let (w, x) = (g.word(), g.word());
+    g.run("shown", || drop(shown(t)));
+    g.edit("add_typing", t, 1, || add_typing(t, &w, &x));
+    g.edit("add_spelling", t, 1, || add_spelling(t, &w));
+    g.edit("learn", t, 1, || learn(t, &w, &x));
+    g.run("mine", || drop(mine(t, Some(&x), &w, std::slice::from_ref(&x), &w)));
+    g.run("gone", || drop(gone(t, &w)));
+    g.run("told", || drop(told(t)));
+    g.run("again", || drop(again(t, &[(WORDS.into(), x.clone())])));
 }

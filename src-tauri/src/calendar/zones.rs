@@ -61,7 +61,7 @@ fn fixed(name: &str) -> Option<i64> {
     let (sign, rest) = match name.split_at_checked(1)? { ("+", r) => (1, r), ("-", r) => (-1, r), _ => return None };
     let (h, m) = rest.split_once(':')?;
     let (h, m): (i64, i64) = (h.parse().ok()?, m.parse().ok()?);
-    (h <= 18 && m < 60).then_some(sign * (h * 3600 + m * 60))
+    ((0..=18).contains(&h) && (0..60).contains(&m)).then_some(sign * (h * 3600 + m * 60))
 }
 
 pub fn known(name: &str) -> bool { zone(name).is_some() || fixed(name).is_some() }

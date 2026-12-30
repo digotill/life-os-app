@@ -15,23 +15,22 @@ const MOST = 8;
 const today = () => ymd(new Date());
 /** What each page reads first. Not here: Documents and Private (the PIN), Calendar, Updates and Weather (the internet), Jarvis (a program), the list of Shopping (its first read brings the old wishes over). */
 export const AHEAD: Record<string, () => Ask[]> = {
-  "/plan": () => [["plan_todos"], ["plan_goals"], ...["projects", "work"].flatMap((folder): Ask[] => [["proj_list", { folder, archived: false }], ["proj_list", { folder, archived: true }]])],
-  "/plan/focus": () => [["plan_focus"]],
-  "/plan/travel": () => [["life_trips"]],
-  "/wellbeing/self-care": () => [["wb_selfcare", { date: today() }]],
-  "/wellbeing/meals": () => [["wb_food"], ["wb_recipes"], ["wb_groceries"], ["wb_usual"]],
-  "/wellbeing/cleaning": () => [["home_cleaning"]],
+  "/plan": () => [["plan_todos"], ...["projects", "work"].flatMap((folder): Ask[] => [["proj_list", { folder, archived: false }], ["proj_list", { folder, archived: true }]])],
+  "/travel": () => [["life_trips"]],
+  "/wellbeing/self-care": () => [["wb_selfcare", { date: today() }], ["home_cleaning"]],
+  "/wellbeing/meals": () => [["wb_food"], ["wb_recipes"], ["wb_groceries"], ["wb_usual"], ["wb_aisles"]],
   "/fitness": () => [["gym_sessions"]],
   "/money": () => [["money_plan"], ["money_all"], ["money_accounts"], ["money_more"]],
-  "/shopping": () => [["home_closet"]],
-  "/shopping/have": () => [["home_closet"]],
   "/learning": () => [["learning_index"], ["proj_list", { folder: "projects", archived: false }], ["proj_list", { folder: "work", archived: false }]],
+  "/learning/driving": () => [["learning_index"], ["theory_state"]],
   "/journal": () => [["journal_list", { since: plus(`${today().slice(0, 7)}-01`, -31) }]], // the same day the page counts from
   "/notes": () => [["notes_list"]],
   "/notes/lists": () => [["life_lists"]],
-  "/media/music": () => [["music_lists"], ["music_songs"]],
+  "/plan/dump": () => [["dump_list"]],
+  "/media/music": () => [["music_playlists"], ["music_lists"], ["music_songs"]],
   "/pc/apps": () => (globalThis.document && "web" in document.documentElement.dataset ? [] : [["startup_list"]]), // a phone has no switches there
   "/jarvis": () => (globalThis.document && "web" in document.documentElement.dataset ? [] : [["make_list"]]), // a phone has no tools
+  "/jarvis/brain": () => (globalThis.document && "web" in document.documentElement.dataset ? [] : [["brain_list"]]),
   "/pc/bin": () => (globalThis.document && "web" in document.documentElement.dataset ? [] : [["bin_windows", { seen: "" }]]), // nor the bin of Windows
 };
 

@@ -10,7 +10,7 @@
 // Only transform and opacity, each from where the part is seen now, so a glide can be turned round halfway. Never `composite: "add"`: the
 // graphics chip does not play that, and the glide stutters while the page is busy.
 import { flushSync } from "svelte";
-import { swapDone } from "$lib/motion";
+import { afterSwap } from "$lib/motion";
 import { LEAVE } from "$lib/shell/moves";
 import { pieces, veil } from "$lib/look/veil";
 import { VIEW, anew, around, byPlace, byWords, covers, isCard, shift, views, type Box, type Part, type Step } from "./glide-logic";
@@ -33,11 +33,13 @@ const scroller = () => (half?.isConnected ? (half as HTMLElement) : document.que
 let scrolled = 0; // how far the page was scrolled last. A page that got shorter pulls its scroll along: that is a move to glide, not a scroll
 /** How far its own glide still holds it away from its place. */
 const left = (e: Element): Step => { const r = runs.get(e), by = r ? 1 - (r.a.effect?.getComputedTiming().progress ?? 1) : 0; return { x: r ? r.from.x * by : 0, y: r ? r.from.y * by : 0 }; };
-/** The same, with what it stands in. */
+let offs = new Map<Element, Step>(); // the same, with what it stands in, for one look at many parts
 function off(e: Element): Step {
-  let x = 0, y = 0;
-  for (let n: Element | null = e; n && !n.matches(".page"); n = n.parentElement) { const l = left(n); x += l.x; y += l.y; }
-  return { x, y };
+  const known = offs.get(e);
+  if (known) return known;
+  const on = e.parentElement && !e.matches(".page") ? off(e.parentElement) : { x: 0, y: 0 }, l = e.matches(".page") ? on : left(e), all = { x: on.x + l.x, y: on.y + l.y };
+  offs.set(e, all);
+  return all;
 }
 const boxOf = (e: Element): Box => { const r = e.getBoundingClientRect(), o = off(e); return { top: r.top - o.y, left: r.left - o.x, width: r.width, height: r.height }; };
 
@@ -59,6 +61,7 @@ function look() {
   seen = new Map();
   const page = scroller()?.querySelector(".page"), scroll = (scrolled = scroller()?.scrollTop ?? 0), going = moved();
   if (!page || still(page) || changing()) return;
+  offs = new Map();
   let level: Element[] = [page]; // the big parts first, so a long list never keeps what stands under it from being seen
   for (let deep = 0; deep < 10 && level.length && seen.size < 700; deep++) {
     const next: Element[] = [];
@@ -108,23 +111,28 @@ function hold(e: HTMLElement) {
 let pressed: Element | null = null;
 const headOf = () => (pressed?.isConnected ? pressed.getBoundingClientRect() : undefined);
 
-/** It has left the page: it fades out where it stood. `quick`: a whole view, and the next one waits for it. */
-function fadeAway(e: HTMLElement, was: Seen, parent: HTMLElement, quick = false) {
-  e.dataset.gone = "";
-  e.inert = true;
-  e.removeAttribute("id");
-  parent.append(e);
-  const css = getComputedStyle(e), held = css.position === "absolute"; // it has a place and a size of its own
-  e.style.cssText += held ? ";pointer-events:none" : `;position:absolute;left:0;top:0;width:${was.width}px;height:${was.height}px;margin:0;pointer-events:none;overflow:hidden`;
-  for (const a of e.getAnimations({ subtree: true })) if ((a instanceof CSSAnimation || a instanceof CSSTransition) && isFinite(Number(a.effect?.getComputedTiming().endTime))) a.finish(); // back in the page, an entrance in CSS (also one of @starting-style) would play once more
-  const own = css.transform === "none" ? "" : ` ${css.transform}`; // what holds it where it is, such as a paper on the vision board
-  const now = e.getBoundingClientRect(), y = was.top - scrolled + was.scroll - now.top, x = was.left - now.left;
-  const at = `translate(${x}px, ${y}px)`;
-  const end = () => e.remove();
-  const o: KeyframeAnimationOptions = { duration: quick ? LEAVE : 130, easing: "ease-out", fill: "both" }, all = pieces(e);
-  for (const p of all) { veil(p, true); if (p !== e) p.animate({ opacity: [+getComputedStyle(p).opacity, 0] }, o); }
-  const a = e.animate({ ...(all[0] === e && { opacity: [+css.opacity, 0] }), transform: [at + own, `${quick ? at : `${at} translateY(-4px)`}${own}`] }, o);
-  a.onfinish = a.oncancel = end;
+type Gone = { e: HTMLElement; was: Seen; parent: HTMLElement; /** a whole view, and the next one waits for it */ quick?: boolean };
+/** They have left the page: each fades out where it stood. All are put back first, then all are measured, so the page is laid out once. */
+function fadeAway(list: Gone[]) {
+  for (const { e, parent } of list) {
+    e.dataset.gone = "";
+    e.inert = true;
+    e.removeAttribute("id");
+    parent.append(e);
+  }
+  const held = list.map(({ e }) => getComputedStyle(e).position === "absolute"); // it has a place and a size of its own
+  list.forEach(({ e, was }, i) => {
+    e.style.cssText += held[i] ? ";pointer-events:none" : `;position:absolute;left:0;top:0;width:${was.width}px;height:${was.height}px;margin:0;pointer-events:none;overflow:hidden`;
+    for (const a of e.getAnimations({ subtree: true })) if ((a instanceof CSSAnimation || a instanceof CSSTransition) && isFinite(Number(a.effect?.getComputedTiming().endTime))) a.finish(); // back in the page, an entrance in CSS (also one of @starting-style) would play once more
+  });
+  const looks = list.map(({ e }) => { const { transform, opacity } = getComputedStyle(e), all = pieces(e); return { now: e.getBoundingClientRect(), own: transform === "none" ? "" : ` ${transform}`, opacity, all, pale: all.map((p) => +getComputedStyle(p).opacity) }; }); // `own`: what holds it where it is, such as a paper on the vision board
+  list.forEach(({ e, was, quick }, i) => {
+    const { now, own, opacity, all, pale } = looks[i], at = `translate(${was.left - now.left}px, ${was.top - scrolled + was.scroll - now.top}px)`;
+    const o: KeyframeAnimationOptions = { duration: quick ? LEAVE : 130, easing: "ease-out", fill: "both" };
+    all.forEach((p, n) => { veil(p, true); if (p !== e) p.animate({ opacity: [pale[n], 0] }, o); });
+    const a = e.animate({ ...(all[0] === e && { opacity: [+opacity, 0] }), transform: [at + own, `${quick ? at : `${at} translateY(-4px)`}${own}`] }, o);
+    a.onfinish = a.oncancel = () => e.remove();
+  });
 }
 
 /** A stand-in for what the page only hid, so it can still go back into its line, or for what went far away. */
@@ -250,6 +258,7 @@ function settle(records: MutationRecord[]) {
   // All are measured first, then all move.
   const now = new Map<Element, Box>();
   rests = new Map();
+  offs = new Map();
   for (const e of [...seen.keys(), ...came]) if (e.isConnected) { now.set(e, boxOf(e)); if (!runs.has(e)) rests.set(e, getComputedStyle(e).transform); }
   const part = (e: HTMLElement, box: Box): Part<HTMLElement> => ({ e, box, tag: e.tagName, text: says(e) });
   const parts = () => [outermost(left.keys()).map((e) => part(e, rested(seen.get(e)!))), outermost(came).map((e) => part(e, now.get(e)!))] as const;
@@ -304,14 +313,15 @@ function settle(records: MutationRecord[]) {
     }
   }
   // Now that all glides run: a part that glides is what its old lines are placed in.
-  for (const [e, at] of last) fadeAway(e, seen.get(e)!, at, true);
-  for (const [e, was, at] of olds) fadeAway(e, was, at, true);
+  const go: Gone[] = [...[...last].map(([e, parent]) => ({ e, was: seen.get(e)!, parent, quick: true })), ...olds.map(([e, was, parent]) => ({ e, was, parent, quick: true }))];
   for (const [e, at] of left) {
     const was = seen.get(e)!;
     if (was.height < 8 || was.width < 8 || !at.isConnected || [...left.keys()].some((o) => o !== e && o.contains(e))) continue;
-    if (far.some((f) => f.contains(at)) || stand.some((b) => covers(b, rested(was)))) continue; // it, or what it stood in, is elsewhere already: it goes at once
-    fadeAway(e, was, at, was.height > VIEW && !headOf());
+    const over = stand.some((b) => covers(b, rested(was)));
+    if (far.some((f) => f.contains(at)) || (over && was.height <= VIEW)) continue; // it, or what it stood in, is elsewhere already: it goes at once
+    go.push({ e, was, parent: at, quick: over || (was.height > VIEW && !headOf()) }); // a whole view goes softly also from under a card that stands there now
   }
+  fadeAway(go);
 }
 
 /** Opens or shuts a native fold with the shared move. A press on its line comes here too, also halfway: it turns round. */
@@ -328,16 +338,17 @@ let press = -AFTER, held = false;
 let early = () => {};
 /** For a page with moves of its own after a change (Plan): what a press opened or shut folds from now on, so it can look where the rest stands. */
 export const foldNow = () => early();
-/** What goes now goes at once, and leaves no fading copy: for what nobody may see a moment longer, such as a private photo. */
+/** What goes now goes at once, and leaves no fading copy: for what nobody may see a moment longer, such as a private photo.
+ *  The pictures on the strip of the calendar stay: they go when it stands (calendar/strip.ts). */
 export function atOnce() {
   press = -AFTER;
   seen = new Map();
-  for (const e of document.querySelectorAll(".main [data-gone]")) e.remove();
+  for (const e of document.querySelectorAll(".main [data-gone]:not([data-strip] > *)")) e.remove();
 }
 /** For the layout: watches the page from here on. */
 export function glides(): () => void {
   const off = new AbortController(), on = { capture: true, passive: true, signal: off.signal };
-  let wait: MutationRecord[] = [], frame = 0;
+  let wait: MutationRecord[] = [], frame = 0, waits = false;
   const due = () => performance.now() - press < AFTER;
   const noted = (e: Event) => { press = performance.now(); half = (e.target as Element | null)?.closest?.(".main") ?? null; pressed = (e.target as Element | null)?.closest?.("[aria-expanded], summary") ?? null; look(); };
   addEventListener("pointerdown", (e) => { held = true; noted(e); }, on);
@@ -348,6 +359,8 @@ export function glides(): () => void {
   addEventListener("keydown", (e) => { if (!e.repeat && /^(Enter|Escape| |Delete)$/.test(e.key) && !(e.key === " " && (e.target as Element)?.matches?.("input, textarea"))) noted(e); else press = -AFTER; }, on);
   addEventListener("input", (e) => { if ((e.target as Element)?.matches?.("input:not([type=checkbox], [type=radio], [type=range]), textarea")) press = -AFTER; }, on);
   for (const t of ["introstart", "outrostart"]) addEventListener(t, (e) => { own.add(e.target as Element); if (t === "outrostart") outs.add(e.target as Element); else outs.delete(e.target as Element); veil(e.target as HTMLElement, true); }, on); // Svelte says so
+  // A line that Svelte takes out of its list (`animate:` with `out:`) leaves its room at once and the page only later: what stands under the list glides now.
+  addEventListener("outrostart", (e) => { if (due() && (e.target as Element).closest(".main .page")) frame ||= requestAnimationFrame(run); }, on);
   addEventListener("click", (e) => {
     const s = (e.target as Element | null)?.closest?.("summary"), d = s?.parentElement;
     if (e.defaultPrevented || !(d instanceof HTMLDetailsElement) || !d.closest(".main .page") || (e.target as Element).closest("a, button, input, select, textarea") || still(d)) return;
@@ -358,13 +371,15 @@ export function glides(): () => void {
     frame = 0;
     const list = wait;
     wait = [];
-    if (changing()) { seen = new Map(); swapDone().then(() => { if (due() && !frame) look(); }); return; }
+    if (changing()) { seen = new Map(); if (!waits) { waits = true; void afterSwap().then(() => { waits = false; if (due() && !frame) look(); }); } return; } // in a quiet moment: it measured the page in the last picture of the move, once for each change
     if (due() && !held && document.documentElement.dataset.opening === undefined) settle(list);
     note();
     if (folding()) stood().then(note);
   };
   const note = () => { if (due()) look(); else seen = new Map(); }; // nothing is held between presses
-  const take = (list: MutationRecord[]) => wait.push(...list.filter((r) => (r.target as Element).closest?.(".page")));
+  /** A part that fades out comes back into the page and leaves it again. That is no change of the page, and to measure it all for that held up the move. */
+  const fading = (r: MutationRecord) => r.type === "childList" && [...r.addedNodes, ...r.removedNodes].every((n) => n instanceof HTMLElement && n.hasAttribute("data-gone") && !isFold(n));
+  const take = (list: MutationRecord[]) => wait.push(...list.filter((r) => (r.target as Element).closest?.(".page") && !fading(r)));
   early = () => {
     if (!due() || held || changing()) return;
     take(watch.takeRecords());

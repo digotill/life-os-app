@@ -32,7 +32,7 @@
   <div class="sheet float nobar" role="dialog" aria-modal="true" aria-label="All pages" tabindex="-1" onkeydown={keep} bind:this={box} use:sheet={{ close: onclose, veil: () => veil }}>
     <span class="grab" aria-hidden="true"></span>
     <div class="head">
-      <button class="find" onclick={onsearch}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={icon.search} /></svg>Search</button>
+      <button class="find" onclick={onsearch}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={icon.search} /></svg>Anything</button>
       <button class="round" aria-label="Use {flipTo} mode" onclick={flipScheme}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={flipTo === "dark" ? icon.moon : icon.sun} /></svg></button>
     </div>
     <div class="pages">

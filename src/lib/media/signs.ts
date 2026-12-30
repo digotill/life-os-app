@@ -250,10 +250,10 @@ export function redraws(wall: HTMLElement | null | undefined, list: readonly { p
   });
 }
 
-/** Where everything in the wall stands: its tiles and headings. `closes()` when it has changed, and all that is still there glides over. */
+/** Where everything in the wall stands: its tiles (`.jw`, or `data-glides`) and headings. `closes()` when it has changed, and all that is still there glides over. */
 function places(wall: HTMLElement | null | undefined) {
-  const all = () => (wall?.isConnected ? [...wall.querySelectorAll<HTMLElement>(".jw, .lab")] : []);
-  const name = (e: HTMLElement) => e.querySelector<HTMLElement>("[data-key]")?.dataset.key ?? `lab ${e.textContent?.replace(/\d+\s*$/, "").trim()}`;
+  const all = () => (wall?.isConnected ? [...wall.querySelectorAll<HTMLElement>(".jw, .lab, [data-glides]")] : []);
+  const name = (e: HTMLElement) => e.dataset.key ?? e.querySelector<HTMLElement>("[data-key]")?.dataset.key ?? `lab ${e.textContent?.replace(/\d+\s*$/, "").trim()}`;
   const was = new Map(all().map((e) => [name(e), e.getBoundingClientRect()]));
   const near = (r: DOMRect) => r.bottom > -60 && r.top < innerHeight + 60;
   return () => {

@@ -282,3 +282,11 @@ pub(crate) mod tests {
         }
     }
 }
+
+/// For fuzz.rs: the parts of a sheet of Excel.
+#[cfg(test)]
+pub(super) fn shake(g: &mut crate::fuzz::Gen, t: &str) {
+    let w = g.word();
+    g.run("sheet xml", || for (a, b) in tags(t, "c") { attr(a, "r"); words(b); });
+    g.run("sheet cell", || { for s in [w.as_str(), t] { let _ = column(s); day(s); month(s); number(s); } });
+}

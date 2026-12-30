@@ -1,10 +1,6 @@
 <!-- Beside the hours of one day: whose birthday it is, the quiet period it lies in, what lasts all day, the to-dos, and what comes soon.
      A to-do can be dragged from here into the hours. -->
 <script lang="ts">
-  import { AREAS } from "$lib/nav";
-  import { begin } from "$lib/mind/jarvis.svelte";
-  import { isOff } from "$lib/prefs-logic";
-  import { prefs } from "$lib/prefs.svelte";
   import { goto } from "$app/navigation";
   import { dayCount, daysBetween, instanceOn, longThings, runs, type Run } from "../calendar-time";
   import type { Beside, Due } from "./beside.svelte";
@@ -36,11 +32,10 @@
   const todo = $derived(beside.dueOn(day).toSorted((a, b) => (a.time?.s ?? -1) - (b.time?.s ?? -1)));
   let more = $state(false);
   const MORE = 12;
-  const jarvis = $derived(!isOff(AREAS, prefs.hidden, "/jarvis"));
 
   function openRun(r: Run<Ev>, el: Element) { const ev = instanceOn(r, day); if (!cal.openPerson(ev, el)) onevent(ev, el); }
   function goOf(q: Quiet<Ev>) {
-    if (q.trip) return () => void goto("/plan/travel");
+    if (q.trip) return () => void goto(`/travel?trip=${encodeURIComponent(q.trip!)}`);
     return q.events.length ? (el: Element) => onevent(q.events[0], el) : null;
   }
 </script>
@@ -55,10 +50,7 @@
       {#if p?.gift}<p>Gift idea: {p.gift}</p>{/if}
       {#if p?.note.trim()}<p class="note">{p.note.trim()}</p>{/if}
       {#if p}
-        <span class="ways">
-          <button class="link" onclick={(e) => cal.openPerson(r.events[0], e.currentTarget)}>Change it</button>
-          {#if jarvis}<button class="link" onclick={() => { begin(`Change ${p.name}'s birthday to `); goto("/jarvis"); }}>Jarvis can change it</button>{/if}
-        </span>
+        <button class="link" onclick={(e) => cal.openPerson(r.events[0], e.currentTarget)}>Change it</button>
       {:else}<button class="link" onclick={(e) => onevent(r.events[0], e.currentTarget)}>Open the event</button>{/if}
     </div>
   </section>
@@ -110,7 +102,6 @@
   .born { display: flex; gap: 12px; padding: 14px 16px; font-size: 18px; }
   .born > :global(.mark) { color: var(--born, var(--gold)); }
   a, .link { display: inline-flex; align-items: center; min-height: 28px; padding: 0; font-size: 13px; color: var(--ink-soft); text-decoration: underline; text-underline-offset: 3px; text-align: left; }
-  .ways { display: flex; flex-wrap: wrap; gap: 0 16px; }
   .quiet { display: flex; align-items: baseline; gap: 12px; width: 100%; padding: 12px 18px; border-radius: 18px; text-align: left; background-color: color-mix(in oklab, var(--tone) var(--stretch), var(--card)); text-shadow: none; } /* it lies on the wallpaper itself, so it is no veil as over the hours */
   .quiet .serif-i { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 25px; line-height: 1.05; color: color-mix(in oklab, var(--tone) 55%, var(--ink)); }
   small { font-size: 12.5px; color: var(--ink-soft); font-variant-numeric: tabular-nums; white-space: nowrap; }

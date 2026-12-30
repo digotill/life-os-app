@@ -11,11 +11,10 @@ export const LIGHTS = ["exposure", "contrast", "highlights", "shadows", "whites"
 export type Light = (typeof LIGHTS)[number];
 export type Lights = Record<Light, number>; // each -100 to 100, 0 changes nothing
 
-export type Kind = "pen" | "marker" | "arrow" | "line" | "box" | "oval" | "text" | "step" | "hide";
+export type Kind = "pen" | "marker" | "arrow" | "line" | "box" | "oval" | "step" | "hide";
 /** One thing on the picture. Its points are in the px of the picture, as it stood when the mark was made; `m` leads from there to the picture itself, so a
     later crop or turn takes the mark along. */
-export type Mark = { id: number; kind: Kind; m: Mat; pts: Point[]; size: number; color: string; /** a box or oval that is full, a text on a plate */ full?: boolean; text?: string; font?: Font; hide?: Hide };
-export type Font = "sans" | "hand" | "serif";
+export type Mark = { id: number; kind: Kind; m: Mat; pts: Point[]; size: number; color: string; /** a box or oval that is full */ full?: boolean; /** the number of a step */ text?: string; hide?: Hide };
 export type Hide = "pixel" | "blur" | "black";
 export type Mat_ = "none" | "white" | "black" | "own" | "dawn" | "sea" | "leaf" | "plum";
 export type Mount = { back: Mat_; pad: number; round: number; shade: number; shape: string };
@@ -135,11 +134,9 @@ export function around(pts: Point[]) {
   const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]), x = Math.min(...xs), y = Math.min(...ys);
   return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
 }
-export const LINE = 1.22; // one line of text, in sizes
-/** Where a mark lies, in its own px. The width of a text is measured by who draws it. */
-export function boxOf(k: Mark, wide = 0) {
+/** Where a mark lies, in its own px. */
+export function boxOf(k: Mark) {
   const [x, y] = k.pts[0];
-  if (k.kind === "text") return { x, y, w: Math.max(wide, k.size * 0.4), h: k.size * LINE * (k.text ?? "").split("\n").length };
   if (k.kind === "step") return { x: x - k.size, y: y - k.size, w: k.size * 2, h: k.size * 2 };
   return around(k.pts);
 }
@@ -148,10 +145,10 @@ function off([x, y]: Point, [ax, ay]: Point, [bx, by]: Point) {
   return Math.hypot(x - ax - t * dx, y - ay - t * dy);
 }
 /** Whether a press at `p` (px of the mark) holds it. `slack`: how far beside still counts. An empty box is held at its line only: one draws inside of it. */
-export function hits(k: Mark, p: Point, slack: number, wide = 0): boolean {
-  const b = boxOf(k, wide), inside = (m: number) => p[0] >= b.x - m && p[0] <= b.x + b.w + m && p[1] >= b.y - m && p[1] <= b.y + b.h + m, r = k.size / 2 + slack;
+export function hits(k: Mark, p: Point, slack: number): boolean {
+  const b = boxOf(k), inside = (m: number) => p[0] >= b.x - m && p[0] <= b.x + b.w + m && p[1] >= b.y - m && p[1] <= b.y + b.h + m, r = k.size / 2 + slack;
   if (k.kind === "step") return Math.hypot(p[0] - k.pts[0][0], p[1] - k.pts[0][1]) <= k.size + slack;
-  if (k.kind === "text" || k.kind === "hide" || (k.kind === "box" && k.full)) return inside(slack);
+  if (k.kind === "hide" || (k.kind === "box" && k.full)) return inside(slack);
   if (k.kind === "box") return inside(r) && !inside(-r);
   if (k.kind === "oval") {
     const rx = b.w / 2, ry = b.h / 2, d = Math.hypot((p[0] - b.x - rx) / (rx || 1), (p[1] - b.y - ry) / (ry || 1)), m = r / (Math.min(rx, ry) || 1);

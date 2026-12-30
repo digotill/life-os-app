@@ -37,14 +37,23 @@ export function albumPhotos<T extends { path: string; live?: { path: string } }>
 // ---- Live photos: a phone saves one as a picture and a short film with the same name ----
 const FILM = /\.(mp4|m4v|mov|webm|mkv|avi|ogv)$/i, HEIC = /\.hei[cf]$/i;
 const MOST = 40 * 2 ** 20; // bytes: three seconds are never more, so a larger film with that name is its own
+/** Most files end in .jpg or .heic. Their last letter says it, and the test for films is only asked for the few others. */
+const picture = (path: string) => { const l = path.charCodeAt(path.length - 1) | 32; return l === 103 || l === 99; }; // g, c: jpg, jpeg, png, heic
 /** One thing for the two files: the film goes out of the list and stands as `live` on its picture. The same list when it has none. */
-export function joinLive<T extends { path: string; size: number; live?: T }>(list: T[]): T[] {
+type Live<T> = { path: string; size: number; live?: T };
+const joined = new WeakMap<object, unknown>(); // a list is never changed, only replaced: the page can have it joined ahead
+export function joinLive<T extends Live<T>>(list: T[]): T[] {
+  let all = joined.get(list) as T[] | undefined;
+  if (!all) joined.set(list, (all = join(list)));
+  return all;
+}
+function join<T extends Live<T>>(list: T[]): T[] {
   const films = new Map<string, T>();
-  for (const c of list) if (c.size <= MOST && FILM.test(c.path)) films.set(c.path.replace(FILM, "").toLowerCase(), c); // IMG_1.MOV, or IMG_1.HEIC.MOV
+  for (const c of list) if (c.size <= MOST && !picture(c.path) && FILM.test(c.path)) films.set(c.path.replace(FILM, "").toLowerCase(), c); // IMG_1.MOV, or IMG_1.HEIC.MOV
   if (!films.size) return list;
   const by = new Map<T, T>(); // film -> its picture
   for (const c of list) {
-    if (FILM.test(c.path)) continue;
+    if (!picture(c.path) && FILM.test(c.path)) continue;
     const low = c.path.toLowerCase(), f = films.get(low) ?? films.get(low.replace(/\.[^./\\]+$/, ""));
     if (f && (!by.has(f) || (HEIC.test(c.path) && !HEIC.test(by.get(f)!.path)))) by.set(f, c);
   }
@@ -65,8 +74,8 @@ export const pressed = (on: Shows[], one: Shows): Shows[] => { const next = SHOW
 
 type Thing = { path: string; game: string; name: string; mtime: number };
 const pad = (n: number) => String(n).padStart(2, "0");
-/** The month a file stands under, such as 2026-07: a photo has it from its folder, a clip or screenshot from its date. */
-export const monthOf = (c: Thing) => { if (kindOfFile(c.path) === "photos") return c.game; const d = new Date(clipDate(c)); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; };
+/** The month a file stands under, such as 2026-07: a photo has it from its folder, all else from its date: a name that is no month left the page empty. */
+export const monthOf = (c: Thing) => { if (/^\d{4}-\d\d$/.test(c.game) && kindOfFile(c.path) === "photos") return c.game; const d = new Date(clipDate(c)); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; };
 
 /** Photos, then clips and screenshots by their date, all by month with the newest first. Photos alone keep the order they came in. */
 export function together<T extends Thing>(photos: T[], captured: T[]) {

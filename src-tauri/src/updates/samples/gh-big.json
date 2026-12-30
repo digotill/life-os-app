@@ -1,0 +1,3 @@
+{ "total_count": 1, "items": [
+  { "full_name": "sample/fast-files", "description": "A fast file manager for Windows that never freezes.", "stargazers_count": 24687, "forks_count": 1487, "created_at": "2026-11-20T08:00:00Z", "language": "Rust", "license": { "spdx_id": "GPL-3.0" }, "topics": ["windows"] }
+] }

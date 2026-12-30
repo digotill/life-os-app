@@ -18,7 +18,7 @@
   });
 </script>
 
-<Part id="phone" title="Phone" icon="/settings#phone" line="Pair it, and its inbox" tell="Life OS on your phone." bind:open>
+<Part id="phone" title="Phone" icon="/settings#phone" line="Pair it, and its inbox" bind:open>
   <PhoneLink {onerror} />
   <Row label="Phone inbox" help={!inbox ? "…" : !inbox.exists ? "Write a line on your phone, like \"spent 12 on lunch\", and Life OS files it." : inbox.waiting ? `${inbox.waiting} waiting to be filed.` : "Ready. New lines are filed within a minute."}>
     {#snippet detail()}

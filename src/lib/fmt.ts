@@ -15,6 +15,8 @@ if (typeof requestIdleCallback === "function") {
   const next = () => { const o = usual.shift(); if (o) { get(o); requestIdleCallback(next); } };
   requestIdleCallback(next);
 }
+/** The laptop is in another time zone: a formatter keeps the one it was made in. */
+export const newZone = () => cache.clear();
 /** Same text as `d.toLocaleDateString("en-GB", o)`. */
 export const fmtDate = (d: Date, o: Intl.DateTimeFormatOptions) => get(o).format(d);
 /** Same text as `d.toLocaleTimeString("en-GB", o)` when `o` names the time fields, as every caller does. */

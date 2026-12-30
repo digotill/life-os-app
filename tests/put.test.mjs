@@ -50,6 +50,24 @@ test("the same words changed in both: both stay, and it says so", async () => {
   assert.equal(d.files.a.v.text, "book about trains\nbook on sailing");
 });
 
+test("a save that arrived without its answer does not double the words", async () => {
+  const d = disk({ a: "one" }), x = doc(d, "a"), { write } = d.kind;
+  d.kind.write = async (...a) => { await write(...a); throw "The laptop is away."; };
+  x.v = { text: "one, words o" };
+  await assert.rejects(put(d.kind, x));
+  d.kind.write = async () => { throw "The laptop is away."; };
+  x.v = { text: "one, words one" };
+  await assert.rejects(put(d.kind, x));
+  x.v = { text: "one, words one two" };
+  keepDraft(d.kind, x);
+  d.kind.write = write;
+  assert.equal(await put(d.kind, x), false);
+  assert.equal(d.files.a.v.text, "one, words one two");
+  d.set("a", "one, words o"); // the same with the window closed in between
+  await rescue(d.kind, () => false);
+  assert.equal(d.files.a.v.text, "one, words one two");
+});
+
 test("nothing typed takes the file as it is", async () => {
   const d = disk({ a: "one" }), x = doc(d, "a");
   d.set("a", "other");

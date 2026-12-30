@@ -6,9 +6,11 @@
   import { pounds } from "$lib/money/money-logic";
   import { AREAS } from "$lib/nav";
   import { shownNear } from "$lib/near";
-  import { focusLog, goals as bigGoals, type BigGoal } from "$lib/plan";
+  import { focusLog } from "$lib/plan";
   import { between, hm, monday, plus, when, type Session } from "$lib/plan-logic";
   import { todoList } from "$lib/plan-lists.svelte";
+  import { entries } from "$lib/projects";
+  import { ends } from "$lib/projects/logic";
   import { isOff } from "$lib/prefs-logic";
   import { prefs } from "$lib/prefs.svelte";
   import Cards from "$lib/ui/Cards.svelte";
@@ -20,11 +22,11 @@
   import type { Summary } from "./overview";
 
   let { sum, today }: { sum: Summary | null; today: string } = $props();
-  let sessions = $state.raw<Workout[]>([]), routines = $state.raw<Routine[]>([]), bigs = $state.raw<BigGoal[]>([]), log = $state.raw<Session[]>([]);
+  let sessions = $state.raw<Workout[]>([]), routines = $state.raw<Routine[]>([]), last = $state.raw<ReturnType<typeof ends>>([]), log = $state.raw<Session[]>([]);
   let read = $state(false);
   // Each read fails alone: a broken file hides its own part and nothing else.
   const load = () => Promise.allSettled([
-    readSessions().then((x) => (sessions = x)), readRoutines().then((x) => (routines = x.routines)), bigGoals().then((x) => (bigs = x)), focusLog().then((x) => (log = x)),
+    readSessions().then((x) => (sessions = x)), readRoutines().then((x) => (routines = x.routines)), Promise.all([entries("projects"), entries("work")]).then((x) => (last = ends(x.flat()))), focusLog().then((x) => (log = x)),
   ]).then(() => (read = true));
   $effect(() => {
     load();
@@ -36,7 +38,8 @@
   const week = $derived(gymWeek(sessions, today));
   const workouts = $derived(week.reduce((n, d) => n + d.done.length, 0));
   const upNext = $derived(nextGym(sessions, routines, noon));
-  const due = $derived(dueSoon(todoList.shown, bigs, today, 7, 5, shownNear(sum?.dates)));
+  const ahead = $derived(cardOff("overview", "things") ? todoList.shown : todoList.shown.filter((t) => t.date && t.date > today)); // the ones of today and before stand in "Things to do"
+  const due = $derived(dueSoon(ahead, last, today, 7, 5, shownNear(sum?.dates)));
   const focusDays = $derived(Array.from({ length: 7 }, (_, i) => log.filter((x) => x.date === plus(monday(today), i)).reduce((a, x) => a + x.minutes, 0)));
   const line = $derived(doing({
     weekPct: sum?.week_of ? Math.round((sum.week_done / sum.week_of) * 100) : null,
@@ -51,26 +54,26 @@
     if (!s) return all;
     if (s.deadline && !due.some((d) => d.text === s.deadline!.name && d.date === s.deadline!.date)) all.push({ id: "deadline", href: s.deadline.href, label: "Next deadline", value: inDays(between(today, s.deadline.date)), sub: `${s.deadline.name} · ${when(s.deadline.date, today)}` });
     if (s.money_left !== null) all.push({ id: "money", href: "/money", label: "Left to spend", value: pounds(s.money_left), sub: s.money_left < 0 ? `over the plan in ${month}` : `in ${month}` });
-    if (s.jobs) all.push({ id: "cleaning", href: "/wellbeing/cleaning", label: "Cleaning", value: `${s.cleaning_due}`, sub: s.cleaning_due ? (s.cleaning_due === 1 ? "job due now" : "jobs due now") : "All done" });
+    if (s.jobs) all.push({ id: "cleaning", href: "/wellbeing/self-care", label: "Self-care", value: `${s.cleaning_due}`, sub: s.cleaning_due ? (s.cleaning_due === 1 ? "thing to do again" : "things to do again") : "All fresh" });
     const b = upcomingBirthdays(s.births, today)[0];
     if (b) all.push({ id: "birthday", href: "/calendar/details#birthdays", label: "Next birthday", value: inDays(b.days), sub: `${b.name} · ${when(b.date, today)}` });
     // The ticket names the trip, unless it is off or counts an event.
     const n = s.trip && daysTo(s.trip, today), ticket = !cardOff("overview", "countdown") && !(prefs.countdown && prefs.countdown.date >= today);
-    if (s.trip && !ticket) all.push({ id: "trip", href: "/plan/travel", label: "Next trip", value: n === null ? "Away" : inDays(n), sub: s.trip.name });
+    if (s.trip && !ticket) all.push({ id: "trip", href: "/travel", label: "Next trip", value: n === null ? "Away" : inDays(n), sub: s.trip.name });
     all.push({ id: "journal", href: "/journal", label: "Journal", value: s.journal_today ? "Written" : "Open", sub: "today" });
     const [w, p] = [s.watching[0], s.playing[0]];
-    if (w || p) all.push({ id: "media", href: w ? "/media/watch" : "/media/games", label: w ? "Watching" : "Playing", value: w ?? p, sub: w && p ? `Playing ${p}` : "right now" });
+    if (w || p) all.push({ id: "media", href: w ? "/media/watch" : "/games", label: w ? "Watching" : "Playing", value: w ?? p, sub: w && p ? `Playing ${p}` : "right now" });
     return all.filter((c) => !isOff(AREAS, prefs.hidden, c.href));
   });
   const TOP = [{ id: "due", label: "Due soon" }, { id: "gym", label: "Gym week" }, { id: "doing", label: "How you are doing" }];
-  const MINIS = [["deadline", "Next deadline"], ["money", "Left to spend"], ["cleaning", "Cleaning"], ["birthday", "Next birthday"], ["trip", "Next trip"], ["journal", "Journal"], ["media", "Watching"]].map(([id, label]) => ({ id, label }));
+  const MINIS = [["deadline", "Next deadline"], ["money", "Left to spend"], ["cleaning", "Self-care"], ["birthday", "Next birthday"], ["trip", "Next trip"], ["journal", "Journal"], ["media", "Watching"]].map(([id, label]) => ({ id, label }));
 </script>
 
 {#if !read || !sum}<Skeleton id="ov.more" cards={2} lines={4} h={220} />
 {:else}
   {#snippet part(id: string)}
     {#if id === "due" && due.length}
-      <section class="card panel" data-tell="To-dos, steps and jobs that are due soon.">
+      <section class="card panel">
         <header><h2>Due soon</h2><a class="to" href="/plan/todo">Open Plan</a></header>
         <ul>
           {#each due as d, i (i)}
@@ -79,7 +82,7 @@
         </ul>
       </section>
     {:else if id === "gym" && (routines.length || sessions.length)}
-      <section class="card panel" data-tell="Your gym week, and the next workout.">
+      <section class="card panel">
         <header><h2>Gym week</h2><a class="to" href="/fitness">Open Fitness</a></header>
         <ol class="week" aria-label="Workouts this week">
           {#each week as d}
@@ -89,7 +92,7 @@
         <p>{workouts} {workouts === 1 ? "workout" : "workouts"} so far{#if upNext}. Next: <strong>{upNext.routine.name}</strong>, {dayWord(between(today, upNext.date)).toLowerCase()}{/if}.</p>
       </section>
     {:else if id === "doing" && line}
-      <a href="/plan/focus" class="card doing" data-tell="How your week goes, in one line.">
+      <a href="/plan/focus" class="card doing">
         <span class="dtext"><span class="label">How you are doing</span><span class="dline serif-i">{line}</span></span>
         {#if focusDays.some((m) => m)}
           <span class="bars"><Columns id="ov" height={44} cols={focusDays.map((m, i) => ({ value: m, hi: i === week.findIndex((d) => d.today), label: ["M", "T", "W", "T", "F", "S", "S"][i], tip: `${["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"][i]}: ${m ? hm(m) : "no focus"}` }))} /></span>
@@ -99,7 +102,7 @@
   {/snippet}
   {#snippet mini(id: string)}
     {#each minis.filter((c) => c.id === id) as c (c.id)}
-      <a href={c.href} class="card mini" data-tell="One line from each of your other pages." data-grow="ov-{c.href}{c.label}"><span class="label">{c.label}</span><span class="value">{c.value}</span><span class="sub">{c.sub}</span></a>
+      <a href={c.href} class="card mini" data-grow="ov-{c.href}{c.label}"><span class="label">{c.label}</span><span class="value">{c.value}</span><span class="sub">{c.sub}</span></a>
     {/each}
   {/snippet}
   <div class="grid"><Cards group="overview.more" cards={TOP} card={part} wide={["doing"]} /></div>

@@ -5,40 +5,39 @@ use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 use std::path::PathBuf;
 
-/// How long before its start an event or a to-do is said, and how long that stays.
-pub const AHEAD_MS: u64 = 10 * 60_000;
+/// How long before its start an event or a to-do with a time is said, and how long that stays.
+pub const AHEAD_MS: u64 = 15 * 60_000;
 pub const AHEAD_SECS: f32 = 8.0;
-/// At the start it is said again and stays until a click, this long at most.
-pub const START_SECS: f32 = 120.0;
-/// What starts now also shows in a game, a full-screen film and a focus session.
-pub const START_PASSES: bool = true;
 
 /// A note that names no time of its own, and the same one when another waits behind it.
 const SECS: f32 = 5.0;
 const SHORT_SECS: f32 = 2.5;
 /// A note that was covered comes back for the time it had left, never less than this.
 const BACK_MS: u64 = 2000;
-/// A note that could not show for this long is only counted.
+/// A note that could not show for this long only stands in the bell, when it says nothing itself (`until`).
 const LATE_MS: u64 = 5 * 60_000;
 /// The topic of the running focus timer: while it is planned, news waits for its end.
 pub const FOCUS: &str = "focus";
-/// The line that counts the late ones.
-pub const MISSED: &str = "missed";
+/// The one card after a game or a film.
+pub const PLAYED: &str = "played";
+const PLAYED_SECS: f32 = 8.0;
+/// A large card waits until the hands rest, so it never comes under a press. This long at most.
+const HANDS_MS: u64 = 20_000;
 /// Headphones that came or went: not worth telling later.
 pub const PLUG: &str = "device ";
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub enum Kind { Event, Todo, Birthday, Timer, Saved, Jarvis, Phone, Script, Device }
+pub enum Kind { Event, Todo, Birthday, Timer, Saved, Jarvis, Phone, Script, Device, Photos, Alarm }
 
 impl Kind {
-    pub const ALL: [Kind; 9] = [Kind::Event, Kind::Todo, Kind::Birthday, Kind::Timer, Kind::Saved, Kind::Jarvis, Kind::Phone, Kind::Script, Kind::Device];
+    pub const ALL: [Kind; 11] = [Kind::Event, Kind::Todo, Kind::Birthday, Kind::Timer, Kind::Saved, Kind::Jarvis, Kind::Phone, Kind::Script, Kind::Device, Kind::Photos, Kind::Alarm];
 
     /// Its name in settings.json and in what the window sends.
     pub fn name(self) -> &'static str {
         match self {
             Kind::Event => "event", Kind::Todo => "todo", Kind::Birthday => "birthday", Kind::Timer => "timer", Kind::Saved => "saved",
-            Kind::Jarvis => "jarvis", Kind::Phone => "phone", Kind::Script => "script", Kind::Device => "device",
+            Kind::Jarvis => "jarvis", Kind::Phone => "phone", Kind::Script => "script", Kind::Device => "device", Kind::Photos => "photos", Kind::Alarm => "alarm",
         }
     }
 
@@ -48,9 +47,15 @@ impl Kind {
     pub fn icon(self) -> &'static str {
         match self {
             Kind::Event => "\u{E787}", Kind::Todo => "\u{E73A}", Kind::Birthday => "\u{EB51}", Kind::Timer => "\u{E916}", Kind::Saved => "\u{E73E}",
-            Kind::Jarvis => "\u{E8BD}", Kind::Phone => "\u{E8EA}", Kind::Script => "\u{E756}", Kind::Device => "\u{E7F6}",
+            Kind::Jarvis => "\u{E8BD}", Kind::Phone => "\u{E8EA}", Kind::Script => "\u{E756}", Kind::Device => "\u{E7F6}", Kind::Photos => "\u{E91B}", Kind::Alarm => "\u{E823}",
         }
     }
+
+    /// News of the day. With Life OS in front its own window says it large, and the pill stays away.
+    pub fn news(self) -> bool { matches!(self, Kind::Event | Kind::Todo | Kind::Birthday | Kind::Photos) }
+
+    /// Never comes up by itself: it only stands in the bell, under Earlier.
+    pub fn rests(self) -> bool { matches!(self, Kind::Phone | Kind::Script) }
 
     /// Which kinds come with the soft sound.
     pub fn sound(self) -> bool { matches!(self, Kind::Event | Kind::Todo | Kind::Timer) }
@@ -71,6 +76,8 @@ pub enum Open {
     File(PathBuf),
     /// A page of the app, or `bell`.
     Page(String),
+    /// The ring of Plan > Clock: `stop` ends this one, `up` the rest of the alarm too (clock/ring.rs).
+    Clock(&'static str),
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -85,20 +92,30 @@ pub struct Note {
     pub open: Open,
     /// When to say it; None is now.
     pub at: Option<u64>,
+    /// It says nothing any more after this: an event has begun, the day is over. Until then it waits.
+    pub until: Option<u64>,
     /// How long it stays, when that is not the usual time.
     pub secs: Option<f32>,
     /// The answer to a key press: it shows at once, also in a game.
     pub answer: bool,
     /// Shows in a game too, but waits its turn.
     pub passes: bool,
+    /// The window of Life OS says it itself, large, and the pill did not.
+    pub here: bool,
     /// The window that planned it. The note goes when that window has closed.
     pub from: Option<u32>,
 }
 
 impl Note {
     pub fn new(kind: Kind, topic: impl Into<String>, title: impl Into<String>) -> Note {
-        Note { kind, topic: topic.into(), icon: kind.icon(), title: title.into(), line: String::new(), open: Open::Nothing, at: None, secs: None, answer: false, passes: false, from: None }
+        Note { kind, topic: topic.into(), icon: kind.icon(), title: title.into(), line: String::new(), open: Open::Nothing, at: None, until: None, secs: None, answer: false, passes: false, here: false, from: None }
     }
+
+    /// The gym is quiet: a rest that is over is only shown.
+    pub fn sounds(&self) -> bool { self.kind.sound() && !self.topic.starts_with("gym-") }
+
+    /// A large card in the middle of the screen. The pill keeps what answers a press: a saved picture, a device, Jarvis.
+    pub fn large(&self) -> bool { self.kind.news() || matches!(self.kind, Kind::Timer | Kind::Alarm) || self.topic == PLAYED }
 }
 
 struct Waiting {
@@ -127,11 +144,21 @@ pub enum Do {
 pub struct World<'a> {
     pub now: u64,
     pub covered: bool,
+    /// A game, a film or a talk fills the screen.
     pub quiet: bool,
+    /// The mouse or a key was used a moment ago.
+    pub hands: bool,
     /// The kind's switch in Settings.
     pub on: &'a dyn Fn(Kind) -> bool,
     /// The window with this process number is still open.
     pub alive: &'a dyn Fn(u32) -> bool,
+}
+
+/// Takes out those that `f` says.
+fn pick(all: &mut VecDeque<Waiting>, f: impl Fn(&Waiting) -> bool) -> Vec<Waiting> {
+    let (out, rest): (Vec<_>, Vec<_>) = std::mem::take(all).into_iter().partition(f);
+    *all = rest.into();
+    out
 }
 
 #[derive(Default)]
@@ -139,7 +166,10 @@ pub struct Line {
     showing: Option<Showing>,
     waiting: VecDeque<Waiting>,
     planned: Vec<Note>,
-    missed: Vec<Note>,
+    /// For the bell, and whether that is all they want: the others were missed.
+    missed: Vec<(Note, bool)>,
+    /// What a game or a film held back.
+    played: Vec<String>,
 }
 
 impl Line {
@@ -169,10 +199,10 @@ impl Line {
         Some(s.note.open.clone())
     }
 
-    pub fn idle(&self) -> bool { self.showing.is_none() && self.waiting.is_empty() && self.planned.is_empty() }
+    pub fn idle(&self) -> bool { self.showing.is_none() && self.waiting.is_empty() && self.planned.is_empty() && self.played.is_empty() }
 
-    /// The notes that never showed, once each, for the bell's number.
-    pub fn take_missed(&mut self) -> Vec<Note> { std::mem::take(&mut self.missed) }
+    /// The notes that never showed, once each, for the bell. True: it only wanted to stand there, so it does not count.
+    pub fn take_missed(&mut self) -> Vec<(Note, bool)> { std::mem::take(&mut self.missed) }
 
     pub fn step(&mut self, w: &World) -> Do {
         let now = w.now;
@@ -182,19 +212,31 @@ impl Line {
             // The computer slept over it: it counts from when it should have been said.
             self.waiting.push_back(Waiting { since: n.at.unwrap_or(now), note: n, left: None });
         }
-        // A focus session holds the news and he sits there: that time does not make it late. "In 10 minutes" would be wrong after it.
+        let rests = |x: &Waiting| x.note.kind.rests() && x.note.topic != PLAYED;
+        self.missed.extend(pick(&mut self.waiting, rests).into_iter().map(|x| (x.note, true)));
+        // A focus session holds the news and he sits there: that time does not make it late.
         let focus = self.planned.iter().any(|p| p.topic == FOCUS);
-        if focus { for x in self.waiting.iter_mut().filter(|x| !x.note.topic.ends_with(" soon")) { x.since = now; } }
-        // The line that counts the late ones belongs to no switch.
-        self.waiting.retain(|x| x.note.topic == MISSED || (w.on)(x.note.kind));
-        let mut late = 0;
+        if focus { for x in self.waiting.iter_mut() { x.since = now; } }
+        // The card after a game belongs to no switch.
+        self.waiting.retain(|x| x.note.topic == PLAYED || (w.on)(x.note.kind));
+        let missed = &mut self.missed;
         self.waiting.retain(|x| {
-            let gone = now.saturating_sub(x.since) > LATE_MS && x.note.topic != MISSED;
-            // One that was covered has been seen: it is not counted.
-            if gone && x.left.is_none() && !x.note.topic.starts_with(PLUG) { late += 1; self.missed.push(x.note.clone()); }
+            let long = now.saturating_sub(x.since) > LATE_MS;
+            // One that was covered has been seen: it does not come back hours later, and is not counted.
+            let gone = x.note.topic != PLAYED && if x.left.is_some() { long } else { x.note.until.map_or(long, |t| now > t) };
+            if gone && x.left.is_none() && !x.note.topic.starts_with(PLUG) { missed.push((x.note.clone(), false)); }
             !gone
         });
-        if late > 0 { self.count(late, now); }
+        if w.quiet {
+            // Nothing piles up behind a game: it goes to the bell, and one card afterwards says what it was.
+            let held = |x: &Waiting| !(x.note.answer || x.note.passes || x.note.topic == PLAYED || x.note.topic.starts_with(PLUG));
+            for x in pick(&mut self.waiting, held) {
+                if x.left.is_none() { self.played.push(x.note.title.clone()); missed.push((x.note, false)); }
+            }
+        } else if !self.played.is_empty() {
+            let line = std::mem::take(&mut self.played).join(", ");
+            self.say(Note { line, open: Open::Page("bell".into()), icon: "\u{EA8F}", secs: Some(PLAYED_SECS), ..Note::new(Kind::Script, PLAYED, "While you played") }, now);
+        }
 
         if w.covered {
             // Dictation or the volume took the pill: this one waits in front for the time it has left.
@@ -203,7 +245,7 @@ impl Line {
             return Do::Hide;
         }
         let quiet = w.quiet || focus;
-        let next = self.waiting.iter().position(|x| !quiet || x.note.answer || x.note.passes);
+        let next = self.waiting.iter().position(|x| (!quiet || x.note.answer || x.note.passes) && !(w.hands && x.note.large() && now.saturating_sub(x.since) < HANDS_MS));
         if let Some(s) = self.showing.as_mut() {
             if let Some(i) = next {
                 let n = &self.waiting[i].note;
@@ -232,20 +274,14 @@ impl Line {
         Do::Show { note: x.note, new: x.left.is_none() }
     }
 
-    /// One line for everything that came too late.
-    fn count(&mut self, late: usize, now: u64) {
-        let before = self.waiting.iter().position(|w| w.note.topic == MISSED).and_then(|i| self.waiting.remove(i));
-        let n = late + before.and_then(|w| w.note.title.split(' ').next()?.parse().ok()).unwrap_or(0);
-        let title = if n == 1 { "1 thing while you were away".into() } else { format!("{n} things while you were away") };
-        // It has a time left, so it comes without the sound and off the bell's list.
-        self.waiting.push_back(Waiting { note: Note { open: Open::Page("bell".into()), icon: "\u{EA8F}", ..Note::new(Kind::Script, MISSED, title) }, since: now, left: Some((SECS * 1000.0) as u64) });
-    }
+    /// When the running focus session ends.
+    pub fn focus(&self) -> Option<u64> { self.planned.iter().find(|p| p.topic == FOCUS).and_then(|p| p.at) }
 
     /// How long the pill can sleep, in milliseconds. None: until something is said.
     pub fn sleep(&self, now: u64) -> Option<u64> {
         let show = self.showing.as_ref().map(|s| s.until.saturating_sub(now));
-        // Something waits for the game or the film to end.
-        let wait = (!self.waiting.is_empty()).then_some(2000);
+        // Something waits for the game or the film to end, or for the hands to rest.
+        let wait = (!self.waiting.is_empty() || !self.played.is_empty()).then_some(1000);
         // At most half a minute, as a sleeping computer does not count the time.
         let plan = self.planned.iter().filter_map(|p| p.at).min().map(|at| at.saturating_sub(now).min(30_000));
         [show, wait, plan].into_iter().flatten().min()
@@ -261,7 +297,7 @@ mod tests {
     fn note(topic: &str) -> Note { Note::new(Kind::Event, topic, topic) }
     fn at(l: &mut Line, now: u64) -> Do { with(l, now, false, false) }
     fn with(l: &mut Line, now: u64, covered: bool, quiet: bool) -> Do {
-        l.step(&World { now, covered, quiet, on: &|k| k != Kind::Phone, alive: &|pid| pid == 1 })
+        l.step(&World { now, covered, quiet, hands: false, on: &|k| k != Kind::Phone, alive: &|pid| pid == 1 })
     }
     fn shown(d: Do) -> String { match d { Do::Show { note, .. } => note.title, Do::Hide => "hide".into(), Do::Nothing => String::new() } }
 
@@ -314,7 +350,7 @@ mod tests {
         assert_eq!(shown(at(&mut l, T + 7900)), "saved");
         assert_eq!(shown(at(&mut l, T + 12_900)), "a");
         // Locked for hours: what was said before does not come back.
-        l.say(Note { secs: Some(START_SECS), ..note("starts now") }, T + 20_000);
+        l.say(Note { secs: Some(120.0), ..note("starts now") }, T + 20_000);
         assert_eq!(shown(at(&mut l, T + 20_000)), "starts now");
         assert_eq!(with(&mut l, T + 30_000, true, false), Do::Hide);
         assert_eq!(at(&mut l, T + 30_001 + LATE_MS), Do::Nothing);
@@ -322,34 +358,51 @@ mod tests {
     }
 
     #[test]
-    fn news_waits_for_a_game_and_what_starts_now_does_not() {
+    fn a_game_lets_only_the_next_event_through_and_one_card_tells_the_rest() {
         let mut l = Line::default();
         l.say(note("a"), T);
         assert_eq!(with(&mut l, T, false, true), Do::Nothing);
-        assert!(l.sleep(T).is_some(), "it looks again by itself");
+        assert!(l.sleep(T).is_some() && !l.idle(), "it looks again by itself");
         l.say(Note { passes: true, ..note("now") }, T);
         assert_eq!(shown(with(&mut l, T, false, true)), "now");
         assert_eq!(shown(with(&mut l, T + 5000, false, true)), "hide");
-        assert_eq!(shown(at(&mut l, T + 60_000)), "a");
+        l.say(note("b"), T + 9 * LATE_MS);
+        assert_eq!(with(&mut l, T + 9 * LATE_MS, false, true), Do::Nothing);
+        let Do::Show { note, .. } = at(&mut l, T + 10 * LATE_MS) else { panic!() };
+        assert_eq!((note.title.as_str(), note.line.as_str(), note.large()), ("While you played", "a, b", true));
+        assert_eq!(l.take_missed().len(), 2);
+        assert_eq!(shown(at(&mut l, T + 11 * LATE_MS)), "hide");
+        assert!(l.idle());
     }
 
     #[test]
-    fn late_ones_become_one_line_and_are_kept_for_the_bell() {
+    fn what_comes_from_the_phone_or_the_backup_only_stands_in_the_bell() {
         let mut l = Line::default();
-        for t in ["a", "b"] { l.say(note(t), T); }
-        with(&mut l, T + LATE_MS + 1, false, true);
-        l.say(note("c"), T + LATE_MS);
-        with(&mut l, T + 2 * LATE_MS + 2, false, true);
-        assert_eq!(l.take_missed().len(), 3);
-        assert_eq!(shown(at(&mut l, T + 3 * LATE_MS)), "3 things while you were away");
-        assert!(l.take_missed().is_empty());
-        // Scripts are off and the screen is locked when it is counted: the line still comes.
+        for k in [Kind::Phone, Kind::Script] { l.say(Note::new(k, k.name(), "x"), T); }
+        assert_eq!(at(&mut l, T), Do::Nothing);
+        assert!(l.take_missed().iter().all(|m| m.1) && l.idle());
+    }
+
+    #[test]
+    fn a_large_card_waits_until_the_hands_rest() {
         let mut l = Line::default();
-        let step = |l: &mut Line, now, covered| l.step(&World { now, covered, quiet: false, on: &|k| k != Kind::Script, alive: &|_| true });
+        let step = |l: &mut Line, now| l.step(&World { now, covered: false, quiet: false, hands: true, on: &|_| true, alive: &|_| true });
         l.say(note("a"), T);
-        assert_eq!(step(&mut l, T + LATE_MS + 1, true), Do::Nothing);
-        assert_eq!(step(&mut l, T + LATE_MS + 2, true), Do::Nothing);
-        assert_eq!(shown(step(&mut l, T + LATE_MS + 3, false)), "1 thing while you were away");
+        assert_eq!(step(&mut l, T + HANDS_MS - 1), Do::Nothing);
+        assert_eq!(shown(step(&mut l, T + HANDS_MS)), "a");
+        let mut l = Line::default();
+        l.say(Note::new(Kind::Saved, "saved", "saved"), T);
+        assert_eq!(shown(step(&mut l, T)), "saved", "the answer to a press comes at once");
+    }
+
+    #[test]
+    fn a_note_waits_as_long_as_it_is_true() {
+        let mut l = Line::default();
+        l.say(Note { until: Some(T + 9 * LATE_MS), ..note("birthday") }, T);
+        l.say(note("a"), T);
+        assert_eq!(with(&mut l, T + 8 * LATE_MS, true, false), Do::Nothing, "the screen is locked");
+        assert_eq!(l.take_missed().len(), 1);
+        assert_eq!(shown(at(&mut l, T + 9 * LATE_MS)), "birthday");
     }
 
     #[test]
@@ -368,9 +421,10 @@ mod tests {
         l.unsay("focus", T);
         l.say(plan("closed window", 2), T);
         assert_eq!(at(&mut l, T + 61_000), Do::Nothing);
-        // The laptop slept over the start: it is counted, not said late.
+        // The laptop slept over the start: it stands in the bell.
         l.say(plan("asleep", 1), T);
-        assert_eq!(shown(at(&mut l, T + 60_000 + LATE_MS + 1)), "1 thing while you were away");
+        assert_eq!(at(&mut l, T + 60_000 + LATE_MS + 1), Do::Nothing);
+        assert_eq!(l.take_missed().len(), 1);
     }
 
     #[test]
@@ -391,10 +445,10 @@ mod tests {
         let (mut l, end) = (Line::default(), T + 25 * 60_000);
         l.say(Note { at: Some(end), from: Some(1), ..note(FOCUS) }, T);
         l.say(note("birthday"), T);
-        l.say(note("event x 1 soon"), T);
+        l.say(Note { until: Some(T + 15 * 60_000), ..note("event x 1 soon") }, T);
         for m in 0..25 { assert_eq!(at(&mut l, T + m * 60_000), Do::Nothing); }
         assert_eq!(shown(at(&mut l, end)), "birthday");
-        assert_eq!(l.take_missed().iter().map(|n| n.topic.as_str()).collect::<Vec<_>>(), ["event x 1 soon"], "its time went by");
+        assert_eq!(l.take_missed().iter().map(|n| n.0.topic.as_str()).collect::<Vec<_>>(), ["event x 1 soon"], "its time went by");
     }
 
     #[test]
@@ -403,7 +457,7 @@ mod tests {
         l.say(Note::new(Kind::Device, format!("{PLUG}x"), "x"), T);
         assert_eq!(with(&mut l, T + LATE_MS + 1, false, true), Do::Nothing);
         assert!(l.idle() && l.take_missed().is_empty());
-        assert_ne!(device_icon("MX Keys Keyboard"), device_icon("WH-1000XM4"));
+        assert_ne!(device_icon("MX Keys Keyboard"), device_icon("WH-1000XM5"));
     }
 
     #[test]
@@ -418,7 +472,7 @@ mod tests {
     #[test]
     fn a_note_with_its_own_time_is_not_cut_short_but_a_click_ends_it() {
         let mut l = Line::default();
-        l.say(Note { secs: Some(START_SECS), ..note("start") }, T);
+        l.say(Note { secs: Some(120.0), ..note("start") }, T);
         l.say(note("b"), T);
         at(&mut l, T);
         assert_eq!(at(&mut l, T + 100_000), Do::Nothing);

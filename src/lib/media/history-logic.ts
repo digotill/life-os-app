@@ -1,5 +1,8 @@
 // Pure helpers for the history lists (watched, read, played). No Tauri imports, so `npm test` runs it.
 
+// @ts-ignore node strips types, so the test needs the .ts extension
+import { slug } from "./cover-logic.ts";
+
 export type Item = { line: number; raw: string; title: string; tag: string; rating: number; date: string | null; note: string };
 export type Sort = "new" | "top" | "title";
 /** "any", "none" (unrated) or "1" to "5". */
@@ -24,6 +27,14 @@ export function shown(all: Item[], q: string, stars: Stars, sort: Sort): Item[] 
 
 /** The row he edits, in a list that was read again: the line can have moved, or got new stars. The old one when it is gone. */
 export const again = (e: Item, all: Item[]) => all.find((x) => x.line === e.line && x.title === e.title) ?? all.find((x) => x.raw === e.raw) ?? e;
+
+const NEAR: Record<string, string> = { show: "series", anime: "series", comic: "manga" }; // what one says "series" to, another calls "anime"
+/** The line of a title in the list of finished ones. A film and a series can have one name, so its kind counts too: first the same one, then one
+    near it. Of two lines the last, as history.rs has it. */
+export function rowOf(all: Item[], title: string, tag = ""): Item | undefined {
+  const want = tag === "show" ? "series" : tag, near = (t: string) => NEAR[t] ?? t, mine = all.filter((e) => slug(e.title) === slug(title));
+  return mine.findLast((e) => e.tag === want) ?? mine.findLast((e) => !e.tag || !want || near(e.tag) === near(want));
+}
 
 /** Item count, rated count and the average of the rated ones, rounded to one decimal (0 when none are rated). */
 export function summary(all: Item[]) {

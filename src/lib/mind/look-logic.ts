@@ -53,5 +53,16 @@ export const nothing = (p: Pieces) => !p.done.length && !p.cooked.length && !p.h
 export const paragraphs = (text: string) => text.split("\n").map((l) => l.trim()).filter(Boolean)
   .map((l) => { const m = l.match(/^[-*+]\s+(.*)$/); return m ? { text: m[1], item: true } : { text: l, item: false }; });
 
+/** Where letter `n` of the line `i` that `paragraphs` gave stands in the text, so the cursor goes to the word that was pressed. */
+export function placeIn(text: string, i: number, n: number) {
+  let at = 0;
+  for (const raw of text.split("\n")) {
+    const l = raw.trim();
+    if (l && !i--) { const words = l.replace(/^[-*+]\s+/, ""); return at + raw.indexOf(l) + l.length - words.length + Math.min(n, words.length); }
+    at += raw.length + 1;
+  }
+  return text.length;
+}
+
 /** Which page of the book of its year a day is. */
 export const pageOf = (date: string) => Math.round((parse(date).getTime() - parse(`${date.slice(0, 4)}-01-01`).getTime()) / 864e5) + 1;

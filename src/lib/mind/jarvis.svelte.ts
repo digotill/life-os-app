@@ -3,7 +3,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { loadPrefs, prefs } from "$lib/prefs.svelte";
-import { asked } from "./ask.svelte";
 import { loose } from "$lib/shell/loose";
 import { offerBack } from "$lib/undo.svelte";
 import { catchUp, GONE, take, type Heard } from "./jarvis-logic";
@@ -20,7 +19,7 @@ export type Head = { id: string; title: string; asked: string };
     `picture` waits in the box with its words, `showing` is the one on its way. Both are what Claude gets, as a data address.
     `room` goes up when another chat takes the page, so nothing of the old one stays. `heads` are all chats, the newest first. */
 export const jarvis = $state({ chat: null as Chat | null, draft: "", offline: "", error: "", sending: false, stopping: false, asking: "", since: 0, heard: 0, ask: 0, room: 0, picture: "", showing: "", heads: null as Head[] | null });
-loose.add(() => jarvis.draft);
+loose.add(() => jarvis.draft, "jarvis", undefined, (v) => (jarvis.draft = String(v)));
 /** The pictures of this visit, by chat and turn. They are kept nowhere else. */
 export const shots = $state<Record<string, string>>({});
 
@@ -35,7 +34,9 @@ const hear = () => (listening ??= getCurrentWindow().listen<Heard<Turn>>("jarvis
   last = payload;
   if (jarvis.chat?.id !== payload.id) return;
   jarvis.heard = Date.now();
+  const did = () => jarvis.chat?.turns.at(-1)?.cards.filter((c) => c.state === "done").length ?? 0, before = did();
   take(jarvis.chat, payload);
+  if (did() > before) dispatchEvent(new Event("focus")); // the page behind the answer shows at once what Jarvis added
 }).catch(() => (listening = null)));
 
 function show(c: Chat) {
@@ -63,7 +64,10 @@ function giveBack(q: string) {
   jarvis.draft = jarvis.draft.trim() ? `${q}\n${jarvis.draft}` : q;
 }
 
-export async function send(text: string, picture = "") {
+/** Where a question was asked (`Near` in jarvis.rs): the open lesson, what the page says of itself, and whether it was spoken. */
+export type Near = { lesson: string; page: string; aloud: boolean };
+
+export async function send(text: string, picture = "", near?: Near) {
   const q = text.trim() || (picture && "What is this?");
   if (!q || busy()) return;
   const mine = ++turn, chat = jarvis.chat?.id ?? null;
@@ -76,7 +80,7 @@ export async function send(text: string, picture = "") {
   if (jarvis.draft.trim() === q) jarvis.draft = "";
   try {
     await hear();
-    const go = going.then(() => invoke<Chat>(picture ? "jarvis_send_picture" : "jarvis_send", { chat, text: q, model: prefs.model, ...(picture && { picture }) }));
+    const go = going.then(() => invoke<Chat>(picture ? "jarvis_send_picture" : near ? "jarvis_ask" : "jarvis_send", { chat, text: q, model: prefs.model, ...(picture && { picture }), ...(near && { near }) }));
     going = go.then(() => (mine === turn ? null : invoke("jarvis_stop"))).catch(() => {}); // stopped, or left, on its way out
     const c = await go;
     if (picture) shots[`${c.id}.${c.turns.length - 1}`] = picture;
@@ -157,30 +161,26 @@ export async function remove(c: Head) {
   }, () => { for (const k in shots) if (k.startsWith(`${c.id}.`)) delete shots[k]; });
 }
 
-/** Yes, No or Undo on a card. */
-export async function press(card: string, yes: boolean) {
-  const chat = jarvis.chat?.id;
-  if (!chat) return;
+let pressing = false;
+/** Yes, No or Undo on a card, or Undo on many: the last one first, as each was made on top of the one before. */
+export async function press(card: string | string[], yes: boolean) {
+  const chat = jarvis.chat?.id, cards = [card].flat().reverse();
+  if (!chat || pressing) return;
+  pressing = true;
   jarvis.error = "";
   try {
-    const c = await invoke<Chat>("jarvis_card", { chat, card, yes });
-    if (yes && card.startsWith("ask")) loadPrefs(); // the first yes to the calendar or the list turns its switch on
-    if (jarvis.chat?.id === chat) { jarvis.heard = Date.now(); show(c); }
-    dispatchEvent(new Event("focus")); // the page beside this one reads what the Yes or the Undo wrote
+    for (const card of cards) {
+      const c = await invoke<Chat>("jarvis_card", { chat, card, yes });
+      if (yes && card.startsWith("ask")) loadPrefs(); // the first yes to the calendar or the list turns its switch on
+      if (jarvis.chat?.id === chat) { jarvis.heard = Date.now(); show(c); }
+    }
   } catch (e) { jarvis.error = String(e); }
+  pressing = false;
+  dispatchEvent(new Event("focus")); // the page beside this one reads what the Yes or the Undo wrote
 }
 
 /** Another page starts a sentence in the box. What was typed there before stays above it. */
 export function begin(text: string) {
   jarvis.draft = jarvis.draft.trim() ? `${jarvis.draft.trimEnd()}\n${text}` : text;
   jarvis.ask++;
-}
-
-/** A question typed into Search: it starts a new chat. */
-export function fromSearch() {
-  const q = asked.q.trim();
-  if (!q) return;
-  asked.q = "";
-  fresh();
-  send(q);
 }

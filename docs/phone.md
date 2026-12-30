@@ -1,6 +1,6 @@
 # Life OS on the phone
 
-Off since 2026-12-26: nothing listens, and Settings has no part for it. To bring it back, set `ON` in `src-tauri/src/link/mod.rs` and `PHONE` in `src/lib/link/on.ts` to `true`.
+Off for now: nothing listens, and Settings has no part for it. To bring it back, set `ON` in `src-tauri/src/link/mod.rs` and `PHONE` in `src/lib/link/on.ts` to `true`.
 
 The laptop serves Life OS to the phone. Tailscale is a private network between your own devices. It carries Life OS to the phone with HTTPS, and nobody else can reach it.
 

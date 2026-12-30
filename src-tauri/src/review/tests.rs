@@ -1,10 +1,11 @@
 //! From made-up zips to an empty review, on real files in a folder of its own.
 
-use super::book::Line;
+use super::book::{Line, Thing};
 use super::prints::tests::jpeg;
 use super::read::SPARE;
 use super::*;
 use chrono::{Local, NaiveDateTime, TimeZone};
+use std::collections::HashSet;
 use std::io::Write;
 use zip::write::SimpleFileOptions;
 
@@ -17,7 +18,7 @@ impl Place {
         let d = std::env::temp_dir().join(format!("life-os-review-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         let home = Home { photos: d.join("OneDrive/Photos"), clips: d.join("Clips"), shots: d.join("Shots"), others: vec![], albums: d.join("OneDrive/albums"), thumbs: d.join("LifeOSDesktop/thumbs") };
-        let dirs = Dirs { wait: d.join("me").join(FOLDER), zips: d.join("me/Downloads"), roll: d.join("OneDrive/Camera Roll"), trash: d.join("OneDrive/_trash"), small: d.join("LifeOSDesktop/review"), prints: d.join("LifeOSDesktop/photo-prints.json"), home };
+        let dirs = Dirs { phone: true, wait: d.join("me").join(FOLDER), zips: d.join("me/Downloads"), roll: d.join("OneDrive/Camera Roll"), trash: d.join("OneDrive/_trash"), small: d.join("LifeOSDesktop/review"), prints: d.join("LifeOSDesktop/photo-prints.json"), home };
         for f in [&dirs.zips, &dirs.home.photos, &dirs.home.albums, &dirs.home.thumbs] { fs::create_dir_all(f).unwrap(); }
         let book = Mutex::new(Book::open(&dirs.wait).unwrap());
         Self { d: dirs, book, prints: Mutex::new(Prints::default()) }
@@ -45,8 +46,10 @@ impl Place {
     fn prints(&self) { assert!(prints::all(&crate::photos::scan_library(&self.d.home.photos), &self.d.home.thumbs, &self.prints, &self.d.prints, &|| true, &|_| {}, &|_, _| {})); }
     fn end(self) { fs::remove_dir_all(self.d.zips.ancestors().nth(2).unwrap()).unwrap(); }
     fn state(&self) -> State { state_of(&lock(&self.book), &read::zips(&self.d.zips)) }
-    fn back(&self, past: &mut Pasts, n: usize) -> R<Undone> { moves::undo(&self.d, &mut lock(&self.book), past, n) }
-    fn do_it(&self, past: &mut Pasts, f: impl FnOnce(&Dirs, &mut Book, &mut Pasts) -> R<Went>) -> R<Went> { f(&self.d, &mut lock(&self.book), past) }
+    fn add_with(&self, run: &str, most: usize, room: u64, go: &dyn Fn() -> bool) -> Added { Move { d: &self.d, book: &self.book, go, tell: &|_| {}, rest: &|_| {} }.all(run, None, most, room) }
+    fn add(&self, run: &str) -> Added { self.add_with(run, usize::MAX, u64::MAX, &|| true) }
+    /// Things that wait again, and those that stayed.
+    fn back(&self, run: &str) -> (usize, usize) { Move { d: &self.d, book: &self.book, go: &|| true, tell: &|_| {}, rest: &|_| {} }.back(run) }
 }
 
 fn at(s: &str) -> i64 { Local.from_local_datetime(&NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M:%S").unwrap()).unwrap().timestamp() }
@@ -156,7 +159,7 @@ fn doubles_of_all_three_kinds() {
         "2019/2019-07/IMG_0007.jpg", "No date/scan.jpg = 2015/2015-05/old.jpg larger",
     ]);
     let s = p.state();
-    assert_eq!((s.waiting, s.larger, s.marks, s.have, s.twice), (4, 1, 3, 3, 0));
+    assert_eq!((s.waiting, s.have, s.twice), (5, 3, 0));
     assert_eq!(lock(&p.book).have, ["2019/2019-07/IMG_0001.jpg", "2019/2019-07/IMG_0002.jpg", "2019/2019-07/IMG_0006.jpg"]);
     fs::remove_dir_all(p.d.zips.ancestors().nth(2).unwrap()).unwrap();
 }
@@ -219,14 +222,9 @@ fn a_new_film_of_a_live_photo_is_not_lost() {
     fs::rename(&pic, p.d.zips.join("away.jpg")).unwrap();
     lock(&p.book).look();
     assert_eq!(p.waits(), ["2019/2019-07/IMG_0001.mp4", film.as_str()]);
-    let mut past = Pasts::default();
-    let hid = p.do_it(&mut past, |d, b, u| moves::hide(d, b, u, std::slice::from_ref(&film))).unwrap();
-    assert!(!fs::read_to_string(p.d.wait.join("review.jsonl")).unwrap().contains("IMG_0003.mp4"), "the name of what is hidden stands nowhere");
     fs::rename(p.d.zips.join("away.jpg"), &pic).unwrap();
     lock(&p.book).look();
-    assert_eq!(p.waits(), ["2019/2019-07/IMG_0001.mp4", "2019/2019-07/IMG_0003.jpg"]);
-    assert_eq!(p.back(&mut past, hid.undo), Ok(Undone::default()));
-    assert_eq!(p.waits(), ["2019/2019-07/IMG_0001.mp4", "2019/2019-07/IMG_0003.jpg", film.as_str()]);
+    assert_eq!(p.waits(), ["2019/2019-07/IMG_0001.mp4", "2019/2019-07/IMG_0003.jpg + 2019/2019-07/IMG_0003.mp4"]);
     p.end();
 }
 
@@ -245,13 +243,12 @@ fn facts_of_another_day_count_too() {
     p.zip(2, &[(&y("IMG_0001.jpg"), &pic(1)), (&y("IMG_0002.jpg.json"), &fact("2019-08-02 10:00:00"))]);
     p.zip_as("takeout-20260202T101010Z-1-001.zip", &[(&y("IMG_0001.jpg"), &pic(3)), (&y("IMG_0001.jpg.json"), &fact("2012-03-04 10:00:00"))]);
     p.read();
-    let days = |p: &Place| { let mut v: Vec<(String, String, bool)> = list_of(&lock(&p.book), &HashMap::new()).into_iter().map(|i| (i.rel, Local.timestamp_opt(i.at, 0).unwrap().format("%Y-%m-%d").to_string(), i.dated)).collect(); v.sort(); v };
+    let days = |p: &Place| { let mut v: Vec<(String, String, bool)> = lock(&p.book).waiting().map(|i| (i.rel.clone(), Local.timestamp_opt(i.at, 0).unwrap().format("%Y-%m-%d").to_string(), i.dated)).collect(); v.sort(); v };
     let want = [("2012/2012-03/IMG_0001.jpg", "2012-03-04"), ("2019/2019-07/IMG_0001.jpg", "2019-07-01"), ("No date/IMG_0002.jpg", "2019-08-02")].map(|(r, d)| (r.to_string(), d.to_string(), true));
     assert_eq!(days(&p), want);
     let p = p.again();
     assert_eq!(days(&p), want, "also after a restart");
-    p.do_it(&mut Pasts::default(), |d, b, u| moves::keep(d, b, u, &["No date/IMG_0002.jpg".into()], "")).unwrap();
-    assert_eq!((tree(&p.d.home.photos), time_of(&p.d.home.photos.join("2019/2019-08/IMG_0002.jpg")).as_str()), (vec!["2019/2019-08/IMG_0002.jpg".to_string()], "2019-08-02 10:00:00"));
+    assert_eq!((p.add("a").n, tree(&p.d.home.photos), time_of(&p.d.home.photos.join("2019/2019-08/IMG_0002.jpg")).as_str()), (3, ["2012/2012-03/IMG_0001.jpg", "2019/2019-07/IMG_0001.jpg", "2019/2019-08/IMG_0002.jpg"].map(String::from).to_vec(), "2019-08-02 10:00:00"));
     p.end();
 }
 
@@ -288,59 +285,39 @@ fn a_power_cut_loses_nothing() {
 }
 
 #[test]
-fn a_live_photo_that_is_held_stays_whole_and_undo_can_be_pressed_again() {
+fn a_live_photo_that_is_held_stays_whole() {
     use std::os::windows::fs::OpenOptionsExt;
     let p = Place::new("held");
     let y = |n: &str| format!("{YEAR}/{n}");
     p.zip(1, &[(&y("IMG_0001.jpg"), &dated(&jpeg(1, 400, 300, 1), "2019-07-01 10:00:00")), (&y("IMG_0001.MOV"), &film_of("live")), (&y("IMG_0002.jpg"), &dated(&jpeg(2, 400, 300, 1), "2019-07-02 10:00:00"))]);
     p.read();
     let all = p.waits();
-    let rels = ["2019/2019-07/IMG_0001.jpg".to_string(), "2019/2019-07/IMG_0002.jpg".to_string()];
     let hold = |f: PathBuf| fs::OpenOptions::new().read(true).share_mode(1).open(f).unwrap(); // others may read it, and not move it
-    let mut past = Pasts::default();
     let held = hold(p.d.wait.join("2019/2019-07/IMG_0001.mov"));
-    let gone = p.do_it(&mut past, |d, b, u| moves::delete(d, b, u, &rels)).unwrap();
-    assert_eq!((gone.n, gone.left.as_str(), p.waits()), (1, "1 of 2 stayed here. Another program has it open.", vec![all[0].clone()]));
-    assert!(p.d.wait.join(&rels[0]).is_file(), "its picture came back out of the bin");
-    assert!(p.do_it(&mut past, |d, b, u| moves::delete(d, b, u, &rels[..1])).is_err_and(|e| e == "It stayed here. Another program has it open."));
-    assert!(p.do_it(&mut past, |d, b, u| moves::keep(d, b, u, &rels[..1], "")).is_err() && p.waits().len() == 1 && tree(&p.d.home.photos).is_empty());
+    let went = p.add("a");
+    assert_eq!((went.n, went.stayed, went.why.as_str(), p.waits()), (1, 1, "Another program has it open", vec![all[0].clone()]));
+    assert_eq!(tree(&p.d.home.photos), ["2019/2019-07/IMG_0002.jpg"], "its picture came back");
     drop(held);
-    assert_eq!((p.back(&mut past, gone.undo), p.waits()), (Ok(Undone::default()), all.clone()));
-    // Undo while the kept one is open: it says so, and the next press brings it. That the album has another name by now holds nothing.
-    let kept = p.do_it(&mut past, |d, b, u| moves::keep(d, b, u, &rels, "Sea")).unwrap();
-    let held = hold(p.d.home.photos.join(&rels[1]));
-    let said = p.back(&mut past, kept.undo).unwrap();
-    assert!(said.again && said.left.starts_with("1 of 3 did not come back.") && p.waits() == all[..1], "{said:?}");
-    assert_eq!(crate::albums::list_in(&p.d.home.albums)[0].items, rels[1..]);
-    fs::rename(p.d.home.albums.join("Sea.md"), p.d.home.albums.join("Lake.md")).unwrap();
+    assert_eq!((p.add("b").n, p.waits().len(), tree(&p.d.home.photos).len()), (1, 0, 3));
+    // Taken back while one is open: that one stays, and comes the next time. What he threw out since does not hold the others.
+    let held = hold(p.d.home.photos.join("2019/2019-07/IMG_0002.jpg"));
+    assert_eq!((p.back(""), p.waits()), ((1, 1), all[..1].to_vec()));
     drop(held);
-    assert_eq!((p.back(&mut past, kept.undo), p.waits()), (Ok(Undone::default()), all.clone()));
-    assert!(p.back(&mut past, kept.undo).is_err(), "only once");
-    // One that was thrown out of Photos since cannot come back, and Undo does not wait for it.
-    let kept = p.do_it(&mut past, |d, b, u| moves::keep(d, b, u, &rels, "")).unwrap();
-    fs::rename(p.d.home.photos.join(&rels[1]), p.d.zips.join("elsewhere.jpg")).unwrap();
-    let said = p.back(&mut past, kept.undo).unwrap();
-    assert!(!said.again && said.left.starts_with("1 of 3 did not come back.") && p.waits() == all[..1], "{said:?}");
+    assert_eq!((p.back(""), p.waits()), ((1, 0), all.clone()));
+    assert_eq!((p.back(""), p.add("c").n), ((0, 0), 2));
+    fs::remove_file(p.d.home.photos.join("2019/2019-07/IMG_0002.jpg")).unwrap();
+    assert_eq!((p.back("c"), p.waits()), ((1, 1), all[..1].to_vec()));
     p.end();
 }
 
 #[test]
-fn no_copy_of_a_hidden_one_stays() {
+fn old_small_copies_go() {
     let p = Place::new("copies");
-    p.zip(1, &[(&format!("{YEAR}/IMG_0001.jpg"), &dated(&jpeg(1, 400, 300, 1), "2019-07-01 10:00:00"))]);
-    p.read();
-    let rel = "2019/2019-07/IMG_0001.jpg".to_string();
-    let f = p.d.wait.join(&rel);
-    let m = fs::metadata(&f).unwrap();
-    let key = thumb_key(&text(&f), m.len(), crate::library::mtime(&m));
     fs::create_dir_all(&p.d.small).unwrap();
-    for n in [format!("{key}.jpg"), format!("{key}-full.jpg"), "0123456789abcdef-full.jpg".into(), "0123456789abcde0.jpg".into()] { fs::write(p.d.small.join(n), "x").unwrap(); }
-    p.do_it(&mut Pasts::default(), |d, b, u| moves::hide(d, b, u, &[rel])).unwrap();
-    assert_eq!(tree(&p.d.small), ["0123456789abcde0.jpg", "0123456789abcdef-full.jpg"]);
-    // What nothing here has any more goes after its time in the bin, also the large ones.
-    for n in tree(&p.d.small) { age(&p.d.small.join(n), "2020-01-01 10:00:00"); }
+    for n in ["0123456789abcdef-full.jpg", "0123456789abcde0.jpg", "0123456789abcde1.jpg"] { fs::write(p.d.small.join(n), "x").unwrap(); }
+    for n in ["0123456789abcdef-full.jpg", "0123456789abcde0.jpg"] { age(&p.d.small.join(n), "2020-01-01 10:00:00"); }
     moves::sweep(&p.d.small, &HashSet::from(["0123456789abcde0"]));
-    assert_eq!(tree(&p.d.small), ["0123456789abcde0.jpg"]);
+    assert_eq!(tree(&p.d.small), ["0123456789abcde0.jpg", "0123456789abcde1.jpg"]);
     p.end();
 }
 
@@ -386,83 +363,160 @@ fn stop_and_a_full_disk_lose_nothing() {
 }
 
 #[test]
-fn keep_delete_hide_and_undo_move_real_files() {
+fn all_goes_into_photos_and_back() {
     let p = Place::new("moves");
     let y = |n: &str| format!("{YEAR}/{n}");
     p.library("2019/2019-07/IMG_0001.jpg", "2019-07-20 10:00:00", b"\xFF\xD8\xFF another one with this name");
     p.zip(1, &[
         (&y("IMG_0001.jpg"), &dated(&jpeg(1, 400, 300, 1), "2019-07-01 10:00:00")), (&y("IMG_0001.MOV"), &film_of("live")),
-        (&y("IMG_0002.jpg"), &dated(&jpeg(2, 400, 300, 1), "2019-07-02 10:00:00")), (&y("IMG_0003.jpg"), &dated(&jpeg(3, 400, 300, 1), "2019-07-03 10:00:00")),
+        (&y("IMG_0002.jpg"), &dated(&jpeg(2, 400, 300, 1), "2019-07-02 10:00:00")), (&y("IMG_0003.jpg"), &dated(&jpeg(3, 400, 300, 1), "2019-08-03 10:00:00")),
     ]);
     p.read();
-    let (one, two, three) = ("2019/2019-07/IMG_0001.jpg".to_string(), "2019/2019-07/IMG_0002.jpg".to_string(), "2019/2019-07/IMG_0003.jpg".to_string());
-    assert_eq!(p.waits().len(), 3);
-    let mut past = Pasts::default();
+    let all = p.waits();
     // Its small copy goes along.
     let key = |f: &Path| { let m = fs::metadata(f).unwrap(); format!("{}.jpg", thumb_key(&text(f), m.len(), crate::library::mtime(&m))) };
     fs::create_dir_all(&p.d.small).unwrap();
-    fs::write(p.d.small.join(key(&p.d.wait.join(&one))), "small").unwrap();
-    // Keep: both halves of a live photo, beside the one that has the name already, with the day as the time and in an album.
-    let went = p.do_it(&mut past, |d, b, u| moves::keep(d, b, u, std::slice::from_ref(&one), "Sea")).unwrap();
-    assert_eq!((went.n, went.left.as_str()), (1, ""));
-    assert_eq!(tree(&p.d.home.photos), ["2019/2019-07/IMG_0001 (2).jpg", "2019/2019-07/IMG_0001 (2).mov", "2019/2019-07/IMG_0001.jpg"]);
+    fs::write(p.d.small.join(key(&p.d.wait.join("2019/2019-07/IMG_0001.jpg"))), "small").unwrap();
+    // A small part first, the newest. Then a stop, and the rest after a restart: both halves of a live photo, beside the one that has the name.
+    let first = p.add_with("a", 1, u64::MAX, &|| true);
+    assert_eq!((first.n, first.stayed, first.bytes > 0, tree(&p.d.home.photos)), (1, 0, true, ["2019/2019-07/IMG_0001.jpg", "2019/2019-08/IMG_0003.jpg"].map(String::from).to_vec()));
+    assert_eq!((p.add_with("b", 9, u64::MAX, &|| false).n, p.add_with("b", 9, 0, &|| true).n, p.waits().len()), (0, 0, 2));
+    let p = p.again();
+    assert_eq!((p.add("b").n, p.waits().len()), (2, 0));
+    assert_eq!(tree(&p.d.home.photos), ["2019/2019-07/IMG_0001 (2).jpg", "2019/2019-07/IMG_0001 (2).mov", "2019/2019-07/IMG_0001.jpg", "2019/2019-07/IMG_0002.jpg", "2019/2019-08/IMG_0003.jpg"]);
     let kept = p.d.home.photos.join("2019/2019-07/IMG_0001 (2).jpg");
     assert_eq!((time_of(&kept), p.d.home.thumbs.join(key(&kept)).is_file()), ("2019-07-01 10:00:00".into(), true));
-    assert_eq!(crate::albums::list_in(&p.d.home.albums)[0].items, ["2019/2019-07/IMG_0001 (2).jpg", "2019/2019-07/IMG_0001 (2).mov"]);
-    // Delete: the bin of this computer, and nothing in OneDrive.
-    let gone = p.do_it(&mut past, |d, b, u| moves::delete(d, b, u, std::slice::from_ref(&two))).unwrap();
-    assert!(tree(&p.d.wait.join("_trash")).iter().any(|f| f.ends_with("2019/2019-07/IMG_0002.jpg")) && !p.d.home.photos.ancestors().nth(1).unwrap().join("_trash").exists());
-    assert_eq!(crate::recycle::list_in(&p.d.wait).len(), 1);
-    // Hide: straight behind the PIN, and no list here says its name.
-    fs::write(p.d.small.join(key(&p.d.wait.join(&three))), "small").unwrap();
-    let hid = p.do_it(&mut past, |d, b, u| moves::hide(d, b, u, std::slice::from_ref(&three))).unwrap();
-    assert!(p.d.home.private().join(&three).is_file() && p.waits().is_empty() && !fs::read_to_string(p.d.wait.join("review.jsonl")).unwrap().contains("IMG_0003"));
-    assert!(tree(&p.d.small).is_empty(), "no small copy of it stays");
-    // Gone from here, and the same zip under another name does not bring them back.
-    p.zip(2, &[(&y("IMG_0003.jpg"), &dated(&jpeg(3, 400, 300, 1), "2019-07-03 10:00:00")), (&y("again.jpg"), &dated(&jpeg(2, 400, 300, 1), "2019-07-02 10:00:00"))]);
+    assert_eq!((all::came(&p.d).len(), all::last(&p.d)), (3, Ok("b".into())));
+    // The same zip under another name does not bring them again.
+    p.zip(2, &[(&y("IMG_0003.jpg"), &dated(&jpeg(3, 400, 300, 1), "2019-08-03 10:00:00"))]);
     p.read();
     assert!(p.waits().is_empty(), "{:?}", p.waits());
-    // Undo of each, in another order.
-    for n in [gone.undo, went.undo, hid.undo] { assert_eq!(p.back(&mut past, n), Ok(Undone::default())); }
-    assert_eq!(p.waits(), ["2019/2019-07/IMG_0001.jpg + 2019/2019-07/IMG_0001.mov", "2019/2019-07/IMG_0002.jpg", "2019/2019-07/IMG_0003.jpg"]);
-    assert!(tree(&p.d.home.photos) == ["2019/2019-07/IMG_0001.jpg"] && crate::albums::list_in(&p.d.home.albums)[0].items.is_empty());
-    assert!(p.back(&mut past, gone.undo).is_err(), "only once");
-    // A path that leads elsewhere, or one that is not known, moves nothing.
-    for no in ["../../OneDrive/Photos/2019/2019-07/IMG_0001.jpg", "_trash/manifest.md", "review.jsonl", "2019/2019-07/nobody.jpg"] {
-        assert!(p.do_it(&mut past, |d, b, u| moves::delete(d, b, u, &[no.into()])).is_err() && p.do_it(&mut past, |d, b, u| moves::keep(d, b, u, &[no.into()], "")).is_err(), "{no}");
-    }
-    fs::remove_dir_all(p.d.zips.ancestors().nth(2).unwrap()).unwrap();
+    // Back: one run, then all, after a restart too. A line that the power cut off holds nothing.
+    fs::OpenOptions::new().append(true).open(p.d.wait.join("added.jsonl")).unwrap().write_all(b"{\"is\":\"in").unwrap();
+    let p = p.again();
+    assert_eq!((p.back("a"), p.waits().len(), p.back(""), p.waits()), ((1, 0), 1, (2, 0), all));
+    assert_eq!(tree(&p.d.home.photos), ["2019/2019-07/IMG_0001.jpg"]);
+    p.end();
 }
 
+/// He edited one since, a live photo, and one that took the place of a smaller one: those stay, with their halves and the old one in the bin.
 #[test]
-fn shots_of_one_moment_are_one_pile() {
-    let p = Place::new("piles");
+fn what_he_edited_since_is_not_taken_back() {
+    let p = Place::new("edited");
     let y = |n: &str| format!("{YEAR}/{n}");
-    let shot = |seed, blur, s| dated(&jpeg(seed, 800, 600, blur), &format!("2019-07-01 10:00:{s:02}"));
-    p.zip(1, &[(&y("IMG_1.jpg"), &shot(1, 4, 0)), (&y("IMG_2.jpg"), &shot(1, 1, 3)), (&y("IMG_3.jpg"), &shot(2, 1, 4)), (&y("IMG_4.jpg"), &shot(1, 2, 6)), (&y("IMG_5.jpg"), &shot(1, 1, 40)), (&y("IMG_5-edited.jpg"), &shot(3, 1, 41)), (&y("Screenshot_1.png"), &shot(4, 1, 50))]);
+    p.library("2019/2019-07/IMG_0001.jpg", "2019-07-01 10:00:00", &tiny(1));
+    p.zip(1, &[
+        (&y("IMG_0001.jpg"), &dated(&jpeg(1, 1600, 1200, 4), "2019-07-01 10:00:00")), (&y("IMG_0002.jpg"), &dated(&jpeg(2, 400, 300, 1), "2019-07-02 10:00:00")), (&y("IMG_0002.MOV"), &film_of("live")),
+        (&y("IMG_0003.jpg"), &dated(&jpeg(3, 400, 300, 1), "2019-07-03 10:00:00")), (&y("IMG_0004.jpg"), &dated(&jpeg(4, 400, 300, 1), "2019-07-04 10:00:00")),
+    ]);
     p.read();
-    let items = list_of(&lock(&p.book), &HashMap::new());
-    let say: Vec<(String, usize, bool)> = items.iter().map(|i| (i.rel.rsplit('/').next().unwrap().to_string(), i.pile, i.shot)).collect();
-    let pile = |n: &str| say.iter().find(|x| x.0 == n).unwrap().1;
-    assert!(pile("IMG_1.jpg") > 0 && pile("IMG_1.jpg") == pile("IMG_2.jpg") && pile("IMG_2.jpg") == pile("IMG_4.jpg") && pile("IMG_3.jpg") == 0 && pile("IMG_5.jpg") == pile("IMG_5-edited.jpg") && pile("IMG_5.jpg") != pile("IMG_2.jpg"), "{say:?}");
-    let first = say.iter().position(|x| x.1 == pile("IMG_1.jpg")).unwrap();
-    assert_eq!([&say[first].0, &say[first + 1].0, &say[first + 2].0], ["IMG_2.jpg", "IMG_4.jpg", "IMG_1.jpg"], "the sharpest first, all together");
-    assert_eq!(say.iter().filter(|x| x.2).count(), 1);
-    fs::remove_dir_all(p.d.zips.ancestors().nth(2).unwrap()).unwrap();
+    assert_eq!(p.add("a").better, 1);
+    let photo = |n: u32| p.d.home.photos.join(format!("2019/2019-07/IMG_000{n}.jpg"));
+    for n in 1..4 { fs::write(photo(n), format!("his work {n}")).unwrap(); }
+    assert_eq!((p.back("a"), p.waits().len()), ((1, 3), 1));
+    assert_eq!(tree(&p.d.home.photos), ["2019/2019-07/IMG_0001.jpg", "2019/2019-07/IMG_0002.jpg", "2019/2019-07/IMG_0002.mov", "2019/2019-07/IMG_0003.jpg"]);
+    for n in 1..4 { assert_eq!(fs::read_to_string(photo(n)).unwrap(), format!("his work {n}")); }
+    assert_eq!(tree(&p.d.trash).iter().filter(|f| f.ends_with(".jpg")).count(), 1);
+    p.end();
+}
+
+/// Read in one time zone and moved in another one: the month is the one that was read.
+#[test]
+fn another_time_zone_does_not_change_the_month() {
+    let p = Place::new("zone");
+    p.zip(1, &[(&format!("{YEAR}/IMG_0001.jpg"), &dated(&jpeg(1, 400, 300, 1), "2011-12-31 23:02:00"))]);
+    p.read();
+    let list = p.d.wait.join("review.jsonl");
+    let old = fs::read_to_string(&list).unwrap();
+    let at = lock(&p.book).waiting().next().unwrap().at;
+    fs::write(&list, old.replace(&format!("\"at\":{at}"), &format!("\"at\":{}", at + 3 * 3600))).unwrap();
+    let p = p.again();
+    assert_eq!(lock(&p.book).waiting().next().unwrap().at, at + 3 * 3600);
+    assert_eq!((p.add("a").n, tree(&p.d.home.photos)), (1, vec!["2011/2011-12/IMG_0001.jpg".to_string()]));
+    p.end();
+}
+
+/// The power goes between two steps. Each file lies in one place, and the next press goes on as if nothing was.
+#[test]
+fn a_power_cut_leaves_each_photo_in_one_place() {
+    let p = Place::new("cut");
+    let y = |n: &str| format!("{YEAR}/{n}");
+    p.library("2019/2019-07/IMG_0001.jpg", "2019-07-01 10:00:00", &tiny(1));
+    let own = fs::read(p.d.home.photos.join("2019/2019-07/IMG_0001.jpg")).unwrap();
+    p.zip(1, &[(&y("IMG_0001.jpg"), &dated(&jpeg(1, 1600, 1200, 4), "2019-07-01 10:00:00")), (&y("IMG_0002.jpg"), &dated(&jpeg(2, 400, 300, 1), "2019-07-02 10:00:00")), (&y("IMG_0002.MOV"), &film_of("live"))]);
+    p.read();
+    let (photos, wait, lines) = (p.d.home.photos.clone(), p.d.wait.clone(), p.d.wait.join("added.jsonl"));
+    let bins = |p: &Place| tree(&p.d.trash).iter().filter(|f| f.ends_with(".jpg")).count();
+    let undone = |n: &str| fs::rename(photos.join("2019/2019-07").join(n), wait.join("2019/2019-07").join(n)).unwrap();
+    let whole = ["2019/2019-07/IMG_0001.jpg", "2019/2019-07/IMG_0002.jpg", "2019/2019-07/IMG_0002.mov"];
+    let good = |p: &Place| { assert_eq!((tree(&p.d.home.photos), p.waits().len(), bins(p)), (whole.map(String::from).to_vec(), 0, 1)); assert!(prints::size_of(&photos.join(whole[0])) == Some((1600, 1200))); };
+    assert_eq!((p.add("a").better, p.waits().len()), (1, 0));
+    good(&p);
+    // The picture of a live photo went, its film did not.
+    undone("IMG_0002.mov");
+    let p = p.again();
+    p.add("b");
+    good(&p);
+    // The old one is in the bin and the line is written, the new one did not go.
+    undone("IMG_0001.jpg");
+    let p = p.again();
+    assert_eq!(p.add("c").better, 1);
+    good(&p);
+    // The same, and the line was not written either.
+    undone("IMG_0001.jpg");
+    let left: String = fs::read_to_string(&lines).unwrap().lines().filter(|l| !l.contains("\"swap\"")).map(|l| format!("{l}\n")).collect();
+    fs::write(&lines, left).unwrap();
+    let p = p.again();
+    assert_eq!(p.add("d").better, 1);
+    good(&p);
+    // All of it back: his own photo as it was, and the three wait.
+    let p = p.again();
+    assert_eq!(p.back(""), (2, 0));
+    assert_eq!((tree(&p.d.home.photos), bins(&p), p.waits().len()), (vec![whole[0].to_string()], 0, 2));
+    assert!(fs::read(photos.join(whole[0])).unwrap() == own);
+    p.end();
 }
 
 #[test]
-fn forty_thousand_are_listed_in_a_moment() {
-    let mut b = Book::default();
-    let day = at("2010-01-01 10:00:00");
-    for i in 0..40_000i64 {
-        let look = prints::Look { print: Some((i as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)), w: 4000, h: 3000, sharp: (i % 97) as u32 };
-        b.know(Line::Thing(Thing { rel: format!("2010/2010-01/{i}.jpg"), film: String::new(), from: i.to_string(), at: day + i * 7, dated: true, look, twin: None, parts: vec![] }));
+fn the_same_file_twice_goes_once() {
+    let p = Place::new("twice");
+    let one = dated(&jpeg(1, 400, 300, 1), "2019-07-01 10:00:00");
+    p.zip(1, &[(&format!("{YEAR}/IMG_0001.jpg"), &one)]);
+    p.read();
+    // As two programs that read at once would have left it.
+    let mut t = lock(&p.book).waiting().next().unwrap().clone();
+    fs::copy(p.d.wait.join(&t.rel), p.d.wait.join("2019/2019-07/again.jpg")).unwrap();
+    t.rel = "2019/2019-07/again.jpg".into();
+    lock(&p.book).add(Line::Thing(t)).unwrap();
+    let p = p.again();
+    let went = p.add("a");
+    assert_eq!((went.n, went.twice, p.waits().len(), tree(&p.d.home.photos).len()), (1, 1, 0, 1));
+    assert_eq!(crate::recycle::list_in(&p.d.wait).len(), 1);
+    assert_eq!((p.back(""), p.waits().len()), ((2, 0), 2));
+    p.end();
+}
+
+/// How long the move of many takes. Run by hand: `rust-test.sh thousands_go -- --ignored --nocapture`.
+#[test]
+#[ignore]
+fn thousands_go_into_photos() {
+    let p = Place::new("many");
+    let n = 5000u64;
+    for i in 0..n {
+        let rel = format!("{0}/{0}-{1:02}/IMG_{i}.jpg", 2005 + i % 15, 1 + i % 12);
+        let f = p.d.wait.join(&rel);
+        fs::create_dir_all(f.parent().unwrap()).unwrap();
+        fs::write(&f, i.to_le_bytes().repeat(1000)).unwrap();
+        lock(&p.book).add(Line::Thing(Thing { rel, film: String::new(), from: i.to_string(), at: at(&format!("{}-{:02}-03 10:00:00", 2005 + i % 15, 1 + i % 12)), dated: true, look: prints::Look::default(), twin: None, parts: vec![] })).unwrap();
     }
+    let p = p.again();
     let began = std::time::Instant::now();
-    assert_eq!(list_of(&b, &HashMap::new()).len(), 40_000);
-    println!("40,000 in {:?}", began.elapsed());
-    assert!(began.elapsed() < Duration::from_secs(10), "{:?}", began.elapsed());
+    assert_eq!(p.add("a").n as u64, n);
+    println!("{n} went in {:?}", began.elapsed());
+    let began = std::time::Instant::now();
+    assert_eq!(p.back("").0 as u64, n);
+    println!("and back in {:?}", began.elapsed());
+    p.end();
 }
 
 #[test]
@@ -488,7 +542,8 @@ fn a_test_window_never_sees_the_real_downloads() {
 #[test]
 fn the_camera_roll_brings_only_what_is_new() {
     let p = Place::new("roll");
-    let put = |f: &str, day: &str, b: &[u8]| { let f = p.d.roll.with_file_name(f); fs::create_dir_all(f.parent().unwrap()).unwrap(); fs::write(&f, b).unwrap(); age(&f, day); };
+    let dir = p.d.roll.clone();
+    let put = |f: &str, day: &str, b: &[u8]| { let f = dir.with_file_name(f); fs::create_dir_all(f.parent().unwrap()).unwrap(); fs::write(&f, b).unwrap(); age(&f, day); };
     let (mine, binned, hidden, both) = (jpeg(1, 800, 600, 1), jpeg(2, 800, 600, 1), jpeg(3, 800, 600, 1), jpeg(4, 800, 600, 1));
     p.library("2026/2026-10/IMG_0001 (2).jpg", "2026-10-01 10:00:00", &mine);
     p.library("_private/2026/2026-10/IMG_0003.jpg", "2026-10-03 10:00:00", &hidden);
@@ -505,13 +560,39 @@ fn the_camera_roll_brings_only_what_is_new() {
     let roll = tree(&p.d.roll);
     let left = |p: &Place| { let b = lock(&p.book); read::rolled(&p.d.roll).iter().filter(|f| !b.is_done(&f.id())).count() };
     assert_eq!((left(&p), p.read(), left(&p)), (6, End::Done, 0));
-    assert_eq!(p.waits(), ["2019/2019-07/IMG_9.jpg", "2026/2026-10/IMG_20261004_101112.jpg", "2026/2026-10/Screenshot_20261005-101112.png"]);
+    assert_eq!(p.waits(), ["2019/2019-07/IMG_9.jpg", "2026/2026-10/IMG_20261004_101112.jpg"]);
+    assert!(tree(&p.d.home.shots) == ["Phone/Screenshot_20261005-101112.png"] && time_of(&p.d.home.shots.join("Phone/Screenshot_20261005-101112.png")) == "2026-10-05 10:11:12", "a screenshot of the phone goes to Screenshots");
     assert!(tree(&p.d.roll) == roll && time_of(&p.d.roll.join("2026/10/IMG_20261004_101112.jpg")) == "2026-11-11 10:00:00", "the originals stay as they are");
     // The bin is empty now, and the one he deleted still does not come. The same picture in a later zip is known.
     fs::remove_dir_all(&p.d.trash).unwrap();
     let p = p.again();
     p.zip(2, &[(&format!("{YEAR}/other.jpg"), &jpeg(5, 800, 600, 1))]);
-    assert_eq!((left(&p), p.read(), p.waits().len()), (0, End::Done, 3));
+    assert_eq!((left(&p), p.read(), p.waits().len()), (0, End::Done, 2));
+    // What the phone brings later comes too, but only when it is on, and not while OneDrive still writes it.
+    put("Camera Roll/2026/10/IMG_20261006_101112.jpg", "2026-11-11 10:00:00", &jpeg(7, 800, 600, 1));
+    let mut last = vec![];
+    assert_eq!([settled(&p.d, &p.book, &mut last), settled(&p.d, &p.book, &mut last)], [false, true]);
+    let off = Place { d: Dirs { phone: false, ..p.d }, ..p };
+    assert_eq!((off.read(), off.waits().len()), (End::Done, 2));
+    let p = Place { d: Dirs { phone: true, ..off.d }, ..off };
+    assert_eq!((p.read(), p.waits().len(), settled(&p.d, &p.book, &mut last)), (End::Done, 3, false));
+    p.end();
+}
+
+#[test]
+fn what_he_deleted_stays_away_after_the_bin_is_empty() {
+    let p = Place::new("deleted");
+    fs::create_dir_all(&p.d.roll).unwrap();
+    for (i, n) in ["gone.jpg", "new.jpg"].iter().enumerate() { let f = p.d.roll.join(n); fs::write(&f, jpeg(i as u32 + 1, 800, 600, 1)).unwrap(); age(&f, "2026-10-05 10:11:12"); }
+    fs::create_dir_all(p.d.trash.join("2026-12-01")).unwrap();
+    fs::copy(p.d.roll.join("gone.jpg"), p.d.trash.join("2026-12-01/gone.jpg")).unwrap();
+    let p = Place { d: Dirs { phone: false, ..p.d }, ..p };
+    for _ in 0..2 { read::remember(&p.d, &p.book).unwrap(); }
+    fs::remove_dir_all(&p.d.trash).unwrap();
+    let p = p.again();
+    let p = Place { d: Dirs { phone: true, ..p.d }, ..p };
+    p.read();
+    assert_eq!(p.waits().len(), 1, "{:?}", p.waits());
     p.end();
 }
 
@@ -555,7 +636,7 @@ fn a_better_one_takes_the_place_of_the_old_one() {
     let p = Place::new("swap");
     let y = |n: &str| format!("{YEAR}/{n}");
     // The same picture, another one that only has its name and second, one with a film, one whose old file is held open, and a film with a photo of its name.
-    p.library("2019/2019-07/IMG_0001.jpg", "2019-07-01 10:00:00", &tiny(1));
+    p.library("2019/2019-07/IMG_0001.jpg", "2019-07-01 13:00:00", &tiny(1)); // its file has the hour of another country
     p.library("2019/2019-07/IMG_0002.jpg", "2019-07-02 10:00:00", &tiny(2));
     p.library("2019/2019-07/IMG_0003.jpg", "2019-07-03 10:00:00", &tiny(3));
     p.library("2019/2019-07/IMG_0004.jpg", "2019-07-04 10:00:00", &tiny(4));
@@ -574,42 +655,52 @@ fn a_better_one_takes_the_place_of_the_old_one() {
     ]);
     p.read();
     let rel = |n: u32| format!("2019/2019-07/IMG_000{n}.jpg");
-    let all: Vec<String> = (1..5).map(rel).collect();
     assert_eq!(p.waits()[..2], [format!("{0} = {0} sure larger", rel(1)), format!("{0} = {0} sure larger", rel(2))]);
-    let (n, before, after) = swap::sizes(&p.d, &lock(&p.book));
-    assert!(n == 4 && before == old.iter().map(|b| b.len() as u64).sum::<u64>() && after > before);
     // He gave the second one another colour since: the print is the same, and it is his work.
     let mut other = prints::tests::scene(2, 400, 300, 1);
     for px in other.chunks_exact_mut(3) { px[0] = px[0].saturating_sub(70); }
     fs::write(photo("IMG_0002.jpg"), prints::with_com(|| crate::pc::bin::jpeg(&other, 400, 300).unwrap())).unwrap();
     let own = fs::read(photo("IMG_0002.jpg")).unwrap();
-    let mut past = Pasts::default();
-    let things = moves::things(&lock(&p.book), &all).unwrap();
-    let looked = swap::compare(&p.d, &things, false);
     use std::os::windows::fs::OpenOptionsExt;
     let held = fs::OpenOptions::new().read(true).share_mode(1).open(photo("IMG_0004.jpg")).unwrap();
-    let went = swap::replace(&p.d, &mut lock(&p.book), &mut past, looked).unwrap();
+    let went = p.add("a");
     drop(held);
-    assert_eq!((went.went.n, went.doubt, went.went.left.as_str()), (2, 1, "1 of 4 stayed here. Another program has it open."));
+    assert_eq!((went.n, went.better, went.stayed, p.waits().len()), (5, 2, 0, 0));
     // Name, day and album stay, the film of the live photo came along, and the old ones wait in the bin of OneDrive.
-    assert_eq!(tree(&p.d.home.photos), ["2019/2019-07/IMG_0001.jpg", "2019/2019-07/IMG_0002.jpg", "2019/2019-07/IMG_0003.jpg", "2019/2019-07/IMG_0003.mov", "2019/2019-07/IMG_0004.jpg", "2019/2019-07/IMG_0005.jpg"]);
-    assert_eq!((prints::size_of(&photo("IMG_0001.jpg")), time_of(&photo("IMG_0001.jpg")), album() == was), (Some((1600, 1200)), "2019-07-01 10:00:00".into(), true));
+    assert_eq!(tree(&p.d.home.photos), ["2019/2019-07/IMG_0001.jpg", "2019/2019-07/IMG_0002 (2).jpg", "2019/2019-07/IMG_0002.jpg", "2019/2019-07/IMG_0003.jpg", "2019/2019-07/IMG_0003.mov", "2019/2019-07/IMG_0004 (2).jpg", "2019/2019-07/IMG_0004.jpg", "2019/2019-07/IMG_0005 (2).mp4", "2019/2019-07/IMG_0005.jpg"]);
+    assert_eq!((prints::size_of(&photo("IMG_0001.jpg")), time_of(&photo("IMG_0001.jpg")), album() == was), (Some((1600, 1200)), "2019-07-01 13:00:00".into(), true));
     assert!(fs::read(photo("IMG_0002.jpg")).unwrap() == own && fs::read(photo("IMG_0004.jpg")).unwrap() == old[3]);
     assert_eq!(tree(&p.d.trash).iter().filter(|f| f.ends_with(".jpg")).count(), 2);
-    // The one in doubt waits on the wall now, also after a restart. The film of the photo's name waits as it did.
-    let on_wall = |p: &Place| p.waits().iter().filter(|w| !w.contains("sure")).cloned().collect::<Vec<_>>();
-    assert_eq!(on_wall(&p), [format!("{0} = {0} larger", rel(2)), "2019/2019-07/IMG_0005.mp4".to_string()]);
+    // Not surely the same, or held open: they went beside it. All of it back, after a restart: every file is what it was.
     let p = p.again();
-    assert_eq!(on_wall(&p).len(), 2);
-    // Side by side he may say so himself.
-    let two = moves::things(&lock(&p.book), &[rel(2)]).unwrap();
-    let mine = swap::replace(&p.d, &mut lock(&p.book), &mut past, swap::compare(&p.d, &two, true)).unwrap();
-    assert_eq!((mine.went.n, mine.doubt, p.waits().len()), (1, 0, 2));
-    // Undo of both: every file is what it was, and the new ones wait again.
-    for n in [mine.went.undo, went.went.undo] { assert_eq!(p.back(&mut past, n), Ok(Undone::default())); }
+    assert_eq!(p.back("a"), (5, 0));
+    let waits = lock(&p.book).waiting().find(|t| t.rel.ends_with("IMG_0001.jpg")).unwrap().rel.clone();
+    assert_eq!((time_of(&p.d.wait.join(waits)), time_of(&p.d.home.photos.join(rel(1)))), ("2019-07-01 10:00:00".into(), "2019-07-01 13:00:00".into()), "each has its own time again");
     let photo = |n: u32| fs::read(p.d.home.photos.join(rel(n))).unwrap();
     assert!(photo(1) == old[0] && photo(2) == own && photo(3) == old[2] && p.waits().len() == 5);
     assert!(!p.d.home.photos.join("2019/2019-07/IMG_0003.mov").exists() && fs::read_to_string(p.d.home.albums.join("Sea.md")).unwrap() == was);
+    p.end();
+}
+
+#[test]
+fn an_old_one_that_went_meanwhile_does_not_mix_up_the_others() {
+    let p = Place::new("swap-gone");
+    let rel = |n: u32| format!("2019/2019-07/IMG_000{n}.jpg");
+    for n in 1..3 { p.library(&rel(n), &format!("2019-07-0{n} 10:00:00"), &tiny(n)); }
+    let two = fs::read(p.d.home.photos.join(rel(2))).unwrap();
+    p.zip(1, &[
+        (&format!("{YEAR}/IMG_0001.jpg"), &dated(&jpeg(1, 1600, 1200, 4), "2019-07-01 10:00:00")),
+        (&format!("{YEAR}/IMG_0002.jpg"), &dated(&jpeg(2, 1600, 1200, 4), "2019-07-02 10:00:00")),
+    ]);
+    p.read();
+    let all: Vec<Thing> = lock(&p.book).waiting().cloned().collect();
+    let better = swap::compare(&p.d, &all);
+    assert_eq!(better.len(), 2);
+    fs::remove_file(p.d.home.photos.join(rel(1))).unwrap();
+    let went = swap::replace(&p.d, &mut lock(&p.book), &better, &mut |_| Ok(()));
+    let bin = |k: &str| fs::read(p.d.trash.join(k)).unwrap();
+    assert_eq!((went.len(), prints::size_of(&p.d.home.photos.join(rel(2)))), (1, Some((1600, 1200))));
+    assert!(bin(&went[0].kept[0]) == two && !p.d.home.photos.join(rel(1)).exists());
     p.end();
 }
 
@@ -621,15 +712,14 @@ fn a_better_one_of_another_kind_keeps_its_albums() {
     crate::albums::add_in(&p.d.home.albums, "Sea", std::slice::from_ref(&old)).unwrap();
     p.zip(1, &[(&format!("{YEAR}/IMG_0001.jpg"), &dated(&jpeg(1, 1600, 1200, 4), "2019-07-01 10:00:00"))]);
     p.read();
-    assert_eq!(p.waits(), [format!("{rel} = {old} larger")], "another name: it only may be the same");
-    let mut past = Pasts::default();
-    let go = |past: &mut Pasts, seen| { let t = moves::things(&lock(&p.book), std::slice::from_ref(&rel)).unwrap(); swap::replace(&p.d, &mut lock(&p.book), past, swap::compare(&p.d, &t, seen)).unwrap() };
-    assert_eq!((go(&mut past, false).went.n, p.waits().len()), (0, 1), "never by itself");
-    let went = go(&mut past, true);
+    assert_eq!(p.waits(), [format!("{rel} = {old} larger")]);
     let items = || crate::albums::list_in(&p.d.home.albums)[0].items.clone();
-    assert_eq!((tree(&p.d.home.photos), items()), (vec!["2019/2019-07/My beach.jpg".to_string()], vec!["2019/2019-07/My beach.jpg".to_string()]));
-    assert_eq!(p.back(&mut past, went.went.undo), Ok(Undone::default()));
-    assert_eq!((tree(&p.d.home.photos), items(), p.waits().len()), (vec![old.clone()], vec![old.clone()], 1));
+    assert_eq!((p.add("a").better, tree(&p.d.home.photos), items()), (1, vec!["2019/2019-07/My beach.jpg".to_string()], vec!["2019/2019-07/My beach.jpg".to_string()]));
+    assert_eq!((p.back("a"), tree(&p.d.home.photos), items(), p.waits().len()), ((1, 0), vec![old.clone()], vec![old.clone()], 1));
+    // With the old one out of the bin for good the new one stays: else he had none.
+    p.add("b");
+    fs::remove_dir_all(&p.d.trash).unwrap();
+    assert_eq!((p.back("b"), tree(&p.d.home.photos).len(), p.waits().len()), ((0, 1), 1, 0));
     p.end();
 }
 

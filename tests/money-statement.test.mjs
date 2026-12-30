@@ -18,6 +18,9 @@ test("payments over two lines with a code before each, on two pages, with one ba
     ["2026-12-01", -300, "SO NORTH FUND MONTHLY"], ["2026-12-03", 18.5, "CR LAMP SHOP REFUND"],
   ]);
   assert.deepEqual([s.from, s.to, s.off, s.saver], ["2026-11-04", "2026-12-03", 0, false]);
+  // The balance after the newest payment, whichever way the paper goes.
+  assert.equal(s.end, 652.7);
+  assert.equal((await read("card")).end, null);
 });
 
 test("days without a year go over the end of one, and a name can start with a number", async () => {

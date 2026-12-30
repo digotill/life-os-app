@@ -4,7 +4,7 @@
   import type { Snippet } from "svelte";
   import { FIRST, STEP, grow } from "./grow";
 
-  let { title, count, line, open = false, children }: { title: string; count: number; line: string; open?: boolean; children: Snippet<[number]> } = $props();
+  let { title, count, line, open = false, children }: { title: string; count: number; line?: string; open?: boolean; children: Snippet<[number]> } = $props();
   // Its own state: `{open}` alone is set again with each new number, and shuts a group that was opened by hand.
   let shown = $state(false);
   $effect.pre(() => { shown = open; });
@@ -15,7 +15,7 @@
 
 <details bind:open={shown}>
   <summary onclick={() => (seen = true)}>
-    <span class="text"><span class="title">{title} <b>{count}</b></span><span class="line">{line}</span></span>
+    <span class="text"><span class="title">{title} <b>{count}</b></span>{#if line}<span class="line">{line}</span>{/if}</span>
     <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" /></svg>
   </summary>
   {#if seen}<div class="in">{@render children(built)}{#if built < count}<span class="next" use:grow={() => (built += STEP)}></span>{/if}</div>{/if}

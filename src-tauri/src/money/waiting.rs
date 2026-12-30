@@ -8,7 +8,7 @@ use base64::Engine;
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fs, path::{Path, PathBuf}, sync::Mutex};
 
-const LARGEST: u64 = 10 << 20;
+pub(super) const LARGEST: u64 = 10 << 20;
 
 /// `state`: `in`, Money has its payments, or `out`, not wanted. `account`: what the statement calls its account.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
@@ -23,7 +23,7 @@ pub struct BankFile { /// name and size: the same after it moved from Downloads 
     pub id: String, pub name: String }
 
 /// `2026-12-16_Statement (1).pdf`, `TransHist.csv`. Any other name is not opened.
-fn bank_name(name: &str) -> bool {
+pub(super) fn bank_name(name: &str) -> bool {
     let n = name.to_lowercase();
     match n.rsplit_once('.') {
         Some((stem, "pdf")) => stem.contains("statement"),
@@ -32,25 +32,26 @@ fn bank_name(name: &str) -> bool {
     }
 }
 
-fn found(folders: &[PathBuf]) -> Vec<(BankFile, PathBuf)> {
+pub(super) fn found(folders: &[PathBuf], fits: &dyn Fn(&str) -> bool) -> Vec<(BankFile, PathBuf)> {
     let mut out: Vec<(BankFile, PathBuf)> = vec![];
     for d in folders {
         for e in fs::read_dir(d).into_iter().flatten().flatten() {
             let (name, Ok(m)) = (e.file_name().to_string_lossy().into_owned(), e.metadata()) else { continue };
             let id = format!("{name}|{}", m.len());
-            if m.is_file() && m.len() > 0 && m.len() <= LARGEST && bank_name(&name) && out.iter().all(|(f, _)| f.id != id) { out.push((BankFile { id, name }, e.path())); }
+            if m.is_file() && m.len() > 0 && m.len() <= LARGEST && fits(&name) && out.iter().all(|(f, _)| f.id != id) { out.push((BankFile { id, name }, e.path())); }
         }
     }
     out.sort_by(|a, b| a.0.name.cmp(&b.0.name));
     out
 }
 
-/// Downloads itself, and the Money folder with the folders in it.
-fn folders() -> Vec<PathBuf> {
-    let money = crate::library::onedrive().join(r"01_Personal\Money");
-    let inside = fs::read_dir(&money).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir());
-    [crate::review::downloads(), money.clone()].into_iter().chain(inside).collect()
+/// A folder and the folders in it.
+pub(super) fn inside(d: &Path) -> Vec<PathBuf> {
+    let deeper = fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_dir());
+    [d.to_path_buf()].into_iter().chain(deeper).collect()
 }
+/// Downloads itself, and the Money folder with the folders in it.
+fn folders() -> Vec<PathBuf> { [crate::review::downloads()].into_iter().chain(inside(&crate::library::onedrive().join(r"01_Personal\Money"))).collect() }
 fn book() -> PathBuf { PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join(r"LifeOSDesktop\statements.json") }
 
 /// None when there is no book yet. One that cannot be read is an error: as an empty one it would offer old files again.
@@ -63,7 +64,7 @@ fn waiting_in(folders: &[PathBuf], book: &Path) -> R<Waiting> {
     let looks = looks_in(book)?;
     let first = looks.is_none();
     let looks = looks.unwrap_or_default();
-    Ok(Waiting { files: found(folders).into_iter().map(|(f, _)| f).filter(|f| !looks.contains_key(&f.id)).collect(), looks, first })
+    Ok(Waiting { files: found(folders, &bank_name).into_iter().map(|(f, _)| f).filter(|f| !looks.contains_key(&f.id)).collect(), looks, first })
 }
 
 fn said_in(book: &Path, more: Looks) -> R<()> {
@@ -81,7 +82,7 @@ pub fn money_waiting() -> R<Waiting> { waiting_in(&folders(), &book()) }
 /// What is in one of them, as base64. Only a file that `money_waiting` can name.
 #[tauri::command(async)]
 pub fn money_waiting_read(id: String) -> R<String> {
-    let (_, p) = found(&folders()).into_iter().find(|(f, _)| f.id == id).ok_or("This file is not there any more.")?;
+    let (_, p) = found(&folders(), &bank_name).into_iter().find(|(f, _)| f.id == id).ok_or("This file is not there any more.")?;
     Ok(base64::engine::general_purpose::STANDARD.encode(fs::read(p).map_err(|e| e.to_string())?))
 }
 

@@ -8,9 +8,10 @@
   import { focusLog } from "$lib/plan";
   import type { Session } from "$lib/plan-logic";
   import { habitList, todoList } from "$lib/plan-lists.svelte";
-  import { comingUp } from "./brief";
+  import { comingUp, firstCard } from "./brief";
+  import { cardOff } from "$lib/ui/edits.svelte";
   import { dayFile as day } from "./day.svelte";
-  import { did } from "./day-logic";
+  import { did, NIGHT } from "./day-logic";
   import { events, isTomorrow, timeOf } from "./events.svelte";
   import { notes } from "./kept.svelte";
   import { pageOn, type Summary } from "./overview";
@@ -21,7 +22,7 @@
   const load = () => {
     if (pageOn("/fitness")) readSessions().then((x) => (gym = x), () => {});
     if (pageOn("/plan/focus")) focusLog().then((x) => (minutes = x), () => {});
-    if (pageOn("/wellbeing/cleaning")) cleaning().then((x) => (jobs = x), () => {});
+    if (pageOn("/wellbeing/self-care")) cleaning().then((x) => (jobs = x), () => {});
   };
   $effect(() => {
     focus.saved;
@@ -39,17 +40,19 @@
     ...(sum?.journal_today ? ["Wrote in the journal"] : []),
   ]);
   const now = $derived(clock());
-  const next = $derived(comingUp(events.list, +now).find((e) => isTomorrow(e, now)));
+  /** The first card says already how tomorrow starts, or has it in its small lines. */
+  const said = $derived.by(() => { if (cardOff("overview", "now")) return []; const c = firstCard(events.list, +now, now.getHours() >= NIGHT && pageOn("/calendar")); return [...(c.pick ? [c.pick.ev.id] : []), ...c.rest.map((e) => e.id)]; });
+  const next = $derived.by(() => { const e = comingUp(events.list, +now).find((e) => isTomorrow(e, now)); return e && said.includes(e.id) ? undefined : e; });
   const births = $derived(upcomingBirthdays(sum?.births ?? [], today).filter((b) => b.days <= 7));
 </script>
 
-<section class="card did" data-tell="All that you did today, and it fills by itself.">
+<section class="card did">
   <h2>Done today</h2>
   {#if list.length}
     <ul class="scrolls">{#each list as t, i (i)}<li><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 8.5l2.6 2.5L12 5.5" /></svg>{t}</li>{/each}</ul>
   {:else}<p>Nothing yet. What you tick today stands here.</p>{/if}
   <div class="next">
-    {#if sum && !sum.journal_today}<a href="/journal">Write a line about today</a>{/if}
+    {#if sum && !sum.journal_today && pageOn("/journal")}<a href="/journal">Write a line about today</a>{/if}
     {#if next}<span>Tomorrow, {timeOf(next, now)}: {next.title}</span>{/if}
     {#each births as b, i (i)}<a href="/calendar/details#birthdays">{b.name} has a birthday {b.days === 0 ? "today" : b.days === 1 ? "tomorrow" : `in ${b.days} days`}</a>{/each}
   </div>

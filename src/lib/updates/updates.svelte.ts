@@ -11,14 +11,17 @@ import { flip } from "./topics";
 import { flipCountry } from "./countries";
 import type { CityWeather, Edition } from "./types";
 
+const READ = "updates.read";
+function seen(): string[] { try { return JSON.parse(localStorage.getItem(READ) ?? "[]"); } catch { return []; } }
+
 export const up = $state({
   day: pageDay(new Date()), // the day whose page is due: the window can stay open for days
   /** `undefined` until the file is read, `null` when no page was ever made. */
   page: undefined as Edition | null | undefined,
   next: null as Edition | null, // today's page, made while an older one is being read
   more: {} as Record<string, string[]>, // the four more lines of a story, not there until they are read
-  open: {} as Record<string, boolean>,
-  kept: {} as Record<string, boolean>,
+  read: seen(), // the stories he opened
+  kept: {} as Record<string, string>, // the notes made of stories: their files, "" while one is written
   less: [] as string[], // topics hidden here, before the engine's next page leaves them out
   weather: undefined as CityWeather[] | undefined,
   cities: [] as string[],
@@ -38,7 +41,7 @@ const fresh = (e: Edition | null | undefined) => !!e && e.date >= up.day;
 let asked = 0; // when today's page was asked for
 let reading = () => false; // the page says whether the user is in the middle of it
 
-/** An older page stays while it is being read; today's then waits behind a button. */
+/** An older page stays while a story of it is open; today's comes when that is shut. */
 function take(e: Edition | null) {
   const now = up.page;
   if (!e) { up.page ??= null; return; }
@@ -48,9 +51,10 @@ function take(e: Edition | null) {
   if (fresh(e)) up.late = false;
 }
 const asks = newest(); // the parts come fast one after the other: an older answer must not take the newest part off the page
+let unread = ""; // why the page could not be read: it goes when a later look reads it
 const read = () => {
   const last = asks();
-  return invoke<Edition | null>("updates_today").then((e) => { if (last()) take(e); }, (e) => { up.page ??= null; fail(e); });
+  return invoke<Edition | null>("updates_today", { opened: true }).then((e) => { if (!last()) return; if (unread && up.problem === unread) up.problem = ""; unread = ""; take(e); }, (e) => { up.page ??= null; fail(e); unread = up.problem; });
 };
 
 /** Starts today's page behind the scenes. */
@@ -66,11 +70,11 @@ export function tryAgain() { up.asked = true; make(); }
 
 /** The parts that were turned on and that this page never had: they are made now, and their places wait. */
 export const coming = () => (up.page && fresh(up.page) && !up.late && canMake() ? lacks(up.page, prefs.topics, prefs.newsCountries) : []);
-/** Saves the topics that are on, in their order. The page has them at once; one that is new is made now, without the rest. */
+/** Saves the topics that are on, in their order. The page has them at once, or a second press would not know of the first; one that is new is made now, without the rest. */
 export async function setTopics(on: string[]) {
   up.problem = "";
   const more = on.some((t) => !prefs.topics.includes(t));
-  try { await setPref("topics", on); } catch (e) { return fail(e); }
+  try { await Promise.all([setPref("likes", prefs.likes), setPref("topics", on)]); } catch (e) { return fail(e); }
   if (more && notDone(up.page, up.next, up.day, prefs.topics, prefs.newsCountries)) make();
 }
 export const follow = (id: string) => setTopics(flip(prefs.topics, id));
@@ -82,9 +86,11 @@ export async function followCountry(id: string) {
   try { await setPref("newsCountries", on); } catch (e) { return fail(e); }
   if (on.includes(id) && notDone(up.page, up.next, up.day, prefs.topics, prefs.newsCountries)) make();
 }
+/** Saves his feeds. Their lines come onto the page of today at once. */
+export async function setFeeds(on: string[]) { await setPref("feeds", on); if (on.length) await make(); }
 export function showNext() {
   if (!up.next) return;
-  Object.assign(up, { page: up.next, next: null, open: {} });
+  Object.assign(up, { page: up.next, next: null });
 }
 
 // ---- Weather and cities ----
@@ -139,7 +145,7 @@ export function watch(busy: () => boolean): () => void {
   const timer = setInterval(() => {
     turn();
     if (document.hidden || !waits() || Date.now() - asked > 15 * 6e4) return;
-    if (asked && !fresh(up.page) && Date.now() - asked > 9e4) up.late = true;
+    if (asked && !fresh(up.page) && Date.now() - asked > 5 * 6e4) up.late = true;
     read();
   }, 5000);
   const again = () => { turn(); read(); sky(); };
@@ -157,20 +163,19 @@ async function moreOf(id: string) {
   if (up.more[id]?.length) return;
   try { up.more[id] = (await invoke<string[]>("updates_more", { id })) ?? []; } catch { up.more[id] = []; }
 }
-const opening = new Set<string>(); // pressed, and its lines are on their way
-/** Opens a story or closes it. Its lines come from a file: a moment is enough, so it opens at its full height, and later than that
- *  bars hold the place. A second press in that moment takes the first one back. */
-export async function press(id: string) {
-  if (up.open[id] || opening.delete(id)) { up.open[id] = false; return; }
-  opening.add(id);
-  await Promise.race([moreOf(id), new Promise((r) => setTimeout(r, 120))]);
-  if (opening.delete(id)) up.open[id] = true;
+/** A story is opened: its lines are read, and it has its tick. */
+export function openStory(id: string) {
+  moreOf(id);
+  if (up.read.includes(id)) return;
+  up.read = [...up.read, id].slice(-120);
+  try { localStorage.setItem(READ, JSON.stringify(up.read)); } catch { /* the tick is gone with the window */ }
 }
+/** After a restart nothing is known of it here: the same story gives its old note again (`keep` in updates/mod.rs). */
 export async function keep(id: string) {
-  if (up.kept[id]) return;
+  if (id in up.kept) return;
   up.problem = "";
-  up.kept[id] = true;
-  try { await invoke("updates_keep", { id }); } catch (e) { delete up.kept[id]; fail(e); }
+  up.kept[id] = "";
+  try { up.kept[id] = await invoke<string>("updates_keep", { id }); } catch (e) { delete up.kept[id]; fail(e); }
 }
 
 /** Hides a topic for 30 days. Undo shows it again. */
@@ -191,5 +196,3 @@ export function lessOf(topic: string) {
 // ---- Links ----
 
 export const openLink = (url: string) => { up.problem = ""; if (/^https?:\/\//i.test(url)) invoke("open_link", { url }).catch(fail); };
-/** The maker's own program for the graphics driver. Only the laptop has it. */
-export const openDriver = () => { up.problem = ""; invoke("updates_driver").catch(fail); };

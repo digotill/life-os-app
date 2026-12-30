@@ -6,7 +6,7 @@
   let { cal }: { cal: CalendarStore } = $props();
 </script>
 
-<ul class="legend pane bare words" data-tell="Your calendars, each in its own colour." aria-label="Calendars">
+<ul class="legend pane bare words" aria-label="Calendars">
   {#each cal.calendars.filter((c) => !/^birthdays$/i.test(c.name)) as c (c.id)}
     <li><Swatches {c} name up /></li>
   {/each}

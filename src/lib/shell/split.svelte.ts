@@ -18,8 +18,7 @@ import { nowAt } from "$lib/moved";
 import { AREAS, PAGES, areaOf, subIndex } from "$lib/nav";
 import { countVisit } from "$lib/overview/visits";
 import { prefs } from "$lib/prefs.svelte";
-import { isOff } from "$lib/prefs-logic";
-import { areasNow } from "$lib/media/review.svelte";
+import { isOff, visibleAreas } from "$lib/prefs-logic";
 import { whole } from "./whole.svelte";
 import { clearFind } from "./find";
 import { halfCss } from "./half-css";
@@ -29,7 +28,7 @@ import type { Kept } from "./keep.svelte";
 import { LEAVE } from "./moves";
 import { notePage, readyPage } from "./ready";
 import { ownOf, readyOwn } from "./routes";
-import { Way, across, beside, cutOf, dropOf, fits, footOf, likeOf, limits, placeAt, pulled, rowScale, shutAt, type Pair, type Place, type Side, type Stand } from "./split-logic";
+import { Way, across, beside, cutOf, dropOf, fits, footOf, likeOf, limits, pastAt, placeAt, pulled, rowScale, shutAt, type Pair, type Place, type Shut, type Side, type Stand } from "./split-logic";
 import { passes } from "./strips";
 
 /** `state`: what is open in the page beside its address, such as a folder. */
@@ -57,7 +56,7 @@ export const routed = () => router.route().id ?? "";
 
 /** The tabs of the page at a path, when its name has more than one. */
 export function tabsFor(path: string) {
-  const area = areaOf(path), tabs = areasNow().find((a) => a.id === area?.id)?.subs ?? area?.subs ?? [];
+  const area = areaOf(path), tabs = visibleAreas(AREAS, [...prefs.hidden, ...prefs.away]).find((a) => a.id === area?.id)?.subs ?? area?.subs ?? [];
   return area && tabs.length > 1 ? { area, tabs } : undefined;
 }
 
@@ -100,15 +99,17 @@ class Split {
   /** How far each page was scrolled when it was left. */
   scrolls = new Map<string, number>();
   #side = false; // the menu is the sidebar
-  #may = true; // nothing else needs the whole window, such as the tutorial
+  #may = true; // nothing else needs the whole window
   #want = parseFloat(read("split.cut") ?? ""); // the chosen place: a small window may hold less of it
   #x: number | undefined; // the hand is there, and the next frame has not seen it yet
   #glides: { end: (there: boolean) => void } | undefined;
-  #shuts: { goes: Side; cut: number; places: Pair } | undefined; // a page closes: where the line and both pages stood then
+  #shuts: Shut | undefined; // a page closes: where the line and both pages stood then
   #more = new WeakMap<HTMLElement, number>(); // so much further down a page shows while the line moves, in its own px
   #last: Address | undefined; // the page before, or the one that was closed
+  #shut: Side = "right"; // the side that was closed last: the key for two pages fills it again
   #way = new Way<{ href: string; state: App.PageState }>();
   #n = 0;
+  #turned = -1e9; #both = false; #tells: ReturnType<typeof setTimeout> | undefined; // see `saved`
   #line: Promise<unknown> = Promise.resolve(); #turns: Promise<unknown> = Promise.resolve();
   #one = $state.raw<Kept>(); #two = $state.raw<Kept>();
   #a: HTMLElement | undefined; #b: HTMLElement | undefined;
@@ -161,6 +162,7 @@ class Split {
   #box(a: HTMLElement): HTMLElement {
     const b = a.cloneNode(false) as HTMLElement, m = a.querySelector("main")!.cloneNode(false) as HTMLElement;
     b.append(m);
+    m.style.cssText = ""; // the strip of the page it was copied from is not its own (strips.ts)
     m.setAttribute("aria-label", "The page beside it");
     m.classList.remove("passed"); passes(m);
     b.addEventListener("scroll", (e) => { if (e.target !== m) this.#two?.scrolled(e.target as Element); }, { capture: true, passive: true });
@@ -248,16 +250,16 @@ class Split {
       page is only scaled. Its height is laid out when the line stands: until then the page shows as far down as the smallest scale needs. */
   #lay() {
     if (!this.on || !this.#a || !this.#b) return;
-    const places = {} as Pair, bar = this.bar, [from, to] = limits(this.room);
+    const places = {} as Pair, bar = this.bar, [from, to] = limits(this.room), shuts = this.#shuts ?? pastAt(this.cut, this.room, this.high, bar);
     for (const [box, one] of [[this.#a, true], [this.#b, false]] as const) {
       const side: Side = one !== this.right ? "right" : "left", act = one !== this.second, kept = one ? this.#one : this.#two, at = one ? this.first() : this.at!;
-      const shut = this.#shuts && shutAt(side, this.#shuts.goes, this.cut, this.#shuts, this.room, this.high, bar), stays = shut && side !== this.#shuts!.goes;
+      const shut = shuts && shutAt(side, shuts.goes, this.cut, shuts, this.room, this.high, bar), stays = shut && side !== shuts.goes;
       const p = shut ?? placeAt(side, this.cut, this.room, this.high, bar);
       places[side] = stays ? { ...p, w: shut.seen } : p;
       const last = parseFloat(this.#styles.get(box)?.height ?? "") || p.h;
       // The one that stays when the other closes is laid out for the whole room at once, also in its height.
       const high = !this.held ? p.h : stays ? this.high + dropOf(bar) : last;
-      const most = !this.held ? high : stays ? Math.max(high, this.#shuts!.places[side].h) : placeAt(side, side === "left" ? from : to, this.room, this.high, bar).h;
+      const most = !this.held ? high : stays ? Math.max(high, shuts.places[side].h) : placeAt(side, side === "left" ? from : to, this.room, this.high, bar).h;
       this.#style(box, {
         ...this.#stand(p, high, !!tabsFor(at.url.pathname)),
         "clip-path": stays ? `inset(-40px ${p.w - shut.seen}px ${high - most}px -40px)` : p.under ? (side === "left" ? `inset(-40px ${p.under}px ${high - most}px -40px)` : `inset(-40px -40px ${high - most}px ${p.under}px)`) : "",
@@ -493,7 +495,7 @@ class Split {
   }
   /** Something to put beside a page when no other one was open yet. */
   #some(not: string) {
-    const was = read("split.last"), ok = (h: string | null): h is string => !!h && !isShut(new URL(h, location.origin)) && areaOf(h)?.id !== areaOf(not)?.id && !isOff(AREAS, prefs.hidden, h.replace(/[?#].*/, ""));
+    const was = nowAt(read("split.last") ?? ""), ok = (h: string) => !!h && !isShut(new URL(h, location.origin)) && areaOf(h)?.id !== areaOf(not)?.id && !isOff(AREAS, prefs.hidden, h.replace(/[?#].*/, ""));
     return [was, "/", "/calendar/week"].find(ok) ?? "/settings";
   }
   /** Closes the page of a side: the line glides over it, and the other one takes the whole room. */
@@ -512,6 +514,7 @@ class Split {
       if (!isShut(goes.url)) { this.#last = goes; keep("split.last", hrefOf(goes.url)); }
       this.at = undefined; this.on = false; this.second = false;
       this.closed = true;
+      this.#shut = side;
       await tick();
       this.closed = false;
       this.#tidy();
@@ -522,14 +525,27 @@ class Split {
   /** One key for both: the page before comes beside this one, or the half that is not active goes. */
   toggle() {
     // Each press turns round what the one before it did, so it waits for that.
-    return (this.#turns = this.#turns.then(() => this.#line).then(() => (this.on ? this.close(across(this.active)) : this.open(hrefOf(router.url()), "left"))).catch(() => {}));
+    return (this.#turns = this.#turns.then(() => this.#line).then(() => (this.on ? this.close(across(this.active)) : this.open(hrefOf(router.url()), across(this.#shut)))).catch(() => {}));
   }
   /** A press or the focus in a half makes it the active one. */
   act(second: boolean) {
     if (!this.on || this.second === second) return;
     this.second = second;
+    this.#turned = performance.now();
     this.#lay();
   }
+  /** Something was saved in one half. The other one may show the same file, such as Plan beside Overview, so it reads again when the hand rests.
+      Only after a press or a key: a page that saves something while it reads would go on for ever. */
+  saved = () => {
+    if (!this.on || !navigator.userActivation?.isActive) return;
+    const both = performance.now() - this.#turned < 700; // the press that made the other half active also ended a field in the first one
+    this.#both ||= both;
+    clearTimeout(this.#tells);
+    this.#tells = setTimeout(() => {
+      if (this.on) for (const p of this.#both ? [this.#one, this.#two] : [this.second ? this.#one : this.#two]) p?.looks();
+      this.#both = false;
+    }, 500);
+  };
   /** The line goes there by itself: a key, a double click, or a hand that let it go. `step`: a short way, as for an arrow key. */
   move(cut: number, step = false) {
     this.#want = cut;

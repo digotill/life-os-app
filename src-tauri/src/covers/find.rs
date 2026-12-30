@@ -31,7 +31,7 @@ pub struct Found {
 }
 
 /// The places these pictures come from. They are told that Life OS asks.
-pub(super) const OPEN: [&str; 7] = ["static.tvmaze.com/", "s4.anilist.co/", "upload.wikimedia.org/", "thumb.wikimedia.org/", "covers.openlibrary.org/", "th.wallhaven.cc/", "w.wallhaven.cc/"];
+pub(super) const OPEN: [&str; 8] = ["api.openverse.org/", "static.tvmaze.com/", "s4.anilist.co/", "upload.wikimedia.org/", "thumb.wikimedia.org/", "covers.openlibrary.org/", "th.wallhaven.cc/", "w.wallhaven.cc/"];
 
 type Source = fn(&str, &str) -> R<Vec<Hit>>;
 
@@ -56,13 +56,15 @@ pub fn find(title: &str, kind: &str, wide: bool) -> R<Found> {
         all.into_iter().map(|t| t.join().unwrap_or_else(|_| Err("The search stopped.".into()))).collect()
     });
     let mut found = gather(got, wide)?;
-    if kind == "game" && wide && found.best.is_none() {
+    // The top of a page is wider than a small picture: a film or a series with only that looks on, and keeps it when nothing better comes.
+    let watch = ["movie", "show", "series", "anime"].contains(&kind);
+    if wide && (kind == "game" && found.best.is_none() || watch && found.best.as_ref().is_none_or(|h| h.w < 1600)) {
         match wallhaven(&title, kind, true) {
-            Ok(hits) => found.best = hits.into_iter().find(|h| h.h >= 300).map(|h| Hit { sure: true, ..h }),
+            Ok(hits) => found.best = hits.into_iter().find(|h| h.h >= 300).map(|h| Hit { sure: true, ..h }).or(found.best),
             Err(_) => found.all = false,
         }
         if found.best.is_none() {
-            match brave::game(&title) {
+            match brave::wide(&title, kind) {
                 Some(Ok(hit)) => found.best = hit,
                 Some(Err(_)) => found.all = false,
                 None => {} // no key
@@ -103,12 +105,12 @@ fn name_year(s: &str) -> (String, u32) {
     }
     (norm(&out), year_in(&inside))
 }
-fn year_in(s: &str) -> u32 {
+pub(super) fn year_in(s: &str) -> u32 {
     s.split(|c: char| !c.is_ascii_digit()).filter(|w| w.len() == 4).filter_map(|w| w.parse().ok()).find(|y| (1900..2100).contains(y)).unwrap_or(0)
 }
 /// Whether `has`, of `year` (0 when nobody says), is the title that was asked for. The names must be the same, and so must the years
 /// when both say one; two countries can be a year apart. "Heat 1995" is a file's name for Heat, but "Blade Runner 2049" is a name.
-fn same(asked: &str, has: &str, year: u32) -> bool {
+pub(super) fn same(asked: &str, has: &str, year: u32) -> bool {
     let ((want, when), (name, there)) = (name_year(asked), name_year(has));
     let year = if there > 0 { there } else { year };
     if want.is_empty() || name.is_empty() { return false; }
@@ -127,7 +129,7 @@ pub(super) fn get_as(who: &'static str, file: &str, gap: u64, url: &str, ask: &[
         .query_pairs(ask.iter().copied()).header("User-Agent", UA).header("Accept", "application/json").call())?;
     read(who, &t)
 }
-fn read(who: &str, text: &str) -> R<Value> { serde_json::from_str(text).map_err(|_| no_list(who)) }
+pub(super) fn read(who: &str, text: &str) -> R<Value> { serde_json::from_str(text).map_err(|_| no_list(who)) }
 pub(super) fn no_list(who: &str) -> String { format!("{who} gave no list. Try again later.") }
 
 pub(super) fn rest(who: &'static str, gap: u64) {
@@ -257,7 +259,7 @@ fn on_map(v: &Value) -> R<bool> {
     Ok(pages.iter().any(|p| p["coordinates"].as_array().is_some_and(|c| !c.is_empty())))
 }
 /// Whether the short line under a page's name speaks of a title of this kind, and not of the people who made one.
-fn about(line: &str, kind: &str) -> bool {
+pub(super) fn about(line: &str, kind: &str) -> bool {
     let words: &[&str] = match kind {
         "movie" => &["film"], "show" | "series" => &["television", "tv", "series", "sitcom"], "game" => &["game"],
         "comic" | "read" => &["comic", "comics", "graphic", "manga", "webcomic"], "watch" => &["film", "television", "tv", "series", "sitcom", "anime"], _ => return true,
@@ -272,7 +274,7 @@ fn about(line: &str, kind: &str) -> bool {
 
 type Words = fn(&str, &str, bool) -> R<Vec<Hit>>;
 /// The sources that take free words, by the name the page asks them with, in the order of the picker. A new one goes in this list.
-const WEB: [(&str, Words); 3] = [("brave", brave::words_of), ("wallhaven", wallhaven), ("commons", super::commons::words_of)];
+const WEB: [(&str, Words); 4] = [("brave", brave::words_of), ("wallhaven", wallhaven), ("commons", super::commons::words_of), ("openverse", super::openverse::words_of)];
 
 pub fn web(source: &str, words: &str, kind: &str, wide: bool) -> R<Vec<Hit>> {
     let words = clean(words, 140);

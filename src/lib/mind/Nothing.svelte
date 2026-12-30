@@ -2,10 +2,10 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import Art from "$lib/art/Art.svelte";
-  let { art, text, tell, children }: { art: string; text: string; tell: string; children?: Snippet } = $props();
+  let { art, text, children }: { art: string; text: string; children?: Snippet } = $props();
 </script>
 
-<section class="none rise" data-tell={tell}>
+<section class="none rise">
   <Art name="empty/{art}" width={200} />
   <p>{text}</p>
   {@render children?.()}

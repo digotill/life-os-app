@@ -15,8 +15,9 @@ import { shownCals } from "../prefs-logic";
 import { saving } from "../run";
 import { colored } from "./colors";
 import { home, own } from "./home.svelte";
-import { colorId, sorter } from "./kinds";
+import { calsOf, colorId, sorter } from "./kinds";
 import { counted, goes, goneWords, type Gone, type Repeat } from "./repeat";
+import { dayAhead } from "./there";
 import type { Cal, Draft } from "./EventPopover.svelte";
 import type { Person } from "../life/life";
 
@@ -37,6 +38,9 @@ export function toDraft(ev: Ev): Draft {
 export const newDraft = (calendar_id: string, date: Date, s: number, e: number): Draft => ({ id: null, calendar_id, title: "", date: midnight(date), s, e, allDay: false, days: 1, location: "", note: "" });
 
 export function fromDraft(d: Draft): Ev {
+  const start = atMinutes(d.date, d.s), end = atMinutes(d.date, d.e);
+  // The night summer time begins has no 01:00 to 02:00: it is 02:00 to 03:00 then, and not nothing.
+  if (d.e > d.s && end <= start) end.setTime(+start + (d.e - d.s) * 60_000);
   return {
     id: d.id ?? "",
     calendar_id: d.calendar_id,
@@ -44,8 +48,8 @@ export function fromDraft(d: Draft): Ev {
     location: d.location,
     note: d.note ?? "",
     all_day: d.allDay,
-    start: d.allDay ? ymd(d.date) : atMinutes(d.date, d.s).toISOString(),
-    end: d.allDay ? ymd(addDays(d.date, d.days)) : atMinutes(d.date, d.e).toISOString(),
+    start: d.allDay ? ymd(d.date) : start.toISOString(),
+    end: d.allDay ? ymd(addDays(d.date, d.days)) : end.toISOString(),
   };
 }
 
@@ -62,9 +66,29 @@ function remember(from: Date, to: Date, events: Ev[]) {
   loaded.length = Math.min(loaded.length, 6); // shortcut: a few month grids at most; plenty for tab switches
 }
 
+/** What a load reads for a view from one day to another: the whole month grid, and at least five weeks ahead, so the copy kept for offline covers a long trip. */
+const wideOf = (from: Date, to: Date): [Date, Date] => [monthRange(from)[0], new Date(Math.max(+monthRange(to)[1], +addDays(midnight(new Date()), 35)))];
+const read = (cals: Cal[], [from, to]: [Date, Date]) => invoke<Ev[]>("calendar_events", { calendars: cals.map((c) => c.id), from: from.toISOString(), to: to.toISOString() });
+
+/** Once after a start, in an idle moment: this month from the user's own files, so the first opening of Calendar has its events from the beginning
+    and nothing comes in after the page has glided in. Google is not asked for it. */
+export async function readyEvents() {
+  if (lastCals || !(await own())) return;
+  const now = midnight(new Date()), wide = wideOf(now, now), cals = await invoke<Cal[]>("calendar_list"), got = await read(cals, wide);
+  if (lastCals) return; // the page was faster
+  lastCals = cals;
+  remember(...wide, got);
+}
+
 /** What is saved beside the title, the times and the place; null when that is nothing. */
 const asked = (note: string | null | undefined, r: Repeat, isNew = false, noteWas: string | null = null) =>
   note == null && !r.every && !isNew ? null : { note: note ?? null, note_was: noteWas, repeat: r.every || null, until: r.until || null, zone: Intl.DateTimeFormat().resolvedOptions().timeZone };
+
+/** A day of the page as the file of the event counts it (`back`: the other way), only once the events are in Life OS. */
+const inFile = (iso: string, e: Pick<Ev, "zone" | "start"> | undefined, back = false) => {
+  const n = home.own && e ? dayAhead(e.zone, e.start) : 0;
+  return iso && n ? ymd(addDays(parseTime(iso, true), back ? -n : n)) : iso;
+};
 
 type Which = { calendarId: string; id: string };
 /** The ticket counted to an event that is gone. */
@@ -182,9 +206,7 @@ export class CalendarStore {
       const cals = await invoke<Cal[]>("calendar_list");
       if (n !== this.#loads) return;
       this.#all = cals;
-      // Reach at least 5 weeks ahead, so the copy kept for offline covers a long trip.
-      const wide = [monthRange(from)[0], new Date(Math.max(+monthRange(to)[1], +addDays(midnight(new Date()), 35)))];
-      const got = await invoke<Ev[]>("calendar_events", { calendars: cals.map((c) => c.id), from: wide[0].toISOString(), to: wide[1].toISOString() });
+      const wide = wideOf(from, to), got = await read(cals, wide);
       await swapDone(); // data that lands mid-swap would render inside it
       if (n !== this.#loads) return;
       fresh = true;
@@ -249,8 +271,8 @@ export class CalendarStore {
   });
 
   colorOf = (id: string) => this.coloured.find((c) => c.id === id)?.color ?? "var(--accent)";
-  /** The colour of an event: the one picked for its kind, else that of a birthday or of its calendar. */
-  tint = (ev: Ev) => { const k = this.kindOf(ev); return (k && prefs.calColors[colorId(k)]) || (k === "birthdays" ? "var(--gold)" : this.colorOf(ev.calendar_id)); };
+  /** The colour of an event: the one of its kind, else that of a birthday or of its calendar. Work and lessons have the colour of their calendar once there is one. */
+  tint = (ev: Ev) => { const k = this.kindOf(ev), own = k ? calsOf(k, this.coloured) : []; if (own.length) return (own.find((c) => c.id === ev.calendar_id) ?? own[0]).color; return (k && prefs.calColors[colorId(k)]) || (k === "birthdays" ? "var(--gold)" : this.colorOf(ev.calendar_id)); };
   /** A band and a birthday have their own colour; a one-day event keeps its calendar's. */
   runColor = (r: Run<Ev>) => (r.band && r.kind !== "birthday" ? r.tone : this.tint(r.events[0]));
   /** The names and birthdays of people.md, read again. */
@@ -263,7 +285,7 @@ export class CalendarStore {
   birthday = $state.raw<{ p: Person | null; by: Element; day?: () => void } | null>(null);
   /** A birthday of people.md is no event: its small form opens. A paper opens its page. True when it was one. */
   openPerson = (ev: Ev, by: Element, day?: () => void) => {
-    if (ev.calendar_id === "papers") { goto("/plan/documents"); return true; }
+    if (ev.calendar_id === "papers") { goto("/photos/albums/documents"); return true; }
     if (ev.calendar_id !== "people") return false;
     const p = this.person(ev);
     if (p) this.birthday = { p, by, day };
@@ -322,7 +344,7 @@ export class CalendarStore {
    *  days after it along. `saved` gets the event as it is now. */
   update = async (id: string, next: Ev, more: Repeat = { every: "", until: "" }, later = false, saved?: (e: Ev) => void) => {
     if (this.offline) return this.cantEdit();
-    const before = this.events.find((x) => x.id === id)!;
+    const before = this.every.find((x) => x.id === id)!; // Details also changes what is switched off
     const changed = <K extends keyof Ev>(k: K) => (next[k] !== before[k] ? next[k] : null);
     // The file says "+00:00" and the card "Z": by the moment, or a new title would also send old times.
     const moved = (a: string, b: string) => a !== b && Date.parse(a) !== Date.parse(b);
@@ -378,11 +400,12 @@ export class CalendarStore {
     if (!series) how = "one";
     const before = this.#list, off = (x: Ev) => goes(x, ev, how), of = (id: string) => ({ calendarId: ev.calendar_id, id });
     let all: Which[] = [of(how === "all" ? series : ev.id)], n = 1, kept = "";
-    const stretch = typeof how === "string" ? null : { ...of(series), from: how[0], to: how[1] };
+    let stretch = typeof how === "string" ? null : { ...of(series), from: how[0], to: how[1] };
     if (stretch) {
       const days = await this.daysOf(ev, stretch.from, stretch.to).catch((e) => { this.say(String(e)); return []; });
       if (!days.length) return;
       [all, n] = [days.map((x) => of(x.id)), days.length];
+      stretch = { ...stretch, from: inFile(stretch.from, days[0]), to: inFile(stretch.to, days[0]) };
     }
     const last = how === "later" && !mine; // Google: the repeat gets another last day, once the bar is gone
     const left = await this.#write<string | null | void>(
@@ -408,38 +431,46 @@ export class CalendarStore {
   };
 
   /** The days a repeat rests, as first and last day. */
-  pauses = (d: Draft) => invoke<[string, string][]>("calendar_pauses", { calendarId: d.calendar_id, id: d.series });
+  pauses = (d: Draft) => invoke<[string, string][]>("calendar_pauses", { calendarId: d.calendar_id, id: d.series }).then((l) => l.map(([a, b]): [string, string] => [inFile(a, d.from, true), inFile(b, d.from, true)]));
   /** The days from today on that were taken out one by one, each with the id that brings it back. */
-  leftOut = (d: Draft) => invoke<[string, string][]>("calendar_left_out", { calendarId: d.calendar_id, id: d.series });
+  leftOut = (d: Draft) => invoke<[string, string][]>("calendar_left_out", { calendarId: d.calendar_id, id: d.series }).then((l) => l.map(([a, id]): [string, string] => [inFile(a, d.from, true), id]));
   /** Brings a rest of a repeat back, or with `id` one day that was taken out. The bar takes that back. */
   back = async (d: Draft, from: string, to: string, id = "") => {
     const at = { calendarId: d.calendar_id };
     const set = (on: boolean) => {
       loaded.length = 0;
-      return id ? invoke(on ? "calendar_undelete" : "calendar_delete", { ...at, id }) : invoke(on ? "calendar_pause_off" : "calendar_pause", { ...at, id: d.series, from, to });
+      return id ? invoke(on ? "calendar_undelete" : "calendar_delete", { ...at, id }) : invoke(on ? "calendar_pause_off" : "calendar_pause", { ...at, id: d.series, from: inFile(from, d.from), to: inFile(to, d.from) });
     };
     if (await this.#write(() => {}, () => {}, () => set(true), () => (this.stale = true))) offerBack("Back in the calendar:", mark(d.title).name, () => set(false));
   };
 
   /** The rule of a repeating event, "" when it cannot be read now. */
-  rule = (d: Draft) => (d.series ? invoke<string>("calendar_repeat", { calendarId: d.calendar_id, id: d.series }).catch(() => "") : Promise.resolve(""));
+  rule = (d: Draft) => (d.series ? invoke<string>("calendar_repeat", { calendarId: d.calendar_id, id: d.series }).then((r) => (home.own ? r.replace(/(?<=UNTIL=)(\d{4})(\d\d)(\d\d)$/, (_, y, m, day) => inFile(`${y}-${m}-${day}`, d.from, true).replaceAll("-", "")) : r), () => "") : Promise.resolve(""));
 
   /** The last day of a repeat, "" for none. Its days come back with the load after it. */
   #end = (calendarId: string, id: string, until: string) =>
     this.#write(() => {}, () => {}, () => invoke("calendar_repeat_end", { calendarId, id, until }), () => (this.stale = true));
 
+  /** What he just added shows: its calendar and its kind are switched on. */
+  #show = (e: Ev) => {
+    const k = this.kindOf(e), on = (e: unknown) => this.say(String(e));
+    if (k && prefs.kindsOff.includes(k)) setPref("kindsOff", prefs.kindsOff.filter((x) => x !== k)).catch(on);
+    if (prefs.calOff.includes(e.calendar_id)) setPref("calOff", prefs.calOff.filter((x) => x !== e.calendar_id)).catch(on);
+  };
+
   /** Creates or updates from the popover; false when it was not saved. An edit of an event a reload took away adds it again. */
   save = async (d: Draft) => {
     // A note typed into a card of the saved copy waits for the answer: the event may have got another one since.
     if (d.from && this.#loading && (d.note ?? "") !== (d.from.note ?? "")) await this.#reading;
-    const before = d.id ? this.events.find((x) => x.id === d.id) : null;
-    const more = { every: d.series ? "" : (d.repeat ?? ""), until: d.until ?? "" } as Repeat;
-    if (!before) return this.create(fromDraft(d), more);
+    const before = d.id ? this.every.find((x) => x.id === d.id) : null;
+    const clock = { zone: d.allDay ? "" : d.from?.zone, start: fromDraft(d).start };
+    const more = { every: d.series ? "" : (d.repeat ?? ""), until: inFile(d.until ?? "", clock) } as Repeat;
+    if (!before) { const made = fromDraft(d), ok = await this.create(made, more); if (ok) this.#show(made); return ok; }
     // The card gives a title without blanks at the ends, which is no change.
     const next = d.from ? onto(fromDraft(toDraft({ ...d.from, title: d.from.title.trim() })), fromDraft(d), before) : fromDraft(d);
     // The last day goes to the repeat that this day is in now: `later` can have cut it in two.
     let at = { cal: before.calendar_id, id: d.series ?? "" };
     const ok = await this.update(before.id, next, more, !!d.series && !!d.later, (e) => { if (d.later) at = { cal: e.calendar_id, id: e.recurring_id || at.id }; });
-    return ok && d.series && d.ends !== undefined ? this.#end(at.cal, at.id, d.ends) : ok;
+    return ok && d.series && d.ends !== undefined ? this.#end(at.cal, at.id, inFile(d.ends, clock)) : ok;
   };
 }

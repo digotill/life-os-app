@@ -56,7 +56,7 @@ async function tab(width, height, seed) {
   return { c, ev, show, end: () => { hands.delete(sessionId); return call("Target.disposeBrowserContext", { browserContextId }); } };
 }
 async function run(menu, size, list) {
-  const { ev, show, end } = await tab(...SIZES[size], { prefs: JSON.stringify({ menu, morning: false }) });
+  const { ev, show, end } = await tab(...SIZES[size], { prefs: JSON.stringify({ menu }) });
   for (const { route, half } of list) {
     try {
       const other = route.startsWith("/money") ? "/notes" : "/money", [first, second] = half === "right" ? [other, route] : [route, other];
@@ -109,7 +109,7 @@ async function openAll(list) {
   for (const one of list) {
     const { at, again, w: [name, , page, open, sel, { whole = false, frame = false, flows = false, loose = false, ls = {}, prefs = {}, other = "/journal/reset" } = {}] } = one;
     const [width, height, cut] = AT[at], side = cut === undefined ? "one" : at === "left" ? "left" : "right";
-    const t = await tab(width, height, { prefs: JSON.stringify({ menu: "side", morning: false, ...prefs }), ...(cut ? { "split.cut": String(cut) } : {}), ...ls }), where = `${name}, ${at}`;
+    const t = await tab(width, height, { prefs: JSON.stringify({ menu: "side", ...prefs }), ...(cut ? { "split.cut": String(cut) } : {}), ...ls }), where = `${name}, ${at}`;
     try {
       const rest = page === other ? "/plan/focus" : other;
       if (!(await t.show(400, ...(side === "one" ? [page] : side === "left" ? [page, rest] : [rest, page])))) throw new Error("two pages did not open");

@@ -44,6 +44,18 @@ function opened(prog: Record<string, Prog>, began: number) {
   return (e: Item) => (prog[e.rel]?.done || (prog[e.rel]?.pos ?? 0) >= began ? order.get(e.rel)! : -1);
 }
 
+/** Where he is in a title: the file he opened last with his place in it, "" for one he never opened. */
+export function lastPlace(items: Item[], prog: Record<string, Prog>, began: number, when = opened(prog, began)) {
+  const e = items.reduce<Item | undefined>((m, e) => (when(e) >= 0 && (!m || when(e) > when(m)) ? e : m), undefined), p = e && prog[e.rel];
+  return p ? `${p.rel} · ${p.pos}${p.done ? " · done" : ""}` : "";
+}
+/** Says of the files of a title whether he took it off at the place where he still is. `off`: those places. */
+export function offAt(prog: Record<string, Prog>, began: number, off: string[]): (items: Item[]) => boolean {
+  if (!off.length) return () => false;
+  const all = new Set(off), when = opened(prog, began);
+  return (items) => all.has(lastPlace(items, prog, began, when));
+}
+
 /** The item a Continue button opens: the one he stopped in, or the next after the one he finished last; else the first not done, else the first. */
 export function resumeIndex<T extends Item>(items: T[], prog: Record<string, Prog>, began = 5, can: (e: T) => boolean = () => true) {
   const when = opened(prog, began), open = (e: T) => !prog[e.rel]?.done && can(e);
@@ -88,6 +100,15 @@ export function hours(sec: number) {
 /** The chapters that count: one that the app cannot open is never read, so with it no series would ever be finished. */
 export const counted = <T extends { kind: string }>(items: T[]) => (items.some((e) => e.kind !== "cbr") ? items.filter((e) => e.kind !== "cbr") : items);
 
+/** Only those he began and has not finished, the last one opened first, each with the file that goes on. `seen` ones are finished.
+    Each file once: a video can stand in a channel and in two of its playlists, and a row with one key twice leaves the whole page empty. */
+export function begunNow<T extends { name: string; items: (Item & { bad?: string })[] }>(titles: T[], prog: Record<string, Prog>, began: number, seen: (name: string) => boolean = () => false): { title: T; at: number }[] {
+  const one = opened(prog, began), when = (t: T) => Math.max(-1, ...t.items.map(one));
+  const files = new Set<string>(), first = (rel: string) => !files.has(rel) && !!files.add(rel);
+  return titles.filter((t) => when(t) >= 0 && !(t.items.length === 1 && seen(t.name)) && t.items.some((e) => !prog[e.rel]?.done && !e.bad))
+    .sort((a, b) => when(b) - when(a)).map((title) => ({ title, at: resumeIndex(title.items, prog, began, (e) => !e.bad) })).filter(({ title, at }) => first(title.items[at].rel));
+}
+
 /** The titles he began and has not finished first, the last one opened on top. The rest keep their order. */
 export function begunFirst<T extends { items: Item[] }>(titles: T[], prog: Record<string, Prog>, began: number): T[] {
   const when = opened(prog, began);
@@ -99,9 +120,9 @@ export function begunFirst<T extends { items: Item[] }>(titles: T[], prog: Recor
 export const startPage = (p: Prog | undefined, count: number) => (!p || (p.done && p.pos >= count) ? 0 : Math.min(Math.max(p.pos - 1, 0), count - 1));
 
 /** Grid sizes: the target row height in px. */
-/** Two lists of files that say the same: then the page draws nothing again. With 29,000 photos this is far quicker than to compare them as text. */
+/** Two lists of files that say the same: then the page draws nothing again. With 30,000 photos this is far quicker than to compare them as text. */
 export const sameFiles = <T extends { path: string; key: string; thumb: string; cloud: boolean }>(a: T[], b: T[]) =>
-  a.length === b.length && a.every((c, i) => c.path === b[i].path && c.key === b[i].key && c.thumb === b[i].thumb && c.cloud === b[i].cloud);
+  a === b || (a.length === b.length && a.every((c, i) => c.path === b[i].path && c.key === b[i].key && c.thumb === b[i].thumb && c.cloud === b[i].cloud));
 /** What another look at the photos found, against the list the page has: first `gone` leaves it, then each of `came` goes to its place. */
 export type Few<C, F> = { mark: string; gone: string[]; came: [number, C][]; review: F[] };
 export function patched<C extends { path: string }, F, P extends { library: C[]; review: F[]; mark?: string }>(had: P, few: Few<C, F>): P {
@@ -131,13 +152,16 @@ export const sortOf = (v: unknown, clips: boolean): Sort => (SORTS.some(([id]) =
 /** When it was made: the date the recorder wrote in the name, else the file time. */
 export const clipDate = (c: { name: string; mtime: number }) => stampOf(c.name) ?? c.mtime;
 
+const ABC = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" }); // one for all: localeCompare makes a new one at each compare
 /** A sorted copy. `len` maps a clip key to seconds; a clip with no known length goes last. */
 export function sortClips<T extends { key: string; game: string; name: string; size: number; mtime: number }>(list: T[], by: Sort, len: Record<string, number> = {}) {
-  const says = new Map(list.map((c) => [c, { at: clipDate(c), name: clipName(c) }])); // read once each, not at every compare
-  const nm = (a: T, b: T) => says.get(a)!.name.localeCompare(says.get(b)!.name, undefined, { numeric: true, sensitivity: "base" });
+  // Read once each, not at every compare, and a name only when it is asked: reading 200,000 of them takes a second.
+  const at = new Map(by === "new" || by === "old" ? list.map((c) => [c, clipDate(c)]) : []), names = new Map<T, string>();
+  const name = (c: T) => { let n = names.get(c); if (n === undefined) names.set(c, (n = clipName(c))); return n; };
+  const nm = (a: T, b: T) => ABC.compare(name(a), name(b));
   const cmp: Record<Sort, (a: T, b: T) => number> = {
-    new: (a, b) => says.get(b)!.at - says.get(a)!.at,
-    old: (a, b) => says.get(a)!.at - says.get(b)!.at,
+    new: (a, b) => at.get(b)! - at.get(a)!,
+    old: (a, b) => at.get(a)! - at.get(b)!,
     len: (a, b) => (len[b.key] ?? -1) - (len[a.key] ?? -1),
     size: (a, b) => b.size - a.size,
     name: nm,
@@ -173,3 +197,7 @@ export function barAt(top: number, page: number, screen: number, long: number, l
 }
 /** How far the page is scrolled when the bar, `h` high, is pulled to `y`. */
 export const scrollFor = (y: number, h: number, page: number, screen: number, long: number) => (long > h ? Math.max(0, Math.min(1, y / (long - h))) * (page - screen) : 0);
+
+export type Sponsor = { from: number; to: number; of: number };
+/** The sponsor that plays at `now`. One that was marked in a longer or shorter cut of the video stands in the wrong place: none. */
+export const sponsorAt = (l: Sponsor[], now: number, length: number) => l.find((p) => now >= p.from - 0.5 && now < p.to - 1 && (!p.of || !(length > 0) || Math.abs(p.of - length) <= 2));

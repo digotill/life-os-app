@@ -1,6 +1,7 @@
 // Debounced saves that run one at a time, so a slow write never overlaps the next and a new note is made once.
 import { beforeNavigate } from "$app/navigation";
 import { here, leaves, shows, type Kept } from "$lib/shell/keep.svelte";
+import { selfSaving } from "$lib/shell/typed";
 import { undo } from "$lib/undo.svelte";
 
 // What holds typed text that may not be in its file yet: a saver with an edit, of any page, and an open row editor with the page it is on.
@@ -37,6 +38,8 @@ export function autosave(save: () => Promise<unknown>, ms = 700, most = 5000) {
   });
   const self = {
     queue() {
+      const field = typeof document === "undefined" ? null : document.activeElement;
+      if (field) selfSaving.add(field);
       held.set(flush, undefined);
       const now = Date.now();
       first ||= now;

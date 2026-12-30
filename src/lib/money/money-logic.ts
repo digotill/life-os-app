@@ -5,12 +5,16 @@ import { fmtNum } from "../fmt.ts";
 /** `cur` is "R$" for a line in reais. Such a line is listed, but no sum has it: there is no rate for that day. */
 /** `guess`: nobody said this label. `own`: the label is for this line alone, not for its place. `twice`: a second copy, in no sum.
     `maybe`: it looks like one, and these are the days of all that do (twice.rs). */
-export type Tx = { line: number; raw: string; date: string; amount: number; desc: string; cat: string; cur?: string; guess?: boolean; own?: boolean; twice?: boolean; maybe?: string };
+export type Tx = { line: number; raw: string; date: string; amount: number; desc: string; cat: string; cur?: string; guess?: boolean; own?: boolean; twice?: boolean; maybe?: string; /** no account and no statement has it */ cash?: boolean };
 export type Income = { line: number; raw: string; name: string; amount: number; every: string; next: string };
-export type Bill = { line: number; raw: string; name: string; amount: number; day: number; group: string };
+export type Bill = { line: number; raw: string; name: string; amount: number; day: number; group: string;
+  /** how often, when that is not each month, and a day on which it comes */ every?: string; next?: string; /** the bank writes it like this */ words?: string };
 export type Cat = { line: number; raw: string; name: string; amount: number };
 /** What the user said about a payment that comes back, on `date`. For a trial that is its last day. */
 export type Back = { line: number; raw: string; name: string; what: string; date: string };
+/** What comes in, from year.rs: typed in the plan, or `found` in the lines. `last`: when it came last. */
+export type Earn = { name: string; amount: number; every: string; next: string; year: number; found: boolean; last: string };
+export type Year = { list: Earn[]; total: number; /** a twelfth: the most a month may cost */ month: number };
 export type Plan = { income: Income[]; bills: Bill[]; plan: Cat[]; savings: number; back: Back[] };
 /** the user's own Cashflow.xlsx. `months` says which month stands in which column: `2026-09`, `09` without a year, "" when the sheet does not say. */
 export type Sheet = { kinds: { name: string; target: number | null; months: (number | null)[] }[]; sources: string[]; months: string[] };
@@ -18,8 +22,15 @@ export type Sheet = { kinds: { name: string; target: number | null; months: (num
 /** The text of a money.md plan line, as the page adds and edits it. A typed dot would split a field, so it becomes a dash. */
 const dash = (s: string) => s.replace(/\s*·\s*/g, " - ").trim();
 export const incomeText = (name: string, amount: number, every: string, next: string) => [dash(name), `£${amount}`, dash(every) || (next && "once"), next && `next ${next}`].filter(Boolean).join(" · ");
-export const billText = (name: string, amount: number, day: number, group: string) => [dash(name), `£${amount}`, `day ${Math.min(31, Math.max(1, Math.round(day) || 1))}`, dash(group)].filter(Boolean).join(" · ");
+/** `more`: a bill that does not come each month has a day it comes next, and `words` is how the bank writes its name. */
+export const billText = (name: string, amount: number, day: number, group: string, more: { every?: string; next?: string; words?: string } = {}) => {
+  const when = more.every && more.next ? `${dash(more.every)}, next ${more.next}` : `day ${Math.min(31, Math.max(1, Math.round(day) || 1))}`;
+  return [dash(name), `£${amount}`, when, dash(group), more.words && `as ${dash(more.words)}`].filter(Boolean).join(" · ");
+};
 export const catText = (name: string, amount: number) => `${dash(name)} · £${amount}`;
+
+/** Names a line of money.md for a form that stands open: what it says, and which one it is of those that say the same. */
+export const rowKey = (kind: string, r: { line: number; raw: string }, all: { line: number; raw: string }[]) => `${kind}:${r.raw}:${all.filter((x) => x.raw === r.raw && x.line < r.line).length}`;
 
 export const monthOf = (d: string) => d.slice(0, 7);
 export const addMonth = (m: string, n: number) => {
@@ -47,10 +58,19 @@ export function stepOf(every: string): { n: number; months: boolean } | null {
   return { n: n * ({ fortnight: 2, quarter: 3, year: 12, annual: 12 }[unit] ?? 1), months: !/week|fortnight/.test(unit) };
 }
 
+/** Student finance comes at the start of each term, so its months are not even: only the next one is known. */
+export const TERMS = "3 times a year";
+/** How many times a year: `every 2 weeks` is 26, `3 times a year` 3, and 0 for `once`. As `per_year` in year.rs. */
+export function perYear(every: string): number {
+  const times = /(\d+) times a (year|month|week)/i.exec(every), step = stepOf(every);
+  if (times) return Number(times[1]) * { year: 1, month: 12, week: 52 }[times[2].toLowerCase() as "year"];
+  return step ? (step.months ? 12 : 52) / step.n : 0;
+}
+
 /** The paydays of one month. `every 2 weeks` steps in days from `next`; `every month` keeps the day of month; `once` is that day alone. */
-export function paydays(i: Income, month: string): string[] {
+export function paydays(i: { every: string; next: string }, month: string): string[] {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(i.next)) return [];
-  if (/^(once)?$/i.test(i.every.trim())) return monthOf(i.next) === month ? [i.next] : [];
+  if (/^(once)?$|\btimes\b/i.test(i.every.trim())) return monthOf(i.next) === month ? [i.next] : [];
   const step = stepOf(i.every);
   if (!step) return [];
   const { n, months } = step;
@@ -89,9 +109,16 @@ export function names(text: string, words: string): boolean {
 }
 /** Does this line pay the bill? Its kind has the name of the bill, or its words have it and the sum is about that of the bill: £3 at
     "Gym cafe" does not pay the gym. As `pays` in money.rs. */
-const pays = (b: Bill, t: Tx) => names(refundFor(t.cat) || t.cat, b.name) || (names(t.desc, b.name) && Math.abs(t.amount) >= b.amount * 0.5 && Math.abs(t.amount) <= b.amount * 2);
+export const pays = (b: Bill, t: Tx) => names(refundFor(t.cat) || t.cat, b.name) || ((names(t.desc, b.name) || names(t.desc, b.words ?? "")) && Math.abs(t.amount) >= b.amount * 0.5 && Math.abs(t.amount) <= b.amount * 2);
 /** The money-out line of these that paid a bill. */
 export const billTx = (b: Bill, txs: Tx[]) => txs.find((t) => t.amount < 0 && pays(b, t));
+/** The day of this month on which a bill comes, null when it does not: one that comes once a year. */
+export function dueOn(b: Bill, month: string): string | null {
+  if (b.every && b.next) return paydays({ every: b.every, next: b.next }, month)[0] ?? null;
+  return `${month}-${String(Math.min(b.day, daysIn(month))).padStart(2, "0")}`;
+}
+/** What it takes from each month: a yearly one a twelfth. */
+export const eachMonth = (b: Bill) => (b.every ? (b.amount * perYear(b.every)) / 12 : b.amount);
 const isBill = (t: Tx, bills: Bill[]) => bills.some((b) => pays(b, t));
 
 /** Savings (St. Jonas's Fund) and moves between the user's own accounts: money out of the account, never spending. rules.md gives the lines these names. */
@@ -104,6 +131,8 @@ export const isPassed = (t: Tx) => low(t.cat) === "passed on", isInterest = (t: 
 export const ASIDE = ["savings", "transfers", "passed on", "savings interest"];
 export const notSpent = (t: Tx) => ASIDE.includes(low(t.cat)) || !!refundFor(t.cat);
 export const NONE = "Uncategorised";
+/** Each name once, however it is spelled. His plan can have a kind two times, or one called Savings, which is a choice of its own too. */
+export const once = (names: string[]) => names.filter((n, i) => names.findIndex((x) => low(x) === low(n)) === i);
 /** Sums by category. "transport" and "Transport" are one, with the spelling that came first. */
 class Sums {
   private at = new Map<string, string>();
@@ -162,17 +191,6 @@ export function breakdown(txs: Tx[]): { cat: string; amount: number }[] {
   return [...m.all].map(([cat, a]) => ({ cat, amount: p2(a) })).filter((c) => c.amount > 0).sort((a, b) => b.amount - a.amount);
 }
 
-/** The kinds that took most of the money, one to three of them, from the largest: "Most of it went on Rent and Groceries." When three
-    are less than half, they are only the largest. Empty with one kind or none: its row says it. */
-export function most(kinds: { name: string; amount: number }[]): string {
-  const l = kinds.filter((k) => k.amount > 0 && k.name !== NONE).sort((a, b) => b.amount - a.amount), all = kinds.reduce((a, k) => a + Math.max(0, k.amount), 0);
-  if (l.length < 2) return "";
-  let n = 0, sum = 0;
-  while (n < Math.min(3, l.length) && sum * 2 <= all) sum += l[n++].amount;
-  const names = l.slice(0, n).map((k) => k.name), said = n < 2 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
-  return `${sum * 2 > all ? "Most of it" : "The largest part"} went on ${said}.`;
-}
-
 export const byMonth = (txs: Tx[]) => Map.groupBy(txs, (t) => monthOf(t.date));
 
 /** The last three months with lines before `month`, two at least. The first month of all counts only when its lines start at its start. */
@@ -202,21 +220,22 @@ export function usualRun(by: Map<string, Tx[]>, month: string, bills: Bill[]): n
   return last ? Array.from({ length: daysIn(month) }, (_, i) => p2(last.reduce((a, l) => a + (l[i] ?? l.at(-1)!), 0) / last.length)) : null;
 }
 
-/** What may be spent on each kind: from the user's sheet, or from the plan when there is none. As left_in in money.rs. */
+/** What may be spent on each kind: typed in the plan, else from the user's sheet. As left_in in money.rs. */
 export function targets(p: Plan, sheet: Sheet | null): { name: string; amount: number }[] {
-  const s = (sheet?.kinds ?? []).flatMap((k) => (k.target === null ? [] : [{ name: k.name, amount: k.target }]));
-  return s.length ? s : p.plan.map((c) => ({ name: c.name, amount: c.amount }));
+  const mine = new Set(p.plan.map((c) => low(c.name)));
+  return [...(sheet?.kinds ?? []).flatMap((k) => (k.target === null || mine.has(low(k.name)) ? [] : [{ name: k.name, amount: k.target }])), ...p.plan.map((c) => ({ name: c.name, amount: c.amount }))];
 }
 
-export type Row = { name: string; amount: number; target: number | null; normal: number | null; sheet: number | null };
+export type Row = { name: string; amount: number; target: number | null; normal: number | null; sheet: number | null; /** so much of it paid bills, which its plan is without */ bills?: number };
 /** One row for each kind: what it cost, its target, its normal month and what the sheet says about this month. Kinds of the
     sheet or the plan with nothing spent come last, so none of them is lost. */
 export function rows(txs: Tx[], month: string, p: Plan, sheet: Sheet | null, usual: Map<string, number> | null): Row[] {
-  const goal = new Map(targets(p, sheet).map((t) => [low(t.name), t.amount]));
+  const goal = new Map<string, number>();
+  for (const t of targets(p, sheet)) goal.set(low(t.name), p2((goal.get(low(t.name)) ?? 0) + t.amount)); // a kind that stands twice has both, as in summary()
   const col = sheet ? sheet.months.findIndex((m) => m === month || m === month.slice(5)) : -1;
   const said = new Map((sheet?.kinds ?? []).map((k) => [low(k.name), col < 0 ? null : k.months[col]]));
   const spent = breakdown(txs), seen = new Set(spent.map((c) => low(c.cat)));
-  const rest = [...(sheet?.kinds ?? p.plan).map((k) => k.name)].filter((n) => !seen.has(low(n)) && !ASIDE.includes(low(n)));
+  const rest = once([...(sheet?.kinds ?? []), ...p.plan].map((k) => k.name)).filter((n) => !seen.has(low(n)) && !ASIDE.includes(low(n)));
   return [...spent, ...rest.map((cat) => ({ cat, amount: 0 }))].map(({ cat, amount }) => ({
     name: cat, amount, target: goal.get(low(cat)) ?? null, normal: usual && cat !== NONE ? p2(usual.get(low(cat)) ?? 0) : null, sheet: said.get(low(cat)) ?? null }));
 }
@@ -224,19 +243,30 @@ export function rows(txs: Tx[], month: string, p: Plan, sheet: Sheet | null, usu
 /** What stands under the sum of a kind: how it is beside its plan, then beside a normal month when that says more. `over`: the month is over. */
 export function besideText(k: Row, over: boolean): string {
   if (k.name === NONE) return "Say what it is";
-  const left = k.target === null ? null : p2(k.target - k.amount), d = k.normal === null ? 0 : Math.round(k.amount - k.normal);
+  const bills = k.target === null ? 0 : k.bills ?? 0, left = k.target === null ? null : p2(k.target - k.amount + bills), d = k.normal === null ? 0 : Math.round(k.amount - k.normal);
+  // With bills in the sum, the words say how it comes to what is left.
+  if (bills) return `${bills < 0 ? `${money(-bills)} came back from a bill` : `${bills === k.amount ? "All" : money(bills)} of it is for bills`}, ${left! < 0 ? `${money(-left!)} over your plan of ${money(k.target!)}` : left ? `${money(left)} left of ${money(k.target!)}` : "the rest is as planned"}`;
   if (left !== null && left < 0) return `${money(-left)} over your plan`;
   const usual = Math.abs(d) < Math.max(3, (k.normal ?? 0) * 0.05) ? "" : d > 0 ? `${money(d)} more than normal` : `${money(-d)} less than normal${over ? "" : " so far"}`;
   return [left === null ? "" : left ? `${money(left)} left` : "As planned", usual].filter(Boolean).join(", ");
 }
 
-/** The lines matching the search text (in the description or category) and the category ("" is all), newest first.
+/** Everyday words for the kinds, as nobody searches for "Transport" who means the bus. */
+const WORDS: [RegExp, string][] = [
+  [/grocer/, "supermarket food shop shopping"], [/eat|takeaway|fast food|drink/, "restaurant cafe coffee food lunch dinner meal pub"], [/transport|travel/, "train bus taxi uber tube fuel petrol car"],
+  [/cloth|shop/, "clothes shoes shopping"], [/subscri/, "membership streaming app"], [/health|pharmac/, "medicine chemist doctor dentist"], [/gym|health/, "sport fitness"], [/gift/, "present birthday"], [/rent/, "home house flat"],
+  [/laundr/, "washing"], [/loan|sfe/, "student finance"], [/^(job|pay|income)$/, "salary wages work"], [/fun/, "cinema going out"], [/gaming/, "games"],
+];
+/** Does a word of the search mean this kind? From three letters on, so it follows the typing. */
+const means = (w: string, cat: string) => w.length > 2 && WORDS.some(([k, l]) => k.test(plain(cat)) && ` ${l}`.includes(` ${w}`));
+
+/** The lines matching the search text (in the description or category) and the category ("" is all), newest first or the `largest`.
     The refunds of a category stand with it, so its lines add up to its sum. */
 /** `came`: only what came in as this kind, as in `sources`. */
-export function listTx(txs: Tx[], q: string, cat: string, came = false): Tx[] {
+export function listTx(txs: Tx[], q: string, cat: string, came = false, largest = false): Tx[] {
   const w = plain(q.trim()), c = low(cat);
-  return txs.filter((t) => (!came || (t.amount > 0 && !t.cur && !refundFor(t.cat))) && (!c || low(t.cat || NONE) === c || low(refundFor(t.cat)) === c) && (!w || plain(t.desc).includes(w) || plain(t.cat).includes(w)))
-    .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : b.line - a.line));
+  return txs.filter((t) => (!came || (t.amount > 0 && !t.cur && !refundFor(t.cat))) && (!c || low(t.cat || NONE) === c || low(refundFor(t.cat)) === c) && (!w || plain(t.desc).includes(w) || plain(t.cat).includes(w) || means(w, t.cat) || (w === "cash" && !!t.cash)))
+    .sort((a, b) => (largest && Math.abs(b.amount) - Math.abs(a.amount)) || (a.date < b.date ? 1 : a.date > b.date ? -1 : b.line - a.line));
 }
 
 export function spentBy(txs: Tx[], bills: Bill[]): Map<string, number> {
@@ -270,13 +300,32 @@ export function reais(txs: Tx[]): { moneyIn: number; out: number } | null {
   return br.length ? { moneyIn: sum((n) => n > 0), out: sum((n) => n < 0) } : null;
 }
 
-/** The bills of this month, how much of them is paid, and what is left of the targets without the bills. As left_in in money.rs. */
-export function summary(p: Plan, txs: Tx[], sheet: Sheet | null = null) {
-  const bills = p.bills.reduce((a, b) => a + b.amount, 0);
-  const paid = p.bills.filter((b) => billTx(b, txs)).reduce((a, b) => a + b.amount, 0);
-  const plan = targets(p, sheet).filter((t) => !ASIDE.includes(low(t.name)) && !p.bills.some((b) => names(t.name, b.name))).reduce((a, t) => a + t.amount, 0);
+/** What went into savings, without what came back from there: the user counts it as spent. Never under 0, so money taken out of savings makes
+    no limit larger. A payment that is a bill is with the bills. */
+export const setAside = (txs: Tx[], bills: Bill[]) => p2(Math.max(0, txs.reduce((a, t) => a - (!t.cur && isSaving(t) && !isBill(t, bills) ? t.amount : 0), 0)));
+
+/** The bills of this month, how much of them is paid, and what is left to spend without the bills. `limit` is a twelfth of the year's
+    income: all bills come off it first, a yearly one with a twelfth, and what went into savings. With no income known the targets are the plan. `more`: what earlier months
+    left, see `carried`. As left_in in money.rs. */
+export function summary(p: Plan, txs: Tx[], sheet: Sheet | null = null, limit = 0, month = "", more = 0) {
+  const now = p.bills.filter((b) => !month || dueOn(b, month) || billTx(b, txs)), all = (l: Bill[]) => p2(l.reduce((a, b) => a + b.amount, 0));
+  const kinds = targets(p, sheet).filter((t) => !ASIDE.includes(low(t.name)) && !p.bills.some((b) => names(t.name, b.name))).reduce((a, t) => a + t.amount, 0);
+  const plan = (limit > 0 ? limit - p.bills.reduce((a, b) => a + eachMonth(b), 0) - setAside(txs, p.bills) : kinds) + more;
   const spent = spending(txs, p.bills).reduce((a, t) => a - t.amount, 0) - refunds(txs, p.bills).reduce((a, t) => a + t.amount, 0);
-  return { bills, paid, plan: p2(plan), spent: p2(spent), left: p2(plan - spent) };
+  return { bills: all(now), paid: all(now.filter((b) => billTx(b, txs))), plan: p2(plan), kinds: p2(kinds), spent: p2(spent), left: p2(plan - spent) };
+}
+
+/** The first month whose rest goes on to the next one. */
+export const SINCE = "2026-12";
+/** What the months before this one left of their limit. A month that went over takes nothing from the next. A month counts when its lines
+    go on to its end, so a missing statement does not look like money saved. As `carried` in money.rs. */
+export function carried(p: Plan, by: Map<string, Tx[]>, sheet: Sheet | null, limit: number, month: string, until: string, since = SINCE): number {
+  let rest = 0;
+  for (let m = since; m < month; m = addMonth(m, 1)) {
+    const txs = by.get(m) ?? [];
+    rest = until >= `${m}-${daysIn(m)}` && txs.some((t) => !t.cash) ? Math.max(0, summary(p, txs, sheet, limit, m, rest).left) : 0;
+  }
+  return p2(rest);
 }
 
 export const pounds = (n: number, dp = 0, cur = "£") => (n < 0 ? "-" : "") + (cur || "£") + fmtNum(Math.abs(n), dp);

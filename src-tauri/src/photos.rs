@@ -46,6 +46,13 @@ pub fn scan_library(dir: &Path) -> Vec<Clip> {
     out
 }
 
+/// How many folders the months are, and when one of them last got or lost a file. It costs one look at each folder, none at a file.
+pub(crate) fn stamp() -> (usize, Option<std::time::SystemTime>) {
+    let years = fs::read_dir(photos_dir()).into_iter().flatten().flatten().filter(|y| y.file_name().len() == 4 && y.path().is_dir());
+    let months = years.flat_map(|y| fs::read_dir(y.path()).into_iter().flatten().flatten().map(|m| m.path()));
+    months.filter_map(|m| fs::metadata(m).ok().filter(fs::Metadata::is_dir)?.modified().ok()).fold((0, None), |(n, last), t| (n + 1, last.max(Some(t))))
+}
+
 /// `(reason/file, target)` for each line of review.md.
 pub fn parse_review(text: &str) -> Vec<(String, String)> {
     text.lines().filter_map(|l| { let (rel, target) = item(l)?.split_once(" · ")?; Some((rel.trim().to_string(), target.trim().to_string())) }).collect()
@@ -253,12 +260,13 @@ fn drop_grey(p: &mut Photos, dir: &Path) -> bool {
 fn preview_key(name: &str) -> Option<&str> { name.strip_suffix(".jpg").map(|n| n.split_once('-').filter(|(_, of)| *of == "full" || of.starts_with("face-")).map_or(n, |x| x.0)).filter(|k| key_ok(k)) }
 
 /// Takes away the previews no picture, clip or video of the library has any more. One of a photo that was hidden on the other machine, or
-/// moved before it was hidden, would else stay readable here. A half made one goes when it is an hour old.
+/// moved before it was hidden, would else stay readable here. What went to the bin keeps its own for an hour. A half made one goes when it is an hour old.
 fn sweep_previews(made: &[PathBuf], keys: &std::collections::HashSet<&str>) {
     let half = |f: &Path, n: &str| n.ends_with(".part.jpg") && fs::metadata(f).and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|e| e.as_secs() > 3600));
+    let undo = crate::library::binned();
     for f in made {
         let Some(n) = f.file_name().and_then(|n| n.to_str()) else { continue };
-        if preview_key(n).is_some_and(|k| !keys.contains(k)) || half(f, n) { let _ = fs::remove_file(f); }
+        if preview_key(n).is_some_and(|k| !keys.contains(k) && !undo.contains(k)) || half(f, n) { let _ = fs::remove_file(f); }
     }
 }
 
@@ -290,6 +298,18 @@ pub fn photos_scan(app: tauri::AppHandle, mark: Option<String>) -> Option<News> 
         sweep_previews(&made, &keys.iter().chain(&videos).map(String::as_str).chain(clips.iter().map(|c| c.key.as_str())).collect());
     }
     news
+}
+
+/// How long the films in Photos run, in seconds, by their key. Each is read once, and what was read is kept. One that is only in the cloud
+/// is left out: to read it would download it.
+#[tauri::command(async)]
+pub fn photos_long() -> Vec<(String, u32)> { lengths(&kept_library(false).unwrap_or_default(), &thumbs_dir().with_file_name("film-lengths.json")) }
+fn lengths(library: &[Clip], cache: &Path) -> Vec<(String, u32)> {
+    let had: std::collections::HashMap<String, u32> = fs::read(cache).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let now: std::collections::BTreeMap<&str, u32> = library.iter().filter(|c| crate::photoadd::film(Path::new(&c.path)))
+        .filter_map(|c| Some((c.key.as_str(), match had.get(&c.key) { Some(n) => *n, None if c.cloud => return None, None => crate::photoadd::film_secs(Path::new(&c.path)).unwrap_or(0) }))).collect();
+    if now.len() != had.len() || now.keys().any(|k| !had.contains_key(*k)) { if let Ok(j) = serde_json::to_vec(&now) { let _ = crate::notes::write_whole(cache, |to| to.write_all(&j).map_err(|e| e.to_string())); } }
+    now.into_iter().filter(|x| x.1 > 0).map(|(k, n)| (k.to_string(), n)).collect()
 }
 
 /// Moves library photos to the bin. Every path must be a file inside Photos, else nothing moves. Returns their bin keys.
@@ -362,7 +382,7 @@ fn heic_grid(listing: &str) -> usize { listing.lines().filter(|l| l.trim_start()
 fn ffmpeg(ff: &Path, args: &[&str], src: &Path, out: &Path, calm: bool) -> R<()> {
     let o = Command::new(ff).args(["-v", "error", "-nostdin", "-y"]).args(&args[..args.iter().position(|a| *a == "@in").unwrap_or(0)])
         .args(ONE_FILE).arg("-i").arg(src).args(&args[args.iter().position(|a| *a == "@in").map_or(0, |i| i + 1)..]).arg(out)
-        .creation_flags(NO_WINDOW | if calm { 0x40 } else { 0 }).stdin(Stdio::null()).output().map_err(|e| e.to_string())?; // 0x40: IDLE_PRIORITY_CLASS
+        .creation_flags(NO_WINDOW | if calm { 0x40 } else { 0x4000 }).stdin(Stdio::null()).output().map_err(|e| e.to_string())?; // IDLE_PRIORITY_CLASS, or BELOW_NORMAL: the page that scrolls goes first
     if o.status.success() && out.is_file() { Ok(()) } else { Err(format!("ffmpeg: {}", String::from_utf8_lossy(&o.stderr).lines().last().unwrap_or("failed"))) }
 }
 
@@ -434,6 +454,13 @@ pub(crate) fn own_file(kind: &str, path: &str) -> R<(PathBuf, PathBuf)> {
     Ok((dir, file))
 }
 
+/// The file of a photo that stands in a month, not one that waits in a folder with `_`.
+pub(crate) fn in_months(dir: &Path, path: &str) -> Option<PathBuf> {
+    let f = inside(dir, &[path.to_string()]).ok()?.pop()?;
+    let ok = media(&f) && f.is_file() && f.strip_prefix(dir).is_ok_and(|r| !r.components().any(|c| c.as_os_str().to_string_lossy().starts_with('_')));
+    ok.then_some(f)
+}
+
 fn media(p: &Path) -> bool { p.extension().and_then(|e| e.to_str()).is_some_and(|e| KINDS.iter().chain(&["mkv", "avi", "ogv"]).any(|k| e.eq_ignore_ascii_case(k))) }
 
 /// Files that describe a picture or video and carry its name: `a.json`, `a.xmp`, and Google's `a.jpg.json`. A `.jxr` is the
@@ -466,7 +493,7 @@ pub(crate) fn sidecars_but(file: &Path, gone: &std::collections::HashSet<PathBuf
         sides.push((dir.join(format!("{old}.{x}")), format!(".{x}")));
         sides.push((dir.join(format!("{full}.{x}")), format!(".{ext}.{x}")));
     }
-    sides.retain(|(p, _)| p.is_file());
+    sides.retain(|(p, _)| p.is_file() || crate::vault::secret(p) && crate::vault::there(p));
     // another picture with the same name (a.jpg next to a.heic) keeps the shared sidecar
     if sides.iter().any(|(_, t)| t.matches('.').count() == 1) && kids(dir).iter().any(|f| f.path != file && !gone.contains(&f.path) && media(&f.path) && stem(&f.path).eq_ignore_ascii_case(&old)) { sides.retain(|(_, t)| t.matches('.').count() > 1); }
     sides
@@ -551,13 +578,52 @@ pub fn media_rename(kind: String, path: String, name: String) -> R<Renamed> {
         write_atomic(&review, &new_md)?;
     }
     let renamed = Renamed { path: new_path, name: stem(&to), key, thumb, rel, target };
-    if kind == "photos" { rename_cached(&old_path, &renamed); }
+    if kind == "photos" {
+        rename_cached(&old_path, &renamed);
+        let keys = [(old_key, renamed.key.clone())];
+        crate::things::rekey(&crate::things::dir(), &keys);
+        let _ = crate::faces::rekey(&crate::faces::dir(), &keys); // else a name and a "not Mum" on it would be gone
+    }
     if old_rel.is_none() { crate::albums::renamed(&old_album_rel, &album_rel(&to)); }
     Ok(renamed)
 }
 
+/// The name of a file that goes to another game. One that begins with the old game begins with the new one.
+fn for_game(stem: &str, old: &str, new: &str) -> String {
+    match stem.get(..old.len()).filter(|s| !old.is_empty() && s.eq_ignore_ascii_case(old)) {
+        Some(_) if !stem[old.len()..].starts_with(char::is_alphanumeric) => format!("{new}{}", &stem[old.len()..]),
+        _ => stem.into(),
+    }
+}
+
+/// A clip or a screenshot under another game: it goes into the folder of that game, and stays in its albums.
+#[tauri::command(async)]
+pub fn media_game(kind: String, path: String, game: String) -> R<Renamed> {
+    let _saving = saving();
+    if kind == "photos" { return Err("Only clips and screenshots have a game".into()); }
+    let (f, file) = crate::captures::find(&kind, std::slice::from_ref(&path))?.remove(0);
+    if !media(&file) { return Err("That is not a picture or a video".into()); }
+    let game = crate::plan::file_stem(&game);
+    if game.is_empty() || game.starts_with(['.', '_', '~']) { return Err("Type the name of the game.".into()); }
+    let new = crate::captures::all(&kind)?.swap_remove(0);
+    let rel = |f: &crate::captures::Folder, p: &Path| format!("{}{}", f.head, text(p.strip_prefix(&f.dir).unwrap_or(p)));
+    let key_of = |p: &Path| fs::metadata(p).map(|m| thumb_key(&text(p), m.len(), mtime(&m))).map_err(|e| e.to_string());
+    let (old_rel, old_key, sides) = (rel(&f, &file), key_of(&file)?, sidecars(&file));
+    let (ext, dir) = (file.extension().unwrap_or_default().to_string_lossy().into_owned(), new.dir.join(&game));
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let to = crate::library::free_name(&dir, &format!("{}.{ext}", for_game(&stem(&file), &crate::library::game_at(&old_rel, &stem(&file)), &game)));
+    patient(|| crate::library::claim(&file, &to)).map_err(|e| format!("Could not move it: {e}"))?;
+    for (p, tail) in sides { let _ = crate::library::claim(&p, &dir.join(format!("{}{tail}", stem(&to)))); }
+    let (key, t) = (key_of(&to)?, thumbs_dir());
+    for tail in [".jpg", "-full.jpg"] { let _ = fs::rename(t.join(format!("{old_key}{tail}")), t.join(format!("{key}{tail}"))); }
+    let thumb = Some(t.join(format!("{key}.jpg"))).filter(|f| f.is_file()).map(|f| text(&f)).unwrap_or_default();
+    crate::albums::renamed(&old_rel, &rel(&new, &to));
+    if let Some(d) = file.parent().filter(|d| *d != f.dir) { let _ = fs::remove_dir(d); } // the folder of a game with nothing left in it
+    Ok(Renamed { path: text(&to), name: stem(&to), key, thumb, rel: String::new(), target: String::new() })
+}
+
 /// Keeps the saved scan true, so the next open does not show the old name.
-fn rename_cached(old: &str, r: &Renamed) {
+pub(crate) fn rename_cached(old: &str, r: &Renamed) {
     let Some(mut p) = fs::read(cache_file()).ok().and_then(|b| serde_json::from_slice::<Photos>(&b).ok()) else { return };
     let set = |c: &mut Clip| { c.path = r.path.clone(); c.name = r.name.clone(); c.key = r.key.clone(); c.thumb = r.thumb.clone(); };
     if let Some(c) = p.library.iter_mut().find(|c| c.path == old) { set(c); }
@@ -565,12 +631,13 @@ fn rename_cached(old: &str, r: &Renamed) {
     save_cache(&cache_file(), &p);
 }
 
-/// The CF_HDROP block for one file, what File Explorer and chat apps read as "a copied file".
-pub fn hdrop(path: &str) -> Vec<u8> {
+/// The CF_HDROP block for these files, what File Explorer and chat apps read as "copied files".
+pub fn hdrop(paths: &[String]) -> Vec<u8> {
     let mut b = vec![0u8; 20]; // DROPFILES: offset of the names, a point, two flags
     b[0] = 20;
     b[16] = 1; // the names are UTF-16
-    b.extend(path.replace('/', "\\").encode_utf16().chain([0, 0]).flat_map(u16::to_le_bytes));
+    for p in paths { b.extend(p.replace('/', "\\").encode_utf16().chain([0]).flat_map(u16::to_le_bytes)); }
+    b.extend([0, 0]); // an empty name ends the list
     b
 }
 
@@ -647,10 +714,21 @@ pub fn media_copy(kind: String, path: String) -> R<String> {
     let video = file.extension().and_then(|e| e.to_str()).is_some_and(|e| ["mp4", "m4v", "mov", "webm", "mkv", "avi", "ogv"].iter().any(|k| e.eq_ignore_ascii_case(k)));
     let image = if cloud || video { None } else { dib(&file) };
     let said = if cloud { "Copied the file. It is online only." } else if video || image.is_some() { "Copied" } else { "Copied the file only" };
-    let mut items = vec![(CF_HDROP, hdrop(&file.to_string_lossy()))];
+    let mut items = vec![(CF_HDROP, hdrop(&[text(&file)]))];
     if let Some(d) = image { items.push((CF_DIB, d)); }
     set_clipboard(&items)?;
     Ok(said.into())
+}
+
+/// Copies many files, so they paste together into a chat or a folder. `by`: the paths of each kind. One that is not his, or is gone, stops all.
+#[tauri::command(async)]
+pub fn media_copy_many(by: std::collections::BTreeMap<String, Vec<String>>) -> R<()> {
+    let mut files = vec![];
+    for (kind, paths) in by.iter().filter(|(_, l)| !l.is_empty()) {
+        if kind == "photos" { files.extend(library_files(paths)?); } else { files.extend(crate::captures::find(kind, paths)?.into_iter().map(|(_, f)| f)); }
+    }
+    if files.is_empty() || files.iter().any(|f| !media(f)) { return Err("That is not a picture or a video".into()); }
+    set_clipboard(&[(15, hdrop(&files.iter().map(|f| text(f)).collect::<Vec<_>>()))]) // CF_HDROP
 }
 
 #[cfg(test)]
@@ -667,6 +745,13 @@ mod tests {
     fn touch(d: &Path, rel: &str) { let p = d.join(rel); fs::create_dir_all(p.parent().unwrap()).unwrap(); fs::write(p, b"x").unwrap(); }
 
     #[test]
+    fn a_file_of_another_game_begins_with_its_name() {
+        for (stem, old, new, to) in [("Valheim 2026-11-30", "Valheim", "Hades II", "Hades II 2026-11-30"), ("Valheimer 1", "Valheim", "Hades", "Valheimer 1"), ("boss fight", "Valheim", "Hades", "boss fight"), ("Ä 1", "Valheim", "Hades", "Ä 1")] {
+            assert_eq!(for_game(stem, old, new), to);
+        }
+    }
+
+    #[test]
     fn a_preview_without_its_picture_goes() {
         let d = std::env::temp_dir().join(format!("life-os-sweep-{}", std::process::id()));
         fs::create_dir_all(&d).unwrap();
@@ -679,6 +764,17 @@ mod tests {
         fs::File::options().write(true).open(&half).unwrap().set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(4000)).unwrap();
         sweep_previews(std::slice::from_ref(&half), &[kept].into());
         assert!(!half.exists(), "a half made one is left from a crash");
+        // What went to the bin just now has its own still: Undo shows it at once.
+        let (od, pic) = (d.join("od"), d.join("od/Photos/a.jpg"));
+        fs::create_dir_all(pic.parent().unwrap()).unwrap();
+        fs::write(&pic, "x").unwrap();
+        let md = fs::metadata(&pic).unwrap();
+        let copy = d.join(format!("{}.jpg", thumb_key(&text(&pic), md.len(), mtime(&md))));
+        fs::write(&copy, "x").unwrap();
+        let h = crate::hide::Home { photos: od.join("Photos"), clips: od.join("Clips"), shots: od.join("Shots"), others: vec![], albums: od.join("albums"), thumbs: d.clone() };
+        crate::library::bin_shown_in(&od, &h, &h.photos, std::slice::from_ref(&pic), "2026-12-25", "10:00", "x").unwrap();
+        sweep_previews(std::slice::from_ref(&copy), &[kept].into());
+        assert!(!pic.exists() && copy.exists());
         let _ = fs::remove_dir_all(&d);
     }
 
@@ -846,8 +942,15 @@ mod tests {
     }
 
     #[test]
+    fn hdrop_holds_many_files_and_each_comes_back() {
+        let b = hdrop(&["C:/x/a.png".into(), "D:/ä ö/b (2).jpg".into(), "C:/x/c.mp4".into()]);
+        assert_eq!(dropped(&b), ["C:\\x\\a.png", "D:\\ä ö\\b (2).jpg", "C:\\x\\c.mp4"]);
+        assert_eq!(b[b.len() - 4..], [0; 4], "two ends: of the last name and of the list");
+    }
+
+    #[test]
     fn hdrop_names_the_file_with_backslashes() {
-        let b = hdrop("C:/x/a.png");
+        let b = hdrop(&["C:/x/a.png".into()]);
         assert_eq!((b[0], b[16]), (20, 1));
         let w: Vec<u16> = b[20..].chunks(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
         assert_eq!(String::from_utf16(&w).unwrap(), "C:\\x\\a.png\0\0");
@@ -956,4 +1059,13 @@ mod tests {
             assert!(all.iter().enumerate().all(|(i, c)| c.size == i as u64) && all.len() == n);
         }
     }
+}
+
+/// For fuzz.rs: the first bytes of a picture, and the files of the clipboard.
+#[cfg(test)]
+pub(crate) fn shake_bytes(g: &mut crate::fuzz::Gen, b: &[u8]) {
+    g.run("jpeg_size", || jpeg_size(b));
+    g.run("from_grey", || from_grey(b));
+    g.run("mark", || drop(mark(b)));
+    g.run("dropped", || drop(dropped(b)));
 }

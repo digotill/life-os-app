@@ -66,6 +66,7 @@
   --area-money: #b0733f;
   --area-shopping: #2f7d93;
   --area-media: #a8506e;
+  --area-games: #5a63b0;
   --area-notes: #2e8b78;
   --area-pc: #6a7484;
   --good: #3f6d47;
@@ -106,6 +107,7 @@
   --area-money: #d3a077;
   --area-shopping: #7fbccd;
   --area-media: #d68ba4;
+  --area-games: #9da6e6;
   --area-notes: #6fbfae;
   --area-pc: #a3adbd;
   --good: #84c49a;
@@ -137,11 +139,16 @@
   --area-wellbeing: var(--ring-3);
   --area-fitness: var(--ring-3);
   --area-learning: var(--ring-6);
+  --area-music: var(--updates);
   --area-photos: var(--area-media);
+  --area-life: var(--ring-6);
   --area-people: var(--ring-6);
+  --area-travel: var(--gold);
+  --area-map: var(--updates);
   --area-journal: var(--area-notes);
   --area-jarvis: var(--area-notes);
   --area-settings: var(--area-pc);
+  --area-own: var(--ring-4);
   --ring-1: var(--accent);
   --ring-2: var(--gold);
   --focus: var(--accent);
@@ -329,10 +336,10 @@ html[data-bg="tint"][data-area="updates"] body { --tint: var(--updates); }
    --see is how much of the card's own colour stands in the glass: one value for the sidebar and all cards, from Settings > Wallpapers.
    A part with its own look (a cover's colours in the player) has data-scheme too, so it gets the same glass. */
 html[data-look] { --see: calc(60% + var(--clear, 0%)); }
-html[data-look="liquid"] { --see: calc(46% + var(--clear, 0%)); }
+html[data-look="liquid"] { --see: calc(36% + var(--clear, 0%)); }
 /* Light: the cards let more of the ground through and still stand out. */
 html[data-look][data-scheme="light"] { --see: calc(46% + var(--clear, 0%)); }
-html[data-look="liquid"][data-scheme="light"] { --see: calc(34% + var(--clear, 0%)); }
+html[data-look="liquid"][data-scheme="light"] { --see: calc(26% + var(--clear, 0%)); }
 html[data-glass], html[data-glass] [data-scheme] {
   --glass: color-mix(in oklab, var(--card) var(--see), transparent);
   --glass-tint: color-mix(in oklab, var(--soft) var(--see), transparent);
@@ -368,10 +375,13 @@ html[data-glass] :is(.card, .float) :is(.card, .stat, .btn) { --glass: color-mix
   --field: color-mix(in oklab, var(--ink) 5%, var(--card-2)); /* what one writes in, seen on this ground in every look */
   --bg-deep: var(--field);
 }
+html[data-bg="pic"][data-scheme="dark"] { --scrim: color-mix(in oklab, var(--bg) 62%, transparent); } /* the picture is dark already: more of it is black */
 .scrim { background: var(--scrim); box-shadow: var(--over) var(--scrim); }
 .scrim.clear { background: none; box-shadow: none; } /* its ground is a part of its own that fades alone, so nobody reads the page through the window */
 /* A field in the middle of the window with a list under it: Search. It opens in the upper third, so the list has
    room and the field never moves while he types. --tall: the height that is left for the list. */
+/* The bar of what is picked stands in the middle of the page, and with the menu at the side that is not the middle of the window. */
+.shell.side .selbar { left: calc(50% + var(--side) / 2); max-width: calc(100vw - var(--side) - 32px); }
 .palette { position: fixed; z-index: 58; top: var(--from); left: 50%; translate: -50% 0; width: min(620px, calc(100vw - 48px)); --from: clamp(72px, 16vh, 190px); --tall: min(440px, calc(100vh - var(--from) - 100px)); overflow: hidden; border-radius: 22px; transform-origin: 50% 30px; }
 @media (max-width: 720px) { .palette { z-index: 40; left: 8px; right: 8px; width: auto; translate: none; --from: var(--top); --tall: 46dvh; } }
 /* A layer over the whole window. Its edge can end in the middle of a pixel (a screen of 1645.7 x 1028.6 points), and then the page shows
@@ -390,7 +400,7 @@ html[data-glass] :is(.card, .float) :is(.card, .stat, .btn) { --glass: color-mix
    out anew when it starts. In a half they have one already (shell/split.css). */
 html[data-stands] .side .stage:not(.duo) > .layers:not(:empty) { position: absolute; inset: 0 0 0 calc(-1 * var(--side)); contain: layout; }
 /* The frame makes one piece of what is in it: a big photo needs its number out here, or the marks of the tiles and the menu lie over it. */
-html[data-stands] .stage:not(.duo):has(> .layers > :is(.view, .reader, .cook, .pf, .film, .clipedit)), html[data-stands] .stage:not(.duo) > .layers:has(> :is(.view, .reader, .cook, .pf, .film, .clipedit)) { z-index: 50; }
+html[data-stands] .stage:not(.duo):has(> .layers > :is(.view, .reader, .pf, .film, .clipedit, .hands)), html[data-stands] .stage:not(.duo) > .layers:has(> :is(.view, .reader, .pf, .film, .clipedit, .hands)) { z-index: 50; }
 /* Tint with Glass: three still, soft lamps behind the cards in the middle, so the frosted glass has a colour to pick up. Part of
    the page's own background: drawn once, no layer, no blur. Plain and Grain keep a flat page. */
 html[data-glass][data-bg="tint"] { --lamp-l: 0.8; --lamp-c: 0.12; --lamp-o: 0.47; --lamp-turn: 0; }
@@ -416,10 +426,15 @@ html[data-glass="mica"][data-under="dark"]::view-transition { background: #20202
 
 /* A page that is scrolled ends at the foot of what floats over it, the menu, the tabs and a strip of its own (lib/shell/strips.ts). A mask
    and not a band: the ground, its light and the desktop behind Glass go on unchanged. The phone has no --foot, so no mask. */
-main.passed { mask: var(--strip, linear-gradient(transparent var(--foot), #000 calc(var(--foot) + 14px))); }
+/* --veil: under 1 while a large picture still goes on behind the strips (`bleeds` in strips.ts). It is not handed down, so a scroll styles one part only. */
+@property --veil { syntax: "<number>"; inherits: false; initial-value: 1; }
+@property --strip { syntax: "*"; inherits: false; } /* these three are written on <main> as a page comes: handed down, each part of the page was styled again */
+@property --strip-whole { syntax: "*"; inherits: false; }
+@property --strip-end { syntax: "*"; inherits: false; }
+main.passed { mask: var(--strip, linear-gradient(rgb(0 0 0 / calc(1 - var(--veil))) var(--foot), #000 calc(var(--foot) + 14px))); }
 main.passed::before { content: ""; position: sticky; z-index: 3; top: 0; display: block; height: var(--foot, 0px); margin-bottom: calc(-1 * var(--foot, 0px)); } /* what is not seen there is not pressed there */
 main.passed:has(.wash.strips) { mask: none; } /* the page of a title has a ground of its own (media/Tinted.svelte): it goes on over the strips */
-.wash.strips { z-index: 4; display: none; mask: linear-gradient(#000 var(--foot, -14px), transparent calc(var(--foot, -14px) + 14px)); }
+.wash.strips { z-index: 4; opacity: var(--veil); display: none; mask: linear-gradient(#000 var(--foot, -14px), transparent calc(var(--foot, -14px) + 14px)); }
 main.passed .wash.strips { display: block; }
 main :where(:focus-visible) { scroll-margin-top: calc(var(--top) + 8px); } /* a key never leads to something under the strips */
 
@@ -428,6 +443,13 @@ main :where(:focus-visible) { scroll-margin-top: calc(var(--top) + 8px); } /* a 
    Phone size: the title, the line under it, the buttons under both.
    <header class="page-head"><div><h1 class="page-title">Gym log</h1><p class="page-sub">..</p></div><div class="acts"><button class="btn pri">..</button></div></header> */
 .page-head { container: head / inline-size; position: relative; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; min-height: 48px; margin-bottom: 20px; }
+/* The search and the buttons of a page stay at the top when it is scrolled, with `use:strip`: 8 px of the page go first, then the title is gone. */
+@media (min-width: 721px) { .shell:not(.whole) .stays { position: sticky; z-index: 4; top: calc(var(--top) - 8px); }
+  html:not([data-bg="pic"]) main.passed .stays :is(.find, .btn:not(.pri)) { background: var(--glass-solid); backdrop-filter: none; } /* over a wallpaper they keep their glass: a strip of it lies under them */
+  html:not([data-bg="pic"]) main.passed .stays .float { background: var(--glass-solid); } /* a page with a mask has no blur in it */
+  .shell:not(.whole) .page-head.stays ~ * :where(:focus-visible) { scroll-margin-top: calc(var(--top) + 60px); }
+  .stays > .head-art { transition: opacity 140ms var(--ease-out); }
+  main.passed .stays > .head-art { opacity: 0; } } /* the page goes by behind them */
 .page-head > :where(div:first-child) { flex: 1 1 0; min-width: min-content; display: flex; align-items: last baseline; gap: 0 14px; }
 .page-head > :where(:not(:first-child)) { flex: none; }
 .page-head > :where(:nth-child(2)) { margin-left: auto; }
@@ -440,7 +462,7 @@ main :where(:focus-visible) { scroll-margin-top: calc(var(--top) + 8px); } /* a 
   color: var(--eyebrow);
 }
 .page-title { flex: none; margin: 0; font-size: 40px; font-weight: 700; letter-spacing: -0.025em; line-height: 48px; white-space: nowrap; }
-.media-h { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; } /* Watch, Read and Games: Movies, Anime, Plan to watch */
+.media-h { margin: 0; font-size: 20px; font-weight: 700; letter-spacing: -0.02em; line-height: 1.2; } /* Watch, Read and Games: Movies, Anime, Watch later */
 .page-title .serif-i { font-size: 1.08em; line-height: 1; color: var(--accent); }
 .page-sub { min-width: 160px; margin: 0; font-size: 15.5px; line-height: 1.3; color: var(--ink-soft); text-wrap: pretty; }
 @container head (max-width: 860px) { .page-title { font-size: 32px; } .page-sub { font-size: 14px; } }
@@ -547,8 +569,8 @@ input:not([type="checkbox"], [type="radio"], [type="range"]):focus-visible, text
   outline: 2px solid color-mix(in oklab, var(--accent) 55%, transparent); outline-offset: 1px;
 }
 /* A field with an icon or button inside it (.find): the ring goes around the whole field. */
-.find:has(> input:focus-visible) { outline: 2px solid color-mix(in oklab, var(--accent) 55%, transparent); outline-offset: 1px; }
-.find > input:focus-visible { outline: none; }
+.find:has(> input:not(.field):focus-visible) { outline: 2px solid color-mix(in oklab, var(--accent) 55%, transparent); outline-offset: 1px; }
+.find > input:not(.field):focus-visible { outline: none; }
 :root::selection { background: color-mix(in srgb, var(--accent) 22%, transparent); }
 
 /* The window entrance: the one orchestrated moment. Set --d for the stagger.
@@ -564,20 +586,14 @@ details[data-folding]::details-content { content-visibility: visible; }
 /* A notice that comes later than a press (a save that failed) glides in; what goes with a press glides by itself (lib/ui/glides.ts). */
 .problem[role="alert"] { animation: rise 220ms var(--ease-out) backwards; }
 html[data-nav] .rise { animation: none; }
-/* The opening (lib/shell/Opening.svelte): the greeting stands alone first. Then everything glides in slowly, one after the other, while the
-   greeting goes home. Until then each part waits at the start of its own move. */
-html[data-opening] .rise { animation: arrive 780ms var(--ease) backwards; animation-delay: calc(220ms + var(--d, 0ms) * 2.6); }
-/* The greeting passes over these lines on its way: they come right after it. */
-html[data-opening] .hello .sub { animation-delay: 700ms; }
-html[data-opening] .morning .rise { animation-delay: calc(300ms + var(--d, 0ms) * 1.8); }
-@keyframes arrive { from { opacity: 0; transform: translateY(26px); } }
-html[data-opening] .shell .chrome { animation: from-top 820ms var(--ease) backwards; }
-html[data-opening] .shell.side .chrome { animation-name: from-side; }
-html[data-opening] .shell .winbar { animation: from-top 700ms var(--ease) 200ms backwards; }
-@keyframes from-top { from { opacity: 0; transform: translateY(-22px); } }
-@keyframes from-side { from { opacity: 0; transform: translateX(-26px); } }
-html[data-opening="alone"] :is(.rise, .chrome, .winbar, [style*="scaleX("]) { animation-play-state: paused !important; }
-html[data-opening] :is(.hello, .morning) h1 { animation: none; opacity: 0; } /* the greeting that glides stands for it */
+/* Watch, Read, Music and Games come in with quiet places for their pictures, which fade in once the page stands (lib/motion.ts). At 0 the browser
+   draws nothing of a picture. Then a moment at almost nothing: it is drawn there first, and the fade has no stop. A cover that flies stays. */
+html[data-coming=""] .stage img, html[data-coming="grow"] .stage .hero .scene img { opacity: 0 !important; transition: none !important; }
+html[data-coming="in"] .stage img, html[data-coming="large"] .stage .hero .scene img { animation: pic-in 400ms var(--ease-out); }
+@keyframes pic-in { from, 20% { opacity: 0.004; } }
+/* The opening (lib/shell/Opening.svelte): the greeting stands alone on the wallpaper, which never changes. All else stands in its place and
+   is not seen until the greeting has landed. With 0 nothing of it is drawn, so the glass costs nothing while the greeting glides. */
+html[data-opening="alone"] .shell > :not(.wall) { opacity: 0; }
 /* A bar with an inline scaleX fills from 0 when the window opens, not on every visit: each one is a layer of its own for all that
    time. Later changes use the bar's own transition, and one that has to grow on its first visit uses viz/morph.svelte.ts. */
 [style*="scaleX("] { animation: meter 800ms var(--ease) 80ms backwards; }
@@ -595,9 +611,16 @@ html[data-nav] [style*="scaleX("] { animation: none; }
 ::view-transition-group(root) { animation-duration: 440ms; animation-timing-function: cubic-bezier(0.45, 0, 0.25, 1); }
 :root[data-recolor="circle"]::view-transition-old(root) { animation: none; }
 :root[data-recolor="circle"]::view-transition-new(root) { animation: 760ms var(--ease) both recolor; }
+/* First the new look lies over the old one, too pale to see: so all of it is drawn before the circle starts, and not on its way. */
+:root[data-held]::view-transition-old(root) { animation: none; opacity: 1; }
+:root[data-held]::view-transition-new(root) { animation: 9s held; }
+@keyframes held { from, to { opacity: 0.004; mix-blend-mode: normal; } }
+/* The page of the opening: slower, and it is seen to start at the greeting (GREET.grow in shell/opening-logic.ts). */
+:root[data-opening]:not([data-held])::view-transition-new(root) { animation-duration: 1000ms; animation-timing-function: cubic-bezier(0.5, 0, 0.2, 1); }
+/* A circle told as a box with round corners: the graphics chip cuts that by itself. circle() is painted anew as a mask in every picture. */
 @keyframes recolor {
-  from { clip-path: circle(0 at var(--rx) var(--ry)); }
-  to { clip-path: circle(var(--rr) at var(--rx) var(--ry)); }
+  from { clip-path: inset(var(--ry) calc(100% - var(--rx)) calc(100% - var(--ry)) var(--rx) round 0px); }
+  to { clip-path: inset(calc(var(--ry) - var(--rr)) calc(100% - var(--rx) - var(--rr)) calc(100% - var(--ry) - var(--rr)) calc(var(--rx) - var(--rr)) round var(--rr)); }
 }
 
 /* One scroll bar for the whole app. It takes 14 px: a thumb of 6 in the middle that grows to 10 under the mouse, and all 14 can be

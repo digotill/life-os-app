@@ -52,6 +52,12 @@ export function lines(answer: string): Line[] {
   return out;
 }
 
+/** The words of an answer for another program: what the page shows, without the marks around it. */
+export function wordsOf(answer: string): string {
+  const say = (p: Part): string => (p.k === "b" ? p.kids.map(say).join("") : p.k === "a" && p.s !== p.url ? `${p.s} (${p.url})` : p.s);
+  return lines(answer).map((l) => l.code ?? (l.dot ? "- " : "") + l.parts.map(say).join("")).join("\n");
+}
+
 /** `n` counts the words of an answer, -1 is the room between two. A `code`, a block and a link are one word. */
 export type Word = { s: string; n: number };
 export type Bit = { k: Part["k"]; words: Word[]; kids: Bit[]; url?: string };
@@ -65,7 +71,10 @@ export function numbered(all: Line[]) {
 }
 
 /** An added line as a person reads it: no list mark, tick box or heading mark. */
-export const neat = (added: string) => added.split("\n").map((l) => l.replace(/^\s*(#{1,6}\s+|- (\[[ xX]\] )?)/, "")).join("\n");
+const PAST: Record<string, string> = { Change: "Changed", Move: "Moved", Take: "Took", Put: "Put", Add: "Added", Remember: "Remembers" };
+/** The title of a card that asked, said as done once it is. */
+export const headOf = (title: string, state: string) => (state === "asks" ? title : title.replace(/\?$/, "").replace(/^\w+/, (w) => (state === "done" && PAST[w]) || w));
+export const neat = (added: string) => added.split("\n").map((l) => l.replace(/^\s*(#{1,6}\s+|- (\[[ xX]\] )?)/, "").replace(/ \[[\p{L} &+-]+\]$/u, "")).join("\n");
 
 /** The name of a file a person would use. */
 export const fileName = (file: string) => file.split("/").pop()!.replace(/\.md$/, "");
@@ -94,4 +103,10 @@ export function waiting(doing: string, seconds: number, quiet: number, online: b
   const w = doing || "Writes";
   if (quiet >= 45) return `${w}. No sign of life for ${quiet} s: wait, or press Stop.`;
   return seconds >= 10 && doing ? `${w}, ${seconds} s` : w;
+}
+
+/** When the `more` new words of an answer come in: one after the other, never before the word in front of them, and the last a third of a second from now. */
+export function comings(now: number, last = -1e6, more = 0): number[] {
+  const from = Math.max(now, last), step = Math.max(0, Math.min(24, (now + 330 - from) / more));
+  return Array.from({ length: Math.max(0, more) }, (_, i) => from + step * (i + 1));
 }

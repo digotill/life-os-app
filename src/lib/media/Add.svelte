@@ -3,6 +3,7 @@
   import type { Snippet } from "svelte";
   import { onBack } from "$lib/ui/back";
   import { pop } from "$lib/ui/pop";
+  import { room } from "$lib/ui/room";
   import { closes } from "$lib/shell/first.svelte";
 
   let { choices, onpick, extra }: { choices: [T, string][]; onpick: (what: T) => void; /** more in the menu */ extra?: Snippet } = $props();
@@ -34,7 +35,7 @@
 <div class="more" bind:this={panel} onkeydown={step}>
   <button class="btn" aria-expanded={more} aria-haspopup="true" onclick={() => (more = !more)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>Add</button>
   {#if more}
-    <div class="float adds" role="group" aria-label="Add" transition:pop>
+    <div class="float adds" role="group" aria-label="Add" use:room transition:pop>
       {#each choices as [v, label] (v)}<button class="one" onclick={() => choose(v)}>{label}</button>{/each}
       {@render extra?.()}
     </div>

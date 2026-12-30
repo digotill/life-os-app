@@ -176,6 +176,11 @@ export const makes = (needKey: () => unknown, keep: (file: string, from: string,
   // localStorage "mock.apps2": "none" has neither app, "one" has Claude alone.
   make_apps: () => { const a = store?.getItem("mock.apps2"); return { claude: a !== "none", opencode: !a, folders: settings().make_folders ?? [] }; },
   ...terminal(),
-  make_folder_pick: () => { const n = (settings().make_folders ?? []).length; if (n > 2) throw "Your Life OS files are in that folder. Choose one that holds only what the other app may change."; return ["C:\\Users\\sample\\code", "D:\\Work\\web pages", "D:\\Old\\code"][n]; },
-  make_open: async (a) => { await wait(200); if (!(settings().make_folders ?? []).includes(a.folder)) throw "Choose that folder under Set up first."; if (a.words.length > 1800) throw `These words are too long to hand over to ${a.app === "claude" ? "Claude" : "OpenCode"}. Copy them, open it with an empty box and paste them there.`; },
+  // localStorage "mock.pick" is the folder he picks next, "" closes the picker.
+  make_folder_pick: () => {
+    const next = store?.getItem("mock.pick"), n = (settings().make_folders ?? []).length, f = next ?? ["C:\\Users\\sample\\code", "D:\\Work\\web pages", "D:\\Old\\code", "C:\\Users\\sample\\OneDrive"][Math.min(n, 3)];
+    if (/OneDrive$/.test(f)) throw "OneDrive can't be used, because your Life OS files are inside it. Pick one folder in it that holds only the work, or make a new one.";
+    return f || null;
+  },
+  make_open: async (a) => { await wait(200); if (!(settings().make_folders ?? []).includes(a.folder)) throw "Choose that folder in Jarvis, Settings first."; if (a.words.length > 1800) throw `These words are too long to hand over to ${a.app === "claude" ? "Claude" : "OpenCode"}. Copy them, open it with an empty box and paste them there.`; },
 });

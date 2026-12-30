@@ -1,5 +1,5 @@
-<!-- The photos of one person, by month, on the same wall as Photos. The round mark picks some that show somebody else; a press opens one
-     large. Nothing here changes a file: what else can be done with a photo is on the page Photos. -->
+<!-- The photos of one person, by month, on the same wall as Photos. "Not Mum" on a photo takes it away with one press, the round mark
+     picks several, and a press opens one large. Nothing here changes a file: what else can be done with a photo is on the page Photos. -->
 <script lang="ts">
   import { flushSync, untrack } from "svelte";
   import { fmtDate } from "$lib/fmt";
@@ -8,6 +8,7 @@
   import { makePreviews } from "$lib/media/previews";
   import { holdSelect } from "$lib/media/holdselect";
   import { stretch } from "$lib/media/lib-logic";
+  import { redraws } from "$lib/media/signs";
   import { ratios } from "$lib/media/ratios.svelte";
   import { ahead } from "$lib/media/ahead";
   import { fly, home, onScreen } from "$lib/media/fly";
@@ -48,6 +49,8 @@
   let picked = $state<Record<string, boolean>>({}); // by key
   let anchor = "";
   const count = $derived(photos.reduce((n, c) => n + (picked[c.key] ? 1 : 0), 0));
+  let stood = 0;
+  const says = $derived(count ? (stood = count) : stood); // the bar goes away with the words it had
   const clear = () => { picked = {}; anchor = ""; };
   function toggle(n: number, shift: boolean) {
     const from = shift ? photos.findIndex((c) => c.key === anchor) : -1;
@@ -71,6 +74,7 @@
   let last = 0;
   let wall = $state<HTMLElement>(), grid = $state<{ show: (n: number) => void }>();
   $effect(() => { if (open >= 0) last = open; });
+  $effect.pre(() => { void photos; untrack(() => { if (open < 0) redraws(wall, [], () => null, true); }); }); // one goes or comes back: the others glide over
   const tileOf = (n: number) => wall?.querySelector<HTMLElement>(`.jw[data-n="${n}"] .jt`);
   function shut() {
     if (open < 0) return;
@@ -116,6 +120,7 @@
     <button class="chk" aria-label="Select {photoName(c)}" aria-pressed={!!picked[c.key]} onclick={(e) => toggle(n, e.shiftKey)}>
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" /></svg>
     </button>
+    {#if !count}<button class="no" onclick={() => notThem([c.key])}>{not}</button>{/if}
   </div>
 {/snippet}
 {#snippet label(g: { key: string; items: Clip[] })}<h3>{month(g.key)} {g.key.slice(0, 4)} <span>{g.items.length}</span></h3>{/snippet}
@@ -126,7 +131,7 @@
 
 {#if count}
   <div class="selbar float" class:up={!!undo.key} data-foot transition:lift>
-    <span class="count" role="status">{count} selected</span>
+    <span class="count" role="status">{says} selected</span>
     <button class="btn pri sm" onclick={() => notThem(photos.filter((c) => picked[c.key]).map((c) => c.key))}>{not}</button>
     <button class="btn sm" onclick={clear}>Clear</button>
   </div>
@@ -165,6 +170,9 @@
   :global(.jg:not([data-calm])) .jw:hover .chk, .jw.selecting .chk, .chk:focus-visible { opacity: 1; }
   .jw.on .chk { background: var(--accent); border-color: var(--accent); }
   .jw.on .chk svg { opacity: 1; stroke: var(--accent-ink); }
+  .no { position: absolute; z-index: 1; right: 8px; bottom: 8px; max-width: calc(100% - 16px); min-height: 30px; padding: 2px 12px; border-radius: 999px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; font-weight: 700; color: #fff; background: rgb(18 8 10 / 0.72); opacity: 0; transition: opacity 120ms var(--ease-out), transform 120ms var(--ease-out); }
+  :global(.jg:not([data-calm])) .jw:hover .no, .no:focus-visible { opacity: 1; }
+  .no:active { transform: scale(0.96); }
   .selbar { position: fixed; z-index: 7; left: 50%; bottom: 24px; translate: -50% 0; display: flex; align-items: center; gap: 8px; width: max-content; max-width: calc(100vw - 32px); padding: 8px 10px 8px 20px; border-radius: 26px; font-size: 14.5px; transition: bottom 200ms var(--ease-out); }
   .selbar.up { bottom: 80px; } /* over the line that offers Undo */
   .selbar .btn { min-height: 36px; padding: 4px 14px; font-size: 14px; }
@@ -190,6 +198,7 @@
     .step { display: none; } /* a finger swipes */
     .frame { --bp-w: 100vw; --bp-h: calc(100dvh - 170px); }
     .jw { --tile: 8px; }
+    .no { display: none; } /* the round mark does it there */
     .cap { top: calc(10px + env(safe-area-inset-top)); }
     .selbar { bottom: var(--bottom, 44px); }
     .selbar .btn, .cap .btn { min-height: 44px; }

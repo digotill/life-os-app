@@ -27,12 +27,17 @@
 <script lang="ts">
   import { areaOfIcon, drawnOf } from "./logic";
   import { play } from "./moves";
+  import { ICONS } from "$lib/own/icons";
+  import { own } from "$lib/own/own.svelte";
+  import { areaOf, AREAS } from "$lib/nav";
 
   const { of, on }: {
     of: string;
     /** the tab is the chosen one */ on?: boolean;
   } = $props();
-  const a = $derived(drawnOf(DRAWN, of));
+  /** A section of one's own has the drawing that was chosen for it, in the colour of the name it stands under. */
+  const mine = $derived.by(() => { own.n; const href = of.startsWith("own-") ? AREAS.find((a) => a.id === of)?.subs[0].href : of.startsWith("/own/") ? of : ""; return href ? { a: ICONS[own.icons[decodeURIComponent(href.slice(5))] ?? "box"], area: areaOf(href)?.id ?? "" } : undefined; });
+  const a = $derived(mine?.a ?? drawnOf(DRAWN, of));
   const draw = (a: Drawing) => (svg: SVGSVGElement) => {
     svg.replaceChildren(lines(a));
     let was: boolean | undefined; // the first look is no choice: nothing moves
@@ -41,7 +46,7 @@
 </script>
 
 {#if a}
-  <svg class="ti" viewBox="0 0 24 24" aria-hidden="true" style="--c: var(--ic-lit, var(--area-{areaOfIcon(of)}, var(--area-settings)))" {@attach draw(a)}></svg>
+  <svg class="ti" viewBox="0 0 24 24" aria-hidden="true" style="--c: var(--ic-lit, var(--area-{mine ? (mine.area.startsWith('own-') ? 'own' : mine.area) : areaOfIcon(of)}, var(--area-settings)))" {@attach draw(a)}></svg>
 {/if}
 
 <style>

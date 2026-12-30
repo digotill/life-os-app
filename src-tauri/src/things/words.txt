@@ -1,121 +1,111 @@
-Snow
-Sea
-Beach
-Mountains
-Lake
-River
-Waterfall
-Forest
-Desert
-Garden
-Flowers
-Sunset
-Night sky
-Fireworks
-Rainbow
-Fog
-Dog
-Cat
-Horse
-Bird
-Fish
-Cow
-Sheep
-Butterfly
-Pizza
-Burger
-Pasta
-Sushi
-Salad
-Steak
-Soup
-Bread
-Cake
-Ice cream
-Fruit
-Coffee
-Beer
-Wine
-Cocktail
-Breakfast
-Birthday cake
-Christmas tree
-Wedding
-Concert
-Party
-Graduation
-Car
-Motorbike
-Bicycle
-Bus
-Train
-Airplane
-Boat
-Airport
-Road
-Bridge
-Church
-Castle
-Tower
-Skyscraper
-Museum
-Statue
-Painting
-Stadium
-Market
-Playground
-Swimming pool
-Kitchen
-Bathroom
-Bedroom
-Restaurant
-Office
-Gym
-Football
-Tennis
-Basketball
-Skiing
-Surfing
-Skateboard
-Running
-Hiking
-Camping
-Guitar
-Piano
-Laptop
-Phone screen
-Television
-Video game
-Keyboard
-Books
-Document
-Receipt
-Handwriting
-Map
-Sign
-Poster
-Clock
-Toys
-Teddy bear
-Baby
-Selfie
-Group photo
-Crowd
-Mirror
-Sunglasses
-Hat
-Suit
-Shoes
-Watch
-Jewellery
-Tattoo
-Umbrella
-Balloons
-Candles
-Fire
-Tent
-Tractor
-Truck
-Helicopter
-Drawing
-Cartoon
+Snow|snow|0.096|0.099
+Sea|sea+the ocean+sea and waves|0.085|0.088
+Beach|beach|0.086|0.104
+Mountains|mountain peaks|0.078|0.081
+Lake|lake landscape|0.089|0.101
+River|river|0.108|0.111
+Waterfall|waterfall|0.113|0.120
+Forest|forest|0.100|0.103
+Desert|sand dunes in the desert|0.063|0.110
+Garden|backyard garden|0.078|0.081
+Flowers|flower|0.095|0.098
+Sunset|sunset|0.098|0.101
+Night sky|stars in the night sky|0.103|0.120
+Fireworks|fireworks|0.098|0.138
+Rainbow|rainbow in the sky|0.095|0.140
+Fog|foggy landscape|0.097|0.100
+Dog|dog+a dog|0.092|0.108
+Cat|a cat|0.110|0.116
+Horse|horse|0.094|0.115
+Bird|bird|0.090|0.109
+Fish|fish+a fish+fish swimming under water|0.114|0.117
+Cow|cattle|0.098|0.101
+Sheep|sheep|0.131|0.134
+Butterfly|butterfly|0.092|0.128
+Pizza|pizza|0.104|0.130
+Burger|burger+hamburger|0.092|0.119
+Pasta|pasta+a plate of pasta+spaghetti|0.096|0.117
+Sushi|sushi|0.099|0.128
+Salad|salad|0.104|0.107
+Steak|steak+grilled steak on a plate|0.096|0.099
+Soup|soup|0.097|0.109
+Bread|bread+loaf of bread|0.099|0.102
+Cake|cake+a cake|0.116|0.119
+Ice cream|ice cream|0.104|0.109
+Fruit|fresh fruit|0.088|0.091
+Coffee|a cup of coffee|0.106|0.109
+Beer|beer+a glass of beer|0.095|0.115
+Wine|wine+a glass of wine|0.098|0.101
+Cocktail|cocktail+a cocktail drink in a glass|0.109|0.117
+Breakfast|breakfast+breakfast plate with eggs|0.092|0.095
+Birthday cake|birthday cake|0.110|0.113
+Christmas tree|christmas tree|0.095|0.098
+Wedding|wedding+bride and groom+wedding ceremony|0.069|0.084
+Concert|band playing live on stage|0.094|0.112
+Party|party+people at a party+friends having a party|0.108|0.111
+Graduation|graduation ceremony with caps and gowns|0.096|0.126
+Car|car|0.088|0.091
+Motorbike|motorcycle|0.088|0.110
+Bicycle|bicycle|0.086|0.093
+Bus|bus|0.120|0.123
+Train|railway train|0.094|0.111
+Airplane|an airplane|0.103|0.116
+Boat|a boat|0.109|0.113
+Airport|airport+airport terminal+airplanes parked at an airport|0.107|0.116
+Church|church+church building+inside a church|0.091|0.094
+Castle|castle|0.115|0.137
+Skyscraper|city skyline with skyscrapers|0.078|0.081
+Museum|museum|0.107|0.110
+Statue|statue+a statue+sculpture|0.112|0.115
+Painting|painting|0.090|0.093
+Stadium|stadium|0.100|0.103
+Market|market|0.118|0.126
+Playground|playground+playground with slide and swings|0.091|0.094
+Swimming pool|swimming pool|0.080|0.100
+Kitchen|kitchen|0.091|0.101
+Bathroom|bathroom|0.090|0.093
+Bedroom|bedroom+bed in a bedroom|0.101|0.110
+Restaurant|inside a restaurant|0.086|0.089
+Gym|gym+people exercising in a gym+gym equipment|0.077|0.080
+Football|football+soccer match+soccer players on a field|0.111|0.114
+Tennis|tennis|0.107|0.124
+Basketball|basketball game|0.109|0.118
+Skiing|skiing|0.126|0.132
+Surfing|surfer riding a wave|0.106|0.142
+Skateboard|skateboard|0.081|0.117
+Running|running+people running a race+runner in a marathon|0.098|0.112
+Hiking|hiking+hikers with backpacks on a trail+person hiking in the mountains|0.078|0.088
+Camping|camping|0.128|0.131
+Guitar|guitar|0.082|0.107
+Piano|piano|0.121|0.138
+Laptop|laptop|0.081|0.090
+Phone|smartphone|0.101|0.105
+Television|television|0.090|0.093
+Video game|video game|0.086|0.091
+Books|books|0.100|0.103
+Document|paper with text|0.094|0.097
+Receipt|paper receipt|0.109|0.127
+Handwriting|handwritten text on paper|0.102|0.107
+Map|map|0.109|0.112
+Clock|clock|0.088|0.109
+Toys|toy|0.093|0.096
+Teddy bear|teddy bear|0.091|0.094
+Baby|baby|0.116|0.119
+Selfie|selfie|0.115|0.118
+Group photo|group of people posing for a photo|0.070|0.073
+Crowd|crowd|0.111|0.114
+Sunglasses|sunglasses|0.072|0.076
+Shoes|shoes|0.075|0.078
+Watch|watch+wristwatch+watch on a wrist|0.074|0.089
+Jewellery|jewelry|0.092|0.099
+Tattoo|tattoo|0.088|0.110
+Umbrella|umbrella|0.087|0.090
+Balloons|balloons|0.108|0.113
+Candles|candles+burning candles|0.090|0.117
+Fire|burning fire|0.089|0.095
+Tent|tent|0.116|0.119
+Tractor|tractor|0.094|0.126
+Truck|truck+a truck|0.090|0.114
+Helicopter|helicopter|0.100|0.128
+Drawing|drawing|0.098|0.101
+Cartoon|cartoon+cartoon characters+animated cartoon|0.073|0.076

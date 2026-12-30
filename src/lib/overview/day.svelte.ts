@@ -1,5 +1,5 @@
 // The Top 3 and the daily goals of the day that Overview shows. Nothing is saved before a day was read, and then only what changed here
-// (day-save.ts): what the phone, the other computer or the morning page wrote into the file meanwhile stays, and comes in.
+// (day-save.ts): what the phone or the other computer wrote into the file meanwhile stays, and comes in.
 import { readDay, saverOf, offerTop, readGoals, mergeGoals, goalOf, removeGoal, setGoal, iso, type Goal, type Gone, type Item, type Todo } from "$lib/today";
 import type { Day, Saver } from "$lib/day-save";
 import { Draft } from "$lib/lists.svelte";
@@ -18,7 +18,7 @@ export class DayFile {
   before = $state.raw<Todo[]>([]); // yesterday's Top 3
   problem = $state("");
   loaded = $state(false);
-  draft = new Draft(); // a typed line outlives its page
+  draft = new Draft("day"); // a typed line outlives its page
   #file?: Saver; // the day `top` and `goals` hold, which lags `date` until a load ends; a save goes there
   #loads = 0;
   #saves = 0;
@@ -32,7 +32,8 @@ export class DayFile {
 
   load = async (): Promise<void> => {
     const now = iso(new Date());
-    if (now !== this.today) { // the window stayed open past midnight
+    // The window stayed open past midnight. Never from under a line that is being changed: the page asks again until he is done.
+    if (now !== this.today && !document.activeElement?.matches(".things .edit")) {
       if (this.date === this.today) this.date = now;
       this.today = now;
     }

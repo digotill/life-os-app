@@ -1,4 +1,4 @@
-<!-- Watch: the page itself is lib/media/Library.svelte. An open series colours the whole page from its cover. -->
+<!-- Watch: the page itself is lib/media/Library.svelte. An open title colours the whole page from its cover. -->
 <script module lang="ts">
   import { invoke } from "@tauri-apps/api/core";
   import { list as plan } from "$lib/media/api";
@@ -19,7 +19,6 @@
   import Library from "$lib/media/Library.svelte";
   import Tinted from "$lib/media/Tinted.svelte";
   import Trailer from "$lib/media/Trailer.svelte";
-  import TitlePage from "$lib/media/TitlePage.svelte";
   import AskWatched from "$lib/media/AskWatched.svelte";
 
   let show = $state("");
@@ -27,5 +26,4 @@
 
 <Tinted title={show}><Library bind:show /></Tinted>
 <Trailer />
-<TitlePage />
-<AskWatched />
+<AskWatched page="watch" />

@@ -11,6 +11,13 @@ export function linesOver(names: (Span & { row: number })[], bars: Span[], n: nu
   return { rows, from, lines: Math.max(0, ...from) };
 }
 
+/** The bars that find a line, and how many are left out over each day. A day with ten of them would leave no room for its hours. */
+export function fitted<B extends Span>(names: (Span & { row: number })[], bars: B[], n: number, most: number): { bars: B[]; out: number[] } {
+  const { rows } = linesOver(names, bars, n), kept = bars.filter((_, k) => rows[k] < Math.max(3, most)), out = Array.from({ length: n }, () => 0);
+  bars.forEach((b, k) => { if (rows[k] >= Math.max(3, most)) for (let i = b.s; i < b.e; i++) out[i]++; });
+  return { bars: kept, out };
+}
+
 /** How many own things a day shows there, `most` lines being the room. Four, or two in a week where most days have one or none; the rest is "N more". */
 export function roomOver(counts: number[], from: number[], most: number): number[] {
   const calm = counts.filter((c) => c < 2).length * 2 > counts.length;

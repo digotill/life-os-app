@@ -7,12 +7,12 @@
 //! The one other change: `clips_recycle` moves chosen clips or screenshots to the bin, `OneDrive\_trash`, where he can restore them.
 //! `convert.rs` marks videos that will not play (`Entry.bad`) and writes the playable copy next to the original; the original stays and is hidden here once a playable copy exists.
 
+pub(crate) use crate::notes::claim;
 use crate::convert;
 use crate::notes::{item, read, root, saving, write_atomic};
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
-use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::{fs, io, time::UNIX_EPOCH};
 use tauri::Manager;
@@ -84,7 +84,7 @@ pub(crate) fn stem(p: &Path) -> String { p.file_stem().map(|s| s.to_string_lossy
 pub(crate) fn mtime(md: &fs::Metadata) -> u64 { md.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as u64) }
 
 /// One thing in a folder, with what the folder's own list says about it. Windows gives kind, size and time with each
-/// name; asking for them again opens the file, and 29,000 photos were opened three times on each look at the page.
+/// name; asking for them again opens the file, and 30,000 photos were opened three times on each look at the page.
 pub(crate) struct Kid { pub path: PathBuf, pub md: fs::Metadata }
 
 /// The children of a folder in natural order; empty when the folder is missing.
@@ -94,6 +94,11 @@ pub(crate) fn kids(dir: &Path) -> Vec<Kid> {
         let md = if md.is_symlink() { fs::metadata(&path).ok()? } else { md };
         Some((e.file_name().to_string_lossy().into_owned(), Kid { path, md }))
     }).collect();
+    if crate::vault::secret(dir) { // a locked file goes by the name it had
+        for (n, k) in &mut v { if k.md.is_file() && let Some(p) = crate::vault::bare(&k.path) { *n = p.file_name().unwrap_or_default().to_string_lossy().into_owned(); k.path = p; } }
+        v.sort_by(|a, b| a.0.cmp(&b.0));
+        v.dedup_by(|a, b| a.0 == b.0); // both are there for a moment
+    }
     v.sort_by(|a, b| natural(&a.0, &b.0));
     v.into_iter().map(|x| x.1).collect()
 }
@@ -299,7 +304,7 @@ pub(crate) fn keep_parts(stem: &str, loose: bool, typed: &str) -> String {
 
 /// The game of a file by its name in an album, without `clips/`. A file in a folder belongs to that folder's game. What another program
 /// saved is no game's (`~Windows/2026-09/a.png`, see captures.rs), unless it lies in the folder of one.
-fn game_at(rel: &str, stem: &str) -> String {
+pub(crate) fn game_at(rel: &str, stem: &str) -> String {
     const DESKTOP: &str = "Desktop";
     let Some((top, rest)) = rel.split_once('/') else { return game_of(stem) };
     let Some(place) = top.strip_prefix('~') else { return top.into() };
@@ -391,6 +396,32 @@ pub fn set_progress(text: &str, rel: &str, pos: u64, done: bool) -> R<String> {
     let mut s = lines.join("\n");
     s.push('\n');
     Ok(s)
+}
+
+/// The line that a file had, and which line of the text it was.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Stood { line: usize, raw: String }
+/// What `seen` changed: these files, and the lines of those that had one.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Seen { rels: Vec<String>, was: Vec<Stood> }
+
+/// Notes files as seen, all in one write. One that is done already stays as it is.
+pub fn seen(text: &str, mut rels: Vec<String>) -> R<(String, Seen)> {
+    let done: HashSet<String> = parse_progress(text).into_iter().filter(|p| p.done).map(|p| p.rel).collect();
+    rels.retain(|r| !done.contains(r));
+    let was = text.lines().enumerate().filter(|(_, l)| parse_progress(l).pop().is_some_and(|p| rels.contains(&p.rel))).map(|(line, l)| Stood { line, raw: l.into() }).collect();
+    let mut t = text.to_string();
+    for rel in &rels { t = set_progress(&t, rel, 0, true)?; }
+    Ok((t, Seen { rels, was }))
+}
+
+/// Takes `seen` back: each file has the line it had, where it stood. One that he opened since then keeps its new place.
+pub fn unseen(text: &str, Seen { rels, was }: &Seen) -> String {
+    let of = |l: &str| parse_progress(l).pop();
+    let gone: HashSet<String> = parse_progress(text).into_iter().filter(|p| p.done && p.pos == 0 && rels.contains(&p.rel)).map(|p| p.rel).collect();
+    let mut v: Vec<String> = text.lines().filter(|l| of(l).is_none_or(|p| !gone.contains(&p.rel))).map(String::from).collect();
+    for s in was { if of(&s.raw).is_some_and(|p| gone.contains(&p.rel)) { v.insert(s.line.min(v.len()), s.raw.clone()); } }
+    if v.is_empty() { String::new() } else { v.join("\n") + "\n" }
 }
 
 /// The place of a file that got another one: a film that was made playable is watched on where he stopped. Its line stays where it is.
@@ -489,6 +520,22 @@ pub fn progress_set(rel: String, pos: u64, done: bool) -> R<()> {
     write_atomic(&p, &set_progress(&read(&p)?, &rel, pos, done)?)
 }
 
+#[tauri::command(async)]
+pub fn progress_seen(rels: Vec<String>) -> R<Seen> {
+    let _saving = saving();
+    let p = progress_path();
+    let (new, was) = seen(&read(&p)?, rels)?;
+    write_atomic(&p, &new)?;
+    Ok(was)
+}
+
+#[tauri::command(async)]
+pub fn progress_unseen(seen: Seen) -> R<()> {
+    let _saving = saving();
+    let p = progress_path();
+    write_atomic(&p, &unseen(&read(&p)?, &seen))
+}
+
 pub(crate) fn move_place(from: &Path, to: &Path) {
     let (media, p, _saving) = (media_dir(), progress_path(), saving());
     let Ok(old) = read(&p) else { return };
@@ -514,22 +561,10 @@ pub(crate) fn free_name(dir: &Path, name: &str) -> PathBuf { free_but(dir, name,
 
 /// The same, and none of `taken`: names in small letters that other files of this move get.
 fn free_but(dir: &Path, name: &str, taken: &HashSet<String>) -> PathBuf {
-    let (first, free) = (dir.join(name), |p: &Path| !p.exists() && !taken.contains(&text(p).to_lowercase()));
+    let (first, free) = (dir.join(name), |p: &Path| !p.exists() && !(crate::vault::secret(p) && crate::vault::taken(p)) && !taken.contains(&text(p).to_lowercase()));
     if free(&first) { return first; }
     let (stem, ext) = name.rsplit_once('.').map_or((name, String::new()), |(s, e)| (s, format!(".{e}")));
     (2..).map(|n| dir.join(format!("{stem} ({n}){ext}"))).find(|p| free(p)).unwrap_or(first)
-}
-
-/// Renames `from` to `to` only when nothing is there: Windows says no otherwise, so nothing is ever replaced.
-pub(crate) fn claim(from: &Path, to: &Path) -> io::Result<()> {
-    let wide = |p: &Path| {
-        let mut w: Vec<u16> = p.as_os_str().encode_wide().map(|c| if c == u16::from(b'/') { u16::from(b'\\') } else { c }).collect();
-        // Windows takes a path of 260 letters or more only in this form.
-        if w.len() > 240 && w.get(1) == Some(&u16::from(b':')) { w = r"\\?\".encode_utf16().chain(w).collect(); }
-        w.push(0);
-        w
-    };
-    crate::previews::patient(|| if unsafe { windows_sys::Win32::Storage::FileSystem::MoveFileExW(wide(from).as_ptr(), wide(to).as_ptr(), 0) } != 0 { Ok(()) } else { Err(io::Error::last_os_error()) })
 }
 
 /// Moves a file and never replaces one. To another disk it is copied; if the old one then cannot go, because he has it
@@ -538,7 +573,17 @@ pub(crate) fn move_file(from: &Path, to: &Path) -> io::Result<()> {
     const OTHER_DISK: i32 = 17; // ERROR_NOT_SAME_DEVICE
     let Err(e) = claim(from, to) else { return Ok(()) };
     if e.raw_os_error() != Some(OTHER_DISK) || to.exists() || !from.is_file() { return Err(e); }
-    fs::copy(from, to).and_then(|_| fs::remove_file(from)).inspect_err(|_| { let _ = fs::remove_file(to); })
+    carry(from, to)
+}
+/// Copies under another name first: a stop half way leaves no half photo under its own name.
+fn carry(from: &Path, to: &Path) -> io::Result<()> {
+    let mut part = to.as_os_str().to_owned();
+    part.push(".part");
+    let part = PathBuf::from(part);
+    // On the disk before the first one goes: else a power cut could take both.
+    let down = |_| fs::OpenOptions::new().write(true).open(&part).map_or(Ok(()), |f| f.sync_all()); // one marked read-only opens for no write
+    fs::copy(from, &part).and_then(down).and_then(|()| claim(&part, to)).inspect_err(|_| { let _ = fs::remove_file(&part); })?;
+    fs::remove_file(from).inspect_err(|_| { let _ = fs::remove_file(to); })
 }
 
 /// The same size, and the same first and last 4 MB: a whole photo, and enough of a film that nobody waits for 10 GB.
@@ -577,7 +622,7 @@ pub fn trash_many(onedrive: &Path, folder: &Path, files: &[PathBuf], day: &str, 
     (went.into_iter().map(|w| w.1).collect(), err)
 }
 /// The same, with the file of each key.
-fn trash_each(onedrive: &Path, folder: &Path, files: &[PathBuf], day: &str, time: &str, why: &str) -> (Vec<(PathBuf, String)>, Option<String>) {
+pub(crate) fn trash_each(onedrive: &Path, folder: &Path, files: &[PathBuf], day: &str, time: &str, why: &str) -> (Vec<(PathBuf, String)>, Option<String>) {
     let _saving = saving();
     let (trash, mut err) = (onedrive.join("_trash"), None);
     let manifest = trash.join("manifest.md");
@@ -631,14 +676,25 @@ pub(crate) fn bin_files(folder: &Path, files: &[PathBuf], why: &str) -> R<Vec<St
     match err { Some(e) if kept.is_empty() => Err(e), _ => Ok(kept) }
 }
 
+/// The small copies of what went to the bin in the last hour, by their keys: Undo finds them again. The scan right after a delete took
+/// them away, and a photo that came back stood grey until its copy was made once more.
+static BINNED: std::sync::Mutex<Vec<(String, std::time::Instant)>> = std::sync::Mutex::new(Vec::new());
+pub(crate) fn binned() -> std::collections::HashSet<String> {
+    let mut l = BINNED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    l.retain(|(_, at)| at.elapsed().as_secs() < 3600);
+    l.iter().map(|(k, _)| k.clone()).collect()
+}
+
 /// The same for photos, clips and screenshots: what goes leaves its albums too, and finds them again when it comes back.
 pub(crate) fn bin_shown(folder: &Path, files: &[PathBuf], why: &str) -> R<Vec<String>> {
     let now = chrono::Local::now();
     bin_shown_in(&onedrive(), &crate::hide::Home::here(), folder, files, &now.format("%Y-%m-%d").to_string(), &now.format("%H:%M").to_string(), why)
 }
-fn bin_shown_in(od: &Path, home: &crate::hide::Home, folder: &Path, files: &[PathBuf], day: &str, time: &str, why: &str) -> R<Vec<String>> {
+pub(crate) fn bin_shown_in(od: &Path, home: &crate::hide::Home, folder: &Path, files: &[PathBuf], day: &str, time: &str, why: &str) -> R<Vec<String>> {
     let _saving = saving();
     let names: HashMap<&PathBuf, String> = files.iter().filter_map(|f| Some((f, home.rel(&text(f), false)?))).collect();
+    let keys: Vec<_> = files.iter().filter_map(|f| fs::metadata(f).ok().map(|m| (thumb_key(&text(f), m.len(), mtime(&m)), std::time::Instant::now()))).collect();
+    BINNED.lock().unwrap_or_else(std::sync::PoisonError::into_inner).extend(keys); // before they go: a scan may run just now
     let (went, err) = trash_each(od, folder, files, day, time, why);
     crate::albums::deleted(&home.albums, &went.iter().filter_map(|(f, k)| Some((names.get(f)?.clone(), od.join("_trash").join(k)))).collect::<Vec<_>>());
     match err { Some(e) if went.is_empty() => Err(e), _ => Ok(went.into_iter().map(|w| w.1).collect()) }
@@ -875,6 +931,22 @@ mod tests {
     }
 
     #[test]
+    fn a_series_marked_as_seen_goes_back_to_the_letter() {
+        let t = "# Media progress\n\n- Series/A/1.mp4 · 0 · done\n- Series/A/2.mp4 · 734\nmy own words\n- Series/A/3 · x.mp4 · 5\n- Movies/Heat.mp4 · 9\n";
+        let all: Vec<String> = ["1.mp4", "2.mp4", "3 · x.mp4", "4.mp4"].iter().map(|n| format!("Series/A/{n}")).collect();
+        let (new, was) = seen(t, all.clone()).unwrap();
+        assert!(all.iter().all(|r| parse_progress(&new).iter().any(|p| p.rel == *r && p.done)) && new.contains("my own words\n- Movies/Heat.mp4 · 9\n"));
+        assert_eq!(unseen(&new, &was), t);
+        let on = set_progress(&new, "Series/A/2.mp4", 40, false).unwrap();
+        let back = unseen(&on, &was);
+        assert!(back.ends_with("- Series/A/2.mp4 · 40\n") && back.contains("x.mp4 · 5\n") && !back.contains("734"), "opened since: its new place stays: {back}");
+        let (same, none) = seen(&new, all).unwrap();
+        assert_eq!((same.as_str(), none.rels.len()), (new.as_str(), 0), "twice changes nothing");
+        assert_eq!(unseen(&new, &none), new);
+        assert!(seen(t, vec!["a\nb".into()]).is_err());
+    }
+
+    #[test]
     fn progress_keeps_other_lines() {
         let t = "# My notes\n\n- Movies/Heat.mp4 · 734 · done\n- Manga/One/Ch 2.cbz · 5\nhand note\n- Series/S/E1.mp4 · done\n";
         let p = parse_progress(t);
@@ -988,6 +1060,19 @@ mod tests {
         let m = fs::read_to_string(od.join("_trash/manifest.md")).unwrap();
         assert!(m.starts_with("an old line\n") && m.lines().count() == 4 && !m.contains("b.mp4"), "{m}");
         let _ = fs::remove_dir_all(&od);
+    }
+
+    #[test]
+    fn a_move_to_another_disk_shows_the_file_when_it_is_whole() {
+        let d = tmp("disk");
+        fs::write(d.join("a"), "a").unwrap();
+        fs::write(d.join("b"), "b").unwrap();
+        assert!(carry(&d.join("a"), &d.join("b")).is_err());
+        assert_eq!((fs::read_to_string(d.join("a")).unwrap(), fs::read_to_string(d.join("b")).unwrap()), ("a".into(), "b".into()));
+        fs::write(d.join("c.part"), "half of a move that was cut off").unwrap();
+        carry(&d.join("a"), &d.join("c")).unwrap();
+        assert_eq!((fs::read_to_string(d.join("c")).unwrap(), fs::read_dir(&d).unwrap().count()), ("a".into(), 2), "no half one stays");
+        let _ = fs::remove_dir_all(&d);
     }
 
     #[test]

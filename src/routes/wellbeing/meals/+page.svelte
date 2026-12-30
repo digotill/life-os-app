@@ -1,52 +1,63 @@
-<!-- Meals: what can I cook now, from what is in the house (meals\now.md) and the recipes (meals\recipes\). What is missing for a
-     recipe goes on the list of Shopping > Groceries (groceries.md), and one line here opens it. -->
+<!-- Meals: the recipe book (meals\recipes\), laid out as Games: the own recipes at the left, the chosen one at the right with its steps and timers.
+     Discover finds more. Groceries (groceries.md) stand beside what is at home (meals\now.md). -->
 <script lang="ts">
-  import { SvelteSet } from "svelte/reactivity";
+  import { goto } from "$app/navigation";
+  import { fade } from "svelte/transition";
   import { tick as settled } from "svelte";
-  import Art from "$lib/art/Art.svelte";
   import HeadArt from "$lib/art/HeadArt.svelte";
-  import TabIcon from "$lib/icons/TabIcon.svelte";
   import { dayNow } from "$lib/home/day.svelte";
   import { inOrder } from "$lib/home/order";
-  import { phone } from "$lib/phone";
+  import { keptAs } from "$lib/media/cover-logic";
+  import { coverMove, coverSave, pickCover } from "$lib/media/covers.svelte";
+  import { swap } from "$lib/motion";
+  import { onPhone, phone } from "$lib/phone";
   import { remember } from "$lib/remember";
-  import { takeFocus } from "$lib/run";
+  import { oneClick, takeFocus } from "$lib/run";
+  import Segmented from "$lib/settings/Segmented.svelte";
+  import { closes } from "$lib/shell/first.svelte";
   import { opensAt, opensOnNew } from "$lib/shell/new.svelte";
-  import { Sure } from "$lib/sure.svelte";
+  import { stay } from "$lib/shell/typed";
+  import Groceries from "$lib/shopping/Groceries.svelte";
+  import { shop } from "$lib/shopping/shop.svelte";
   import { onBack } from "$lib/ui/back";
   import Combo from "$lib/ui/Combo.svelte";
-  import Select from "$lib/ui/Select.svelte";
-  import Skeleton from "$lib/ui/Skeleton.svelte";
-  import Cook from "$lib/wellbeing/Cook.svelte";
+  import Problem from "$lib/ui/Problem.svelte";
+  import { offerBack } from "$lib/undo.svelte";
   import CookTimer from "$lib/wellbeing/CookTimer.svelte";
-  import { cooking } from "$lib/wellbeing/cooking.svelte";
-  import Fold from "$lib/wellbeing/Fold.svelte";
+  import { cooking, goTo, goesOn, going } from "$lib/wellbeing/cooking.svelte";
   import Dish from "$lib/wellbeing/Dish.svelte";
-  import { keptAs } from "$lib/media/cover-logic";
-  import { coverMove } from "$lib/media/covers.svelte";
-  import RecipeSheet from "$lib/wellbeing/RecipeSheet.svelte";
-  import Tick from "$lib/wellbeing/Tick.svelte";
-  import { CUPBOARD, KITCHEN, canCook, minutesOf, needText, type Grocery } from "$lib/wellbeing/meals-logic";
-  import { food as readFood, addFood, setFood, removeFood, clearFood, recipes as readRecipes, createRecipe, saveRecipe, removeRecipe, groceries as readGroceries, addGroceries, cooked, type Recipe } from "$lib/wellbeing/wellbeing";
-  import { closes } from "$lib/shell/first.svelte";
+  import FindRecipes from "$lib/wellbeing/FindRecipes.svelte";
+  import { addWhole, type Whole } from "$lib/wellbeing/find.svelte";
+  import Kitchen from "$lib/wellbeing/Kitchen.svelte";
+  import { ORDERS, minutesOf, type By, type Grocery } from "$lib/wellbeing/meals-logic";
+  import RecipeList from "$lib/wellbeing/RecipeList.svelte";
+  import RecipePage from "$lib/wellbeing/RecipePage.svelte";
+  import { food as readFood, recipes as readRecipes, createRecipe, saveRecipe, removeRecipe, starRecipe, groceries as readGroceries, addGroceries, putOnList, cooked, type Recipe } from "$lib/wellbeing/wellbeing";
 
-  const kept = remember("meals", () => ({ food, recipes, list, form: editing ? aside : form }));
+  type Tab = "mine" | "discover" | "groceries";
+  const ORDER = "meals.order", COUNT = "meals.n";
+  const kept = remember("meals", () => ({ food, recipes, list, tab, at, q, form: editing ? aside : form }));
   let food: Grocery[] = $state(kept.food ?? []); // the aisle of each is its meal, or Cupboard
   let unread: string[] = $state.raw([]); // files that would not open: the others still show
   let recipes: Recipe[] = $state.raw(kept.recipes ?? []); // only read, so without a proxy round each line
   let list: Grocery[] = $state.raw(kept.list ?? []); // what is to buy already
+  let tab: Tab = $state(kept.tab ?? "mine");
+  let at: string = $state(kept.at ?? ""), q: string = $state(kept.q ?? "");
+  let by = $state<By>(ORDERS.find((o) => o.value === localStorage.getItem(ORDER))?.value ?? "name");
+  $effect(() => localStorage.setItem(ORDER, by));
+  const wait = Number(localStorage.getItem(COUNT)) || 0;
+  let basket = $state<{ refresh: () => void }>();
   let problem = $state("");
   let loaded = $state(!!kept.recipes);
-  const sure = new Sure(); // asks twice before it goes
 
-  const today = dayNow();
-  const count = $derived(Math.floor(Date.parse(today.now) / 864e5)); // another recipe each day, as on Today
+  const today = dayNow(() => load());
+  const count = $derived(Math.floor(Date.parse(today.now) / 864e5)); // Discover opens on another kind each day
 
   async function load() {
     try {
       const [f, r, g] = await Promise.all([readFood(), readRecipes(), readGroceries()]);
       food = f; recipes = r.filter((x) => x.mtime); unread = r.filter((x) => !x.mtime).map((x) => x.file); list = g; problem = "";
-      if (open) open = recipes.find((x) => x.file === open!.file) ?? null; // an open recipe shows its saved text
+      localStorage.setItem(COUNT, String(recipes.length));
       loaded = true; // after a failed read the page does not say that there is nothing
     } catch (e) { problem = String(e); }
   }
@@ -55,45 +66,49 @@
     window.addEventListener("focus", load);
     return () => window.removeEventListener("focus", load);
   });
-  const run = inOrder(load, (m) => (problem = m));
+  const run = inOrder(() => { basket?.refresh(); return load(); }, (m) => (problem = m));
 
-  /** Cooked today: the Journal tells it when it looks back at the day. */
-  const made = (r: Recipe) => run(() => cooked(r.name));
-
-  // ---- What can I cook ----
-  const BEST = $derived(phone.current ? 2 : 3);
-  const cookable = $derived(canCook(recipes, food, count));
-  const best = $derived(cookable.slice(0, BEST));
-  const lower = (r: Recipe, needs: { text: string; aisle: string }[]) => [r.time ? `${r.time} min` : "", needText(r, needs)].filter(Boolean).join(". ");
-  let shown = $state(60); // recipes in the fold; Load more adds 60
-  let allOpen = $state(false);
-  let open = $state<Recipe | null>(null);
-  let cook = $state<Recipe | null>(null);
-  const startCook = (file: string) => { const r = recipes.find((x) => x.file === file); if (r?.method.length) { open = null; cook = r; } else if (r) open = r; };
-  opensAt("cook", async (file) => { if (!recipes.length) await load(); startCook(file); });
-  const waiting = $derived(cooking.timers[0]); // Cook view was closed with a timer on
-
-  // ---- The kitchen ----
-  let change = $state(false);
-  let what = $state("");
-  let meal = $state(CUPBOARD);
-  const gone = new SvelteSet<string>(); // used up on this visit: it stays in its place, so a wrong press can be taken back
-  const idOf = (f: Grocery) => `${f.aisle.toLowerCase()}: ${f.text}`;
-  const kitchen = $derived(KITCHEN.map((name) => ({ name, items: food.filter((f) => f.aisle.toLowerCase() === name.toLowerCase()) })));
-  const have = $derived(kitchen.flatMap((m) => m.items));
-  const toGet = $derived(list.filter((g) => !g.done).length);
-  const inHouse = $derived(have.some((f) => !f.done || gone.has(idOf(f))));
-  function eat(f: Grocery) {
-    f.done = !f.done;
-    gone.add(idOf(f));
-    run(() => setFood(f.aisle, f.text, f.done));
+  // ---- What shows ----
+  // Less than 860 px: the list, and a press opens the recipe in its place. The first frame has to guess, as nothing is measured yet.
+  let width = $state(innerWidth - (innerWidth > 720 && document.querySelector(".shell.side") ? 272 : 48));
+  const narrow = $derived(phone.current || width < 860);
+  let opened = $state(false), left = $state<{ reveal: (focus?: boolean) => void }>(), right = $state<HTMLElement>(), page = $state<HTMLElement>(), spot = 0;
+  const main = () => page?.closest("main");
+  // Without a choice: what is being cooked, else the first favourite.
+  const chosen = $derived(recipes.find((r) => r.file === at) ?? recipes.find((r) => going(r.file)) ?? recipes.find((r) => r.star) ?? recipes[0]);
+  const to = (t: Tab) => { if (t !== tab) swap(async () => { tab = t; opened = false; await settled(); main()?.scrollTo(0, 0); if (t === "mine") left?.reveal(); }); };
+  function choose(r: Recipe) {
+    const set = () => { at = r.file; tab = "mine"; if (making && !editing) making = false; };
+    if (unsaved()) return;
+    if (editing) closeForm();
+    if (tab === "mine" && !narrow) { set(); right?.scrollTo(0, 0); return; }
+    if (!opened) spot = main()?.scrollTop ?? 0;
+    swap(async () => { set(); opened = true; await settled(); main()?.scrollTo(0, 0); right?.scrollTo(0, 0); left?.reveal(); });
   }
-  function addThing(e: SubmitEvent) {
-    e.preventDefault();
-    const t = what.trim(), to = meal;
-    if (!t) return;
-    what = ""; // empty at once, so a second Enter cannot add it twice
-    run(() => addFood(to, t)).then((ok) => { if (!ok && !what) what = t; });
+  const shut = () => { if (opened) swap(async () => { opened = false; await settled(); main()?.scrollTo(0, spot); left?.reveal(true); }); };
+  const over = $derived(tab === "mine" && narrow && opened);
+  $effect(() => (over && !making ? onBack(shut) : undefined));
+  opensAt("cook", async (file) => { if (!recipes.length) await load(); const r = recipes.find((x) => x.file === file); if (r) { if (r.method.length && !going(file)) goTo(file, r.ingredients.length ? 0 : 1, []); choose(r); } });
+  opensAt("side", (v) => { if (v === "groceries" || v === "discover") tab = v; });
+  /** The timers of a recipe that is not the one on show. */
+  const away = $derived(cooking.timers.filter((t) => tab !== "mine" || t.file !== chosen?.file || (narrow && !opened)));
+
+  const buy = (items: { text: string; aisle: string }[], one = false) => run(() => (one ? putOnList(items[0], list) : addGroceries(items)));
+  /** Cooked today: the Journal tells it when it looks back at the day. It ends the cooking too, and Undo goes back to the step. */
+  function made(r: Recipe) {
+    const was = going(r.file), back = () => { if (was) goTo(r.file, was.at, was.got); };
+    goTo(r.file, undefined);
+    return run(() => cooked(r.name, back)).then((ok) => { if (!ok && !going(r.file)) back(); });
+  }
+  const star = (r: Recipe) => { recipes = recipes.map((x) => (x.file === r.file ? { ...x, star: !r.star } : x)); run(() => starRecipe(r.file, !r.star)); };
+  /** One from Discover goes into the book, its picture a moment later. */
+  async function add(w: Whole): Promise<string> {
+    let file = "";
+    if (!(await run(async () => { file = await addWhole(w); }))) return "";
+    if (w.pic) coverSave(keptAs("recipe", file), true, w.pic);
+    const r = recipes.find((x) => x.file === file);
+    if (r) offerBack("In your recipes:", w.name, () => removeRecipe(r));
+    return file;
   }
 
   // ---- Write a recipe ----
@@ -103,24 +118,32 @@
   let odd = $state(false); // Save was pressed with minutes that are no time
   let editing = $state(""); // the file of the recipe the form edits; empty makes a new one
   let aside: typeof EMPTY = { ...EMPTY }; // the new recipe, half written, while another one is edited
+  let asked = ""; // that recipe as it came into the form
   let since = 0; // the time of that file when its text came into the form
   async function makeRecipe(e: SubmitEvent) {
     e.preventDefault();
     if (!form.name.trim()) return;
     const time = minutesOf(form.time);
     if (Number.isNaN(time)) { odd = true; document.querySelector<HTMLInputElement>("form.recipe-form .time input")?.focus(); return; }
-    const f = form, file = editing, at = since;
+    const f = form, file = editing, mtime = since;
     form = { ...EMPTY }; // empty at once, so a second Enter cannot make it twice
     let saved = "";
-    if (await run(async () => { saved = await (file ? saveRecipe(file, { ...f, time }, at) : createRecipe({ ...f, time })); })) {
+    if (await run(async () => { saved = await (file ? saveRecipe(file, { ...f, time }, mtime) : createRecipe({ ...f, time })); })) {
       if (editing) form = aside;
       making = false; editing = "";
-      if (file && saved !== file) coverMove(keptAs("recipe", file), keptAs("recipe", saved)); // its picture keeps with it
-      open = recipes.find((x) => x.file === saved) ?? null;
+      if (file && saved !== file) { coverMove(keptAs("recipe", file), keptAs("recipe", saved)); goesOn(file, saved); } // its picture and its steps keep with it
+      at = saved; opened = true;
+      settled().then(() => left?.reveal());
     } else if (editing === file) form = f;
     else if (!file) aside = f; // another one was opened meanwhile
   }
+  /** An edited recipe that is not saved stays, and a line says so. Only Cancel and Escape throw it away. */
+  const unsaved = () => making && !!editing && JSON.stringify(form) !== asked && stay();
   function editRecipe(r: Recipe) {
+    if (making && editing) {
+      if (editing === r.file) return void toForm();
+      if (unsaved()) return;
+    }
     if (!editing) aside = form;
     editing = r.file;
     since = r.mtime;
@@ -129,235 +152,156 @@
       ingredients: r.ingredients.map((i) => (i.aisle && i.aisle !== "Other" ? `${i.text} [${i.aisle}]` : i.text)).join("\n"),
       method: r.method.join("\n"),
     };
-    open = null;
+    asked = JSON.stringify(form);
     making = true;
     toForm();
   }
-  const toForm = () => settled().then(() => { const n = document.querySelector<HTMLInputElement>("form.recipe-form input"); n?.scrollIntoView({ block: "center", behavior: "smooth" }); n?.focus({ preventScroll: true }); });
+  const toForm = () => settled().then(() => { const n = document.querySelector<HTMLInputElement>("form.recipe-form input"); right?.scrollTo(0, 0); n?.scrollIntoView({ block: "nearest" }); n?.focus({ preventScroll: true }); });
   function newRecipe() {
+    if (unsaved()) return;
     if (editing) closeForm();
+    tab = "mine";
     making = true;
     toForm();
   }
   opensOnNew(newRecipe);
+  /** A link typed among the groceries waits on the wall of Shopping. */
+  const toShop = (link: string) => shop.add("", { link }).then(() => goto("/shopping"));
   // A new recipe keeps what was typed for the next time the form opens; an edited one is dropped, and the new one is back.
   const closeForm = () => { making = false; if (editing) form = aside; editing = ""; };
-  closes(() => making, closeForm);
-  // The whole recipe goes to the bin, so Undo brings back every line of its file.
+  closes(() => making || over, () => (making ? closeForm() : shut()));
+  // The whole recipe goes to the bin, so Undo brings back every line of its file. The step it was at waits with it.
   async function dropRecipe(r: Recipe) {
-    if (await run(() => removeRecipe(r))) { open = null; if (editing === r.file) closeForm(); }
+    if (await run(() => removeRecipe(r))) { opened = false; if (editing === r.file) closeForm(); }
   }
   // Android's Back closes the form before it leaves the page.
   $effect(() => (phone.current && making ? onBack(closeForm) : undefined));
+  function key(e: KeyboardEvent) {
+    if (e.key !== "Escape" || e.defaultPrevented || document.querySelector("[role=dialog]:not([inert] *)")) return;
+    if (making) closeForm(); else if (over) { e.preventDefault(); shut(); }
+  }
 </script>
 
-<svelte:window onkeydown={(e) => { if (e.key === "Escape" && !e.defaultPrevented) closeForm(); }} />
+<svelte:window onkeydown={key} />
 
-{#snippet cross()}<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 5l6 6M11 5l-6 6" /></svg>{/snippet}
-{#snippet plus()}<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>{/snippet}
-
-<header class="page-head">
-  <div>
-    <h1 class="page-title rise" style="--d: 40ms">What can I cook now?</h1>
-  </div>
-  <button class="btn rise" style="--d: 70ms" onclick={() => { const was = making && !editing; closeForm(); if (!was) newRecipe(); }} aria-expanded={making && !editing}>{@render plus()}New recipe</button>
-  {#if !loaded || recipes.length}<HeadArt name="empty/meals" />{/if}
-</header>
-
-{#if making}
-  <form class="card recipe-form" data-tell="Write a recipe once and find it here again." onsubmit={makeRecipe}>
+{#snippet write()}
+  <form class="card recipe-form" in:fade={{ duration: 180 }} onsubmit={makeRecipe}>
     <h2>{editing ? "Edit recipe" : "New recipe"}</h2>
     <div class="row3">
       <input class="field" bind:value={form.name} placeholder="Lemon chicken traybake" aria-label="Recipe name" use:takeFocus />
       <input class="field" bind:value={form.tags} placeholder="Tags: quick, family" aria-label="Tags, separated by commas" />
       <div class="time"><input class="field" bind:value={form.time} placeholder="Minutes" aria-label="Time in minutes" aria-invalid={odd && Number.isNaN(minutesOf(form.time))} />{#if odd && Number.isNaN(minutesOf(form.time))}<p class="odd" role="alert">Write minutes, such as 35.</p>{/if}</div>
     </div>
-    <textarea class="field" bind:value={form.ingredients} rows="5" placeholder={"One per line, with an optional aisle:\nLemons [Produce]\nChicken thighs [Meat + fish]"} aria-label="Ingredients"></textarea>
-    <textarea class="field" bind:value={form.method} rows="4" placeholder="Method, one step per line. A time such as 8 minutes becomes a timer." aria-label="Method"></textarea>
+    <textarea class="field" bind:value={form.ingredients} rows="8" placeholder={"One per line, with an optional aisle:\nLemons [Produce]\nChicken thighs [Meat + fish]"} aria-label="Ingredients"></textarea>
+    <textarea class="field" bind:value={form.method} rows="9" placeholder={"One step per line:\nHeat the oven to 200C\nShake it for 30 seconds\n\nA time in a step becomes a timer."} aria-label="Method"></textarea>
     <div class="fa"><button class="btn pri" disabled={!form.name.trim()}>Save recipe</button><button type="button" class="btn" onclick={closeForm}>{editing ? "Cancel" : "Close"}</button></div>
   </form>
-{/if}
-
-{#if problem && !open}<p class="problem" role="alert">{problem}</p>{/if}
-
-{#if unread.length}<p class="problem" role="status">Could not read {unread.slice(0, 3).join(", ")}{unread.length > 3 ? ` and ${unread.length - 3} more` : ""}. The other recipes are all here.</p>{/if}
-
-{#if waiting && !cook}
-  <div class="going">
-    {#each cooking.timers as t (t.id)}<CookTimer {t} dish />{/each}
-    {#if recipes.some((r) => r.file === waiting.file)}<button class="btn" onclick={() => startCook(waiting.file)}>Go back to {waiting.dish}</button>{/if}
-  </div>
-{/if}
-
-{#snippet cookNow()}
-  <section class="now pane bare rise" style="--d: 80ms">
-    {#if best.length}
-      <div class="best">
-        {#each best as { recipe: r, needs }, i (r.file)}
-          <button class="rec art-host" data-file={r.file} data-tell="A recipe for now; press it to open." onclick={() => (open = r)}>
-            <span class="cov" data-pic><Dish file={r.file} name={r.name} /></span><b>{r.name}</b><span class="under">{lower(r, needs)}</span>
-          </button>
-        {/each}
-      </div>
-    {:else if loaded}
-      <div class="card none" data-tell="Your recipes will stand here.">
-        <Art name="empty/meals" width={170} />
-        <div><p>Write a recipe once. Then this page tells you when you can cook it.</p><button class="btn pri" onclick={newRecipe}>Write a recipe</button></div>
-      </div>
-    {:else}<Skeleton id="meals.best" h={270} />{/if}
-  </section>
 {/snippet}
 
-{#snippet inKitchen()}
-  <section class="kitchen pane bare rise" style="--d: 110ms">
-    <div class="head">
-      <h2>In the kitchen</h2>
-      {#if inHouse && !change}<span class="soft tip">press what is gone</span>{/if}
-      {#if have.length}<button class="btn sm end" aria-expanded={change} onclick={() => (change = !change)}>{change ? "Done" : "Change"}</button>{/if}
+<div class="meals" class:fixed={tab === "mine" && !phone.current} class:narrow bind:this={page} bind:clientWidth={width}>
+  <header class="page-head">
+    <div><h1 class="page-title rise" style="--d: 40ms">Meals</h1></div>
+    <div class="acts rise" style="--d: 70ms"><Segmented options={[{ v: "mine", label: "My recipes" }, { v: "discover", label: "Discover" }, { v: "groceries", label: "Groceries" }]} value={tab} label="Meals" onchange={to} /></div>
+    <HeadArt name="empty/meals" />
+  </header>
+
+  <Problem text={problem} />
+  <Problem text={unread.length ? `Could not read ${unread.slice(0, 3).join(", ")}${unread.length > 3 ? ` and ${unread.length - 3} more` : ""}. The other recipes are all here.` : ""} />
+  {#if away.length}
+    {@const t = away[0]}
+    <div class="going">
+      {#each away as t (t.id)}<CookTimer {t} dish />{/each}
+      {#if recipes.some((r) => r.file === t.file)}<button class="btn" onclick={() => choose(recipes.find((r) => r.file === t.file)!)}>Go back to {t.dish}</button>{/if}
     </div>
-    {#if !loaded}<Skeleton id="meals.kitchen" lines={4} h={200} />
-    {:else if change}
-      {#each kitchen.filter((m) => m.items.length) as m (m.name)}
-        <h3>{m.name}</h3>
-        {#each m.items as f, k (k)}
-          {@const key = `${m.name}: ${f.text}`}
-          <div class="line">
-            <Tick done={f.done} label={f.text} ontoggle={() => eat(f)} />
-            <button class="x on" class:ask={sure.key === key} aria-label={sure.key === key ? `Confirm: delete ${f.text}` : `Delete ${f.text}`} onclick={() => sure.hit(key, () => run(() => removeFood(f.aisle, f.text)))} onblur={() => sure.key === key && (sure.key = "")}>{#if sure.key === key}Delete?{:else}{@render cross()}{/if}</button>
-          </div>
-        {/each}
-      {/each}
-      <button class="btn sm wipe" onclick={() => { change = false; run(clearFood); }}>Clear food</button>
-    {:else}
-      {#each kitchen as m (m.name)}
-        {@const items = m.items.filter((f) => !f.done || gone.has(idOf(f)))}
-        {#if items.length}
-          <div class="shelf" data-shelf={m.name}><h3>{m.name}</h3><div class="chips">{#each items as f, k (k)}<button class="chip" role="checkbox" aria-checked={f.done} aria-label="{f.text}, used up" onclick={() => eat(f)}>{f.text}</button>{/each}</div></div>
-        {/if}
-      {/each}
-      {#if !inHouse}<p class="soft">Nothing is written down. Add what is in the house, or tick what you buy.</p>{/if}
-    {/if}
-    <form class="add" onsubmit={addThing}>
-      <input class="field" bind:value={what} data-combo="recipe-names" autocomplete="off" placeholder="Add what you have" aria-label="Add to the kitchen" />
-      <Select bind:value={meal} label="For which meal" options={KITCHEN} />
-      <button class="btn" disabled={!what.trim()}>Add</button>
-    </form>
-  </section>
-{/snippet}
+  {/if}
 
-{@render cookNow()}
-<a class="buy pane bare rise" style="--d: 100ms" href="/shopping?album=Groceries" data-tell="Opens your groceries in Shopping.">
-  <span class="ic"><TabIcon of="/shopping" /></span>
-  <b>{!loaded ? "To buy" : toGet ? `${toGet} ${toGet === 1 ? "thing" : "things"} to buy` : "Nothing to buy"}</b>
-  <span class="few">{list.filter((g) => !g.done).slice(0, 6).map((g) => g.text).join(", ")}</span>
-  <svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5" /></svg>
-</a>
-{@render inKitchen()}
-<Combo id="recipe-names" options={recipes.map((r) => r.name)} />
-
-{#if recipes.length > BEST}
-  <Fold name="All recipes" hint="{recipes.length} recipes" bind:open={allOpen}>
-    {#if allOpen}
-      <div class="cards">
-        {#each recipes.slice(0, shown) as r (r.file)}
-          <button class="rcard art-host" data-file={r.file} data-tell="A recipe with its time; press it to open." onclick={() => (open = r)}>
-            <span class="cov" data-pic><Dish file={r.file} name={r.name} /></span><span class="t"><b>{r.name}</b><span class="under">{[r.time ? `${r.time}\u00a0min` : "", r.tags.join(", ")].filter(Boolean).join(", ")}</span></span>
-          </button>
-        {/each}
+  {#if tab === "discover"}
+    <FindRecipes {food} {list} {recipes} day={count} onbuy={buy} onadd={add} onopen={choose} />
+  {:else if tab === "groceries"}
+    <div class="shops">
+      <section class="card rise" style="--d: 80ms" aria-label="Groceries"><Groceries bind:this={basket} onlink={toShop} onchange={load} /></section>
+      <section class="card rise" style="--d: 110ms" aria-label="At home"><Kitchen {food} {loaded} {run} /></section>
+    </div>
+  {:else}
+    <div class="panes rise" style="--d: 80ms">
+      <div class="pane-l" class:gone={narrow && (opened || making)}>
+        <RecipeList bind:this={left} {recipes} {food} {list} {loaded} {wait} at={making && !editing ? "" : (chosen?.file ?? "")} writing={making && !editing} bind:by bind:q moves={!narrow} onpick={choose} onnew={() => (making && !editing ? closeForm() : newRecipe())} />
       </div>
-      {#if recipes.length > shown}<button class="btn more" onclick={() => (shown += 60)}>Load more</button>{/if}
-    {/if}
-  </Fold>
-{/if}
-
-{#if open}
-  {#key open.file}<RecipeSheet recipe={open} {food} {list} {problem} onbuy={(items) => run(() => addGroceries(items))} oncook={() => startCook(open!.file)} onmade={() => made(open!)} onedit={() => editRecipe(open!)} onremove={() => dropRecipe(open!)} onclose={() => (open = null)} />{/key}
-{/if}
-{#if cook}{@const dish = cook}<Cook recipe={dish} onclose={() => (cook = null)} ondone={() => made(dish)} />{/if}
+      {#if !narrow || opened || making}
+        <div class="pane-r nobar" tabindex="-1" bind:this={right}>
+          {#if making}{@render write()}
+          {:else if chosen}
+            {@const r = chosen}
+            {#if narrow}<button class="btn sm back" onclick={shut}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5L5.5 8l4.5 4.5" /></svg>All recipes</button>{/if}
+            {#key r.file}<div in:fade={{ duration: 180 }}>
+              <RecipePage {r} file={r.file} {food} {list} onbuy={buy} ondone={() => made(r)}>
+                {#snippet pic()}<Dish file={r.file} name={r.name} whole />{/snippet}
+                {#snippet acts({ start, on })}
+                  {#if r.method.length}<button class="btn pri" onclick={start}>{on ? "Go on" : "Start"}</button>{/if}
+                  <button class="btn" aria-pressed={r.star} aria-label="Favourite" onclick={() => star(r)}><svg class="star" class:on={r.star} viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2l2.7 5.6 6.1.8-4.5 4.3 1.1 6.1L12 17l-5.4 3 1.1-6.1-4.5-4.3 6.1-.8z" /></svg></button>
+                  <button class="btn" onclick={() => made(r)}>I made it</button>
+                  <button class="btn" onclick={() => editRecipe(r)}>Edit</button>
+                  {#if !onPhone()}<button class="btn" onclick={() => pickCover(keptAs("recipe", r.file), "recipe", true, r.name)}>Picture</button>{/if}
+                  <button class="btn" onclick={oneClick(() => dropRecipe(r))}>Delete</button>
+                {/snippet}
+              </RecipePage></div>
+            {/key}
+          {:else if loaded}
+            <section class="card none"><h2 class="serif-i">Your own recipe book</h2><p>Look for something you like in Discover, and add it with one press. Or write down one you know.</p><div class="fa"><button class="btn pri" onclick={() => to("discover")}>Discover</button><button class="btn" onclick={newRecipe}>New recipe</button></div></section>
+          {:else}<section class="card none" aria-busy="true"><i class="skel" data-skel></i></section>{/if}
+        </div>
+      {/if}
+    </div>
+  {/if}
+</div>
+<Combo id="recipe-names" options={recipes.map((r) => r.name)} />
 
 <style>
   h2 { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -0.01em; }
-  h3 { margin: 14px 0 2px; font-size: 13.5px; font-weight: 700; color: var(--ink-soft); overflow-wrap: anywhere; }
-  .soft { margin: 0; font-size: 14.5px; color: var(--ink-soft); overflow-wrap: anywhere; }
-  .under { font-size: 14.5px; color: var(--ink-soft); }
-  .problem { margin: 0 0 12px; font-size: 14px; color: var(--accent); }
-  .head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-bottom: 6px; min-height: 36px; }
-  .end { margin-left: auto; align-self: center; }
-
-  .recipe-form { display: grid; gap: 10px; margin-bottom: 18px; padding: 18px 20px; }
+  .acts > :global(.seg) { background: var(--glass-solid); } /* words on the bare wallpaper are hard to read */
+  .acts > :global(.seg button) { padding-inline: 18px; }
+  .meals > :global(.problem) { flex: none; }
+  .going { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 14px; }
+  /* As high as the window: the list and the recipe scroll, and nothing around them. */
+  .fixed { display: flex; flex-direction: column; height: calc(100dvh - var(--top)); min-height: 420px; margin-bottom: calc(-1 * var(--bottom)); }
+  .fixed > .page-head { flex: none; }
+  .panes { flex: 1; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / 340px minmax(0, 1fr); gap: 14px; }
+  .narrow .panes { grid-template-columns: minmax(0, 1fr); }
+  .pane-l { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); min-width: 0; padding-bottom: 12px; }
+  .pane-l.gone { display: none; }
+  .pane-r { min-width: 0; outline: none; }
+  .fixed .pane-r { overflow-y: auto; overscroll-behavior: contain; padding-bottom: 24px; border-radius: 22px 22px 0 0; }
+  .back { margin-bottom: 12px; }
+  .back svg { width: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .star { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linejoin: round; }
+  .star.on { fill: #f0cf8e; stroke: #f0cf8e; }
+  .none { padding: 30px 32px; }
+  .none h2 { font-size: 40px; font-weight: 400; line-height: 1.1; }
+  .none p { max-width: 46ch; margin: 10px 0 18px; font-size: 16.5px; }
+  .none .skel { display: block; height: 300px; border-radius: 16px; }
+  .recipe-form { display: grid; gap: 10px; padding: 18px 20px; }
   .row3 { display: grid; grid-template-columns: 2fr 2fr 1fr; align-items: start; gap: 10px; }
   .time { min-width: 0; }
   .time input { width: 100%; }
   .odd { margin: 4px 0 0 2px; font-size: 14px; color: var(--accent); }
   .fa { display: flex; gap: 8px; }
-
-  .going { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 18px; }
-
-  .best { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; }
-  .rec { display: grid; align-content: start; gap: 2px; min-width: 0; padding: 0; text-align: left; transition: transform 160ms var(--ease-out); }
-  .rec:active, .rcard:active { transform: scale(0.98); }
-  .cov { display: block; overflow: hidden; }
-  .rec .cov { aspect-ratio: 3 / 2; border-radius: 18px; margin-bottom: 8px; box-shadow: var(--shadow); }
-  .rec b { font-size: 18px; font-weight: 700; overflow-wrap: anywhere; }
-  .none { display: flex; align-items: center; gap: 28px; padding: 22px 28px; }
-  .none > :global(.art) { flex: none; margin: 0; }
-  .none p { margin: 0 0 12px; font-size: 17px; font-weight: 600; }
-
-  .buy { display: flex; align-items: center; gap: 14px; min-height: 60px; margin: 30px 0 26px; padding: 8px 4px; border: solid var(--card-line); border-width: 1px 0; color: inherit; text-decoration: none; transition: transform 160ms var(--ease-out); }
-  .buy:active { transform: scale(0.995); }
-  .buy b { flex: none; font-size: 18px; font-weight: 700; }
-  .ic { flex: none; display: grid; --ic: 24px; --ic-m: 0; }
-  .few { flex: 1; min-width: 0; font-size: 14.5px; color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .chev { flex: none; width: 16px; height: 16px; fill: none; stroke: var(--ink-faint); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-  .kitchen { margin-bottom: 14px; }
-  .shelf { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 0 10px; align-items: start; padding: 5px 0; }
-  .shelf h3 { margin: 9px 0 0; }
-  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
-  .chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 36px; padding: 5px 15px; border: 1px solid var(--card-line); border-radius: 999px; background: var(--glass); font-size: 15px; font-weight: 500; text-align: left; overflow-wrap: anywhere; transition: transform 160ms var(--ease-out), opacity 160ms var(--ease-out), background-color 150ms var(--ease-out); }
-  .chip:active { transform: scale(0.96); }
-  .chip[aria-checked="true"] { opacity: 0.62; text-decoration: line-through; }
-
-  .line { display: flex; align-items: center; gap: 6px; }
-  .line :global(.row) { flex: 1; min-width: 0; }
-  .x { position: relative; flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; color: var(--ink-faint); opacity: 0; transition: opacity 150ms var(--ease-out), background-color 150ms var(--ease-out); }
-  .x svg { width: 12px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
-  .x.on, .line:hover .x, .x:focus-visible { opacity: 1; }
-  .x.ask { width: auto; padding: 0 8px; border-radius: 14px; font-size: 12.5px; font-weight: 600; color: var(--accent); }
-  @media (hover: none), (max-width: 720px) { .x { opacity: 1; } .x::after { content: ""; position: absolute; inset: -8px; } }
-  .wipe { margin-top: 10px; }
-  .add { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
-  .add { max-width: 760px; }
-  .add input { flex: 1 1 150px; }
-
-  .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 8px 20px; }
-  .rcard { display: flex; align-items: center; gap: 14px; min-width: 0; padding: 6px 0; text-align: left; transition: transform 160ms var(--ease-out); }
-  .rcard .cov { flex: none; width: 84px; aspect-ratio: 4 / 3; border-radius: 12px; }
-  .rcard .t { display: grid; min-width: 0; overflow-wrap: anywhere; }
-  .more { margin-top: 12px; }
-  @media (hover: hover) and (pointer: fine) {
-    .rec:hover b, .rcard:hover b { color: var(--accent); }
-    .chip:hover, .x:hover { background: var(--hover); }
-    .buy:hover b { color: var(--accent); }
-  }
-
+  .shops { display: grid; grid-template-columns: minmax(0, 3fr) minmax(320px, 2fr); align-items: start; gap: 14px; }
+  .shops .card { min-width: 0; padding: 20px 24px 22px; }
+  @media (max-width: 920px) { .shops { grid-template-columns: minmax(0, 1fr); } }
+  @container half (max-width: 900px) { .shops { grid-template-columns: minmax(0, 1fr); } }
   @media (max-width: 720px) {
+    .acts { width: 100%; }
+    .acts > :global(.seg) { flex: 1; }
+    .acts > :global(.seg button) { padding-inline: 6px; }
+    .panes { display: block; }
+    .pane-l { padding-bottom: 0; }
+    .back { min-height: 44px; }
     .row3 { grid-template-columns: minmax(0, 1fr); }
     .recipe-form { padding: 14px; }
     input, textarea { min-height: 44px; font-size: 16px; }
-    h2 { font-size: 20px; }
-    .head { align-items: center; }
-    .tip { order: 1; flex: 1 1 100%; }
-    .best { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-    .rec .cov { aspect-ratio: 4 / 3; border-radius: 16px; }
-    .rec b { font-size: 16px; }
-    .none { gap: 14px; padding: 14px 16px; }
-    .none > :global(.art) { width: 104px !important; }
-    .none p { font-size: 15px; }
-    .buy { margin: 22px 0 20px; }
-    .shelf { grid-template-columns: minmax(0, 1fr); }
-    .shelf h3 { margin: 6px 0; }
-    .chip { min-height: 44px; }
-    .add input { flex: 1 1 100%; }
-    .add .btn { min-height: 44px; margin-left: auto; }
+    .shops { gap: 10px; }
+    .shops .card { padding: 14px 16px; }
+    .none { padding: 18px 16px; }
+    .none h2 { font-size: 30px; }
   }
 </style>

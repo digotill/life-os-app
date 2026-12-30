@@ -3,7 +3,7 @@ process.env.TZ = "Europe/London";
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { nextDue, isDue, doneThisWeek, nextText, nextSays, byDue, rackTabs, fitIn, keysOf, dust, dustWord, shopOf, isLink, wearKind } from "../src/lib/home/home-logic.ts";
+import { nextDue, isDue, nextText, signOf, byDue, fitIn, shopOf, isLink, wearKind } from "../src/lib/home/home-logic.ts";
 
 const t = "2026-12-19";
 
@@ -26,37 +26,11 @@ test("due text and order", () => {
   assert.deepEqual(jobs.sort(byDue).map((j) => j.last), [null, "2026-12-01", "2026-12-17"]);
 });
 
-test("done this week counts Monday to today", () => {
-  const jobs = [{ last: "2026-12-14", days: 7 }, { last: "2026-12-13", days: 7 }, { last: "2026-12-19", days: 7 }, { last: null, days: 7 }, { last: "2026-12-20", days: 7 }];
-  assert.equal(doneThisWeek(jobs, t), 2);
-});
-
-test("rack tabs keep the five and add other categories", () => {
-  assert.deepEqual(rackTabs([]), ["Tops", "Bottoms", "Outerwear", "Shoes", "Accessories"]);
-  assert.deepEqual(rackTabs([{ category: "Tops" }, { category: "Dresses" }, { category: "" }, { category: "Dresses" }]), ["Tops", "Bottoms", "Outerwear", "Shoes", "Accessories", "Dresses", "Other"]);
-});
-
 test("a large photo gets smaller and keeps its shape", () => {
   assert.deepEqual(fitIn(4000, 3000, 1600), { w: 1600, h: 1200 });
   assert.deepEqual(fitIn(3000, 4000, 1600), { w: 1200, h: 1600 });
   assert.deepEqual(fitIn(800, 600, 1600), { w: 800, h: 600 }, "a small one keeps its size");
   assert.deepEqual(fitIn(20000, 3, 1600), { w: 1600, h: 1 }, "never no pixels at all");
-});
-
-test("a card keeps its key when a line above it goes, and two equal lines have two", () => {
-  const a = { line: 4, raw: "- Hat" }, b = { line: 5, raw: "- Hat" }, c = { line: 6, raw: "- Coat" };
-  const k = keysOf([a, b, c]);
-  assert.equal(new Set(k.values()).size, 3);
-  const later = { line: 5, raw: "- Coat" };
-  assert.equal(keysOf([{ line: 4, raw: "- Hat" }, later]).get(later), k.get(c));
-});
-
-test("a room goes from fresh to dusty, and has no late", () => {
-  const word = (...jobs) => dustWord(dust(jobs.map(([last, days]) => ({ last, days })), t));
-  assert.deepEqual([word(["2026-12-19", 7]), word(["2026-12-16", 7]), word(["2026-12-12", 7], ["2026-12-19", 7]), word(["2026-12-12", 7]), word([null, 7])], ["fresh", "fine", "a bit dusty", "dusty", "dusty"]);
-  assert.equal(dust([{ last: "2025-01-01", days: 7 }], t), dust([{ last: "2026-12-12", days: 7 }], t), "long over the time is the same as due");
-  assert.equal(dust([{ last: "2026-12-30", days: 7 }], t), 0, "a day ahead of the clock");
-  assert.equal(dust([], t), 0);
 });
 
 test("a link is told from a name, and names its shop", () => {
@@ -65,10 +39,16 @@ test("a link is told from a name, and names its shop", () => {
 });
 
 test("a piece without a picture gets the paper cover of its kind", () => {
-  assert.deepEqual([["Linen dress", ""], ["Wool coat", "Tops"], ["Air Max", "Shoes"], ["Dark jeans", ""], ["Leather tote", ""], ["Cream knit", "Tops"], ["Silk scarf", "Accessories"], ["Shirt dress", ""]].map((x) => wearKind(...x)),
+  assert.deepEqual(["Linen dress", "Wool coat", "Running shoes", "Dark jeans", "Leather tote", "Cream knit", "Silk scarf", "Shirt dress"].map(wearKind),
     ["dress", "coat", "shoe", "bottom", "bag", "knit", "any", "dress"]);
 });
 
-test("the next job keeps the letters of a day and of a name in capitals", () => {
-  assert.deepEqual([nextSays("Wipe benches", "Tomorrow"), nextSays("BBQ grill", "Tue 29 Dec"), nextSays("Água", "Today")], ["Next is wipe benches, tomorrow", "Next is BBQ grill, Tue 29 Dec", "Next is água, today"]);
+test("a thing gathers dust slowly, and the words stay kind", () => {
+  const of = (last, days) => { const s = signOf({ last, days }, t); return [s.state, +s.part.toFixed(2), s.says]; };
+  assert.deepEqual(of("2026-12-19", 7), ["fresh", 0, "next 26 Dec"]);
+  assert.deepEqual(of("2026-12-13", 7), ["soon", 0.86, "next 20 Dec"]);
+  assert.deepEqual(of("2026-12-18", 2), ["fresh", 0.5, "next 20 Dec"], "a thing of two days is never soon");
+  assert.deepEqual(of("2026-12-12", 7), ["due", 1, "time for it again"]);
+  assert.deepEqual([of("2026-12-08", 7)[2], of("2026-11-01", 7)[2], of(null, 7)[2]], ["a little dusty", "quite dusty", "not done yet"]);
+  assert.deepEqual(of("2026-12-25", 7), ["fresh", 0, "next 1 Jan"], "a day that is still to come");
 });

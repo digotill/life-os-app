@@ -8,12 +8,12 @@ export type Passage = {
   find: string; score: number; sure: boolean;
 };
 
-/** The page of a passage, open at its day, note, list, person, goal, trip or lesson. A note or list that was put away opens the line where it can come back; other things put away have only their page. */
+/** The page of a passage, open at its day, note, list, person, project, trip or lesson. A note or list that was put away opens the line where it can come back; other things put away have only their page. */
 export function hrefOf(p: Passage): string {
   const name = p.file.split("/").pop()!.replace(/\.md$/, "");
   const at: Record<string, [string, string]> = {
     journal: ["day", name], notes: ["note", name], people: ["person", p.title], "people.md": ["person", p.find],
-    goals: ["goal", p.file], trips: ["trip", p.file], lists: ["list", p.file], learning: ["lesson", p.find],
+    projects: ["project", p.file], trips: ["trip", p.file], lists: ["list", p.file], learning: ["lesson", p.find],
   };
   const o: [string, string] | undefined = /^(notes|lists)\/archive\//.test(p.file) ? ["away", p.file] : p.file.includes("/archive/") ? undefined : at[p.file.split("/")[0]];
   return o ? `${p.route}?${o[0]}=${encodeURIComponent(o[1])}` : p.route;

@@ -4,12 +4,12 @@ import { invoke } from "@tauri-apps/api/core";
 import { ask } from "$lib/ahead";
 import { mdBlocks, numbered, type Course, type Head, type Progress } from "./learning-logic";
 
-export type Block = { p?: string; h?: string; src?: string; ul?: string[]; ol?: string[]; start?: number; code?: string; note?: string };
+export type Block = { p?: string; h?: string; src?: string; ul?: string[]; ol?: string[]; start?: number; code?: string; note?: string; table?: { head: string[]; rows: string[][] }; pics?: { src: string; alt: string; cap?: string }[]; video?: { url: string; title: string; by: string } };
 export type Task = { q: string; /** the same as Markdown, for a question typed in the app */ ask?: Block[]; code?: string; answer: Block[] };
 export type Problem = { id: string; lang: "cpp" | "lua" | "python"; title: string; q: string; starter: string; tests: string; hint?: string; solution?: string; why?: string; steps?: string };
 /** A lesson as it is typed. */
 export type Words = { title: string; video: string; text: string; asks: { q: string; answer: string }[] };
-export type Lesson = { head: Head; body: Block[]; tasks: Task[]; problems: Problem[]; /** only in a course of your own */ own?: Words & { mtime: number } };
+export type Lesson = { head: Head; body: Block[]; tasks: Task[]; problems: Problem[]; /** where its facts come from */ sources?: { name: string; url: string }[]; /** only in a course of your own */ own?: Words & { mtime: number } };
 export type Index = { courses: Course[]; problems: string[]; progress: Progress };
 
 export const index = () => ask<Index>("learning_index");
@@ -28,6 +28,8 @@ export const moveLesson = (key: string, by: number) => invoke<void>("learning_le
 export const removeLesson = (key: string) => invoke<string>("learning_lesson_remove", { key });
 /** `read`, `unread` and `last` take a lesson key; `answer` takes `key.taskNumber`. */
 export const mark = (kind: "read" | "unread" | "answer" | "last", key: string) => invoke<void>("learning_mark", { kind, key });
+/** So many more minutes with this lesson. */
+export const addTime = (key: string, min: number) => invoke<void>("learning_time", { key, min });
 
 /** The saved answer, or null when there is none yet. */
 /** The answer file: its words, none when there is no file yet, and the time that a save sends back. */

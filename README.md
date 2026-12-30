@@ -13,7 +13,12 @@ Nothing to install. It has made-up data, and what you change stays in your own t
 | | |
 |---|---|
 | ![A week in the calendar](docs/pictures/calendar.jpg) | ![Money, from a bank statement](docs/pictures/money.jpg) |
-| ![Plan: to-dos, projects and goals](docs/pictures/plan.jpg) | ![The wallpaper editor](docs/pictures/wallpapers.jpg) |
+| ![Plan: to-dos and projects](docs/pictures/plan.jpg) | ![The wallpaper editor](docs/pictures/wallpapers.jpg) |
+
+| | |
+|---|---|
+| ![Fitness: the workouts of the week](docs/pictures/fitness.jpg) | ![The driving theory course](docs/pictures/driving.jpg) |
+| ![A trip with its plan by day](docs/pictures/travel.jpg) | ![The notes as a map](docs/pictures/brain.jpg) |
 
 ![The first start: five questions over a paper land that grows with each answer](docs/pictures/first-start.jpg)
 
@@ -22,14 +27,16 @@ Nothing to install. It has made-up data, and what you change stays in your own t
 ## What it does
 
 - **Start in a minute.** Five short questions set it up: your name, where your files live, a look, the pages you want and your country.
-- **Plan the day.** To-dos that understand "essay friday 15:00 for 45m", projects, goals, habits, a focus clock and a calendar with drag and drop, repeats and time zones.
+- **Plan the day.** To-dos that understand "essay friday 15:00 for 45m", projects, notes, lists, a brain dump that sorts itself, a focus clock, alarms, and a calendar with drag and drop, repeats and time zones.
 - **See where the money went.** It reads the statements of a bank, PDF or CSV, on your own computer, sorts each payment by rules you can edit, and checks that the balances add up.
-- **Live well.** Meals and groceries, cleaning, workouts, self-care, and a journal.
-- **Learn.** Write courses and lessons with questions, and see how far you are.
-- **Enjoy your things.** Your films, series, manga, music and games as shelves, and your photos by month with a review for doubles.
+- **Train and eat.** 680 exercises in 3D, workouts with sets and timers, recipes, groceries, and self-care that comes back on its day.
+- **Learn.** Write courses and lessons with questions. A whole driving theory course for the UK is built in, with mock tests and hazard practice.
+- **Travel.** Trips with a plan by day, packing lists, a map of your places, and when it is time to leave.
+- **Enjoy your things.** Films, series, manga, music with lyrics and games as shelves. Photos by month, with albums, an editor, people, search by what is in the picture, and a finder for doubles.
+- **Two pages at once.** Drag a name of the menu to a side of the window.
 - **Talk instead of type.** Hold Alt+Space in any app. The speech model runs on your computer.
-- **Keep papers safe.** Documents are encrypted with AES-256-GCM behind a PIN.
-- **Make it yours.** Wallpapers, frosted or liquid glass, ten colours, a choice of fonts, light and dark, cards you move where you want them, and news and film services for 11 countries.
+- **Keep papers safe.** Documents and private photos are behind a PIN, and encrypted once you save a rescue file.
+- **Make it yours.** Wallpapers, frosted or liquid glass, ten colours, a choice of fonts, light and dark, cards you move where you want them, pages of your own, and a small cat above the taskbar if you like one.
 
 An assistant, news picks and shopping advice can use Claude with your own key. They are optional, and all else works without it.
 
@@ -41,7 +48,8 @@ An assistant, news picks and shopping advice can use Claude with your own key. T
 | Pages | Svelte 5 and SvelteKit, no component library (`src/lib`, `src/routes`) |
 | Data | Markdown files, one line for each thing |
 | Speech | sherpa-onnx with Parakeet |
-| Faces in photos | two small ONNX models, run in Rust |
+| Faces in photos | YuNet and SFace, two small ONNX models, run in Rust |
+| Words for photos | SigLIP 2, run in Rust |
 
 Three ideas run through the code:
 
@@ -130,4 +138,6 @@ Made by one person for daily use, on Windows, in English. There is no installer 
 
 ## Licence
 
-[MIT](LICENSE). The fonts Gaegu and Instrument Serif have the [SIL Open Font License](src/lib/fonts/LICENSE).
+[MIT](LICENSE) for the code of Life OS. Some parts come from others and keep their own licence: the fonts, the towns, the 3D exercises and the pictures of the driving course. [Licences of others](docs/reference.md#licences-of-others) names each one.
+
+Some models are not in this repository. The app downloads them when you turn the feature on: YuNet (MIT) and SFace (Apache 2.0) for faces, SigLIP 2 (Apache 2.0) for the search in photos, and Supertonic 3 (OpenRAIL-M) for the voice.

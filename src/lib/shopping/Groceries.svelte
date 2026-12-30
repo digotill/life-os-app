@@ -1,4 +1,4 @@
-<!-- The album Groceries: groceries.md by aisle, ticks, the usual shop (meals\usual.md), and one press that puts what was bought in
+<!-- The groceries, on Meals: groceries.md by aisle, ticks, the usual shop (meals\usual.md), and one press that puts what was bought in
      the kitchen (meals\now.md). A thing remembers its aisle (meals\aisles.md), also one that comes by voice or from Search. -->
 <script lang="ts">
   import { fade } from "svelte/transition";
@@ -6,14 +6,17 @@
   import { inOrder } from "$lib/home/order";
   import Art from "$lib/art/Art.svelte";
   import { remember } from "$lib/remember";
-  import { Sure } from "$lib/sure.svelte";
+  import { oneClick } from "$lib/run";
+  import Lots from "$lib/ui/Lots.svelte";
   import Select from "$lib/ui/Select.svelte";
   import Skeleton from "$lib/ui/Skeleton.svelte";
+  import Protein from "$lib/wellbeing/Protein.svelte";
+  import Reword from "$lib/wellbeing/Reword.svelte";
   import Tick from "$lib/wellbeing/Tick.svelte";
   import { AISLES, KITCHEN, byAisle, sameKey, stillHome, usualShop, type Grocery } from "$lib/wellbeing/meals-logic";
-  import { addGroceries, addTheUsual, addUsual, aisles as readAisles, clearGroceries, food as readFood, groceries as readGroceries, putAway, removeGrocery, removeUsual, setGrocery, toAisle, usual as readUsual } from "$lib/wellbeing/wellbeing";
+  import { addGroceries, addTheUsual, addUsual, aisles as readAisles, clearGroceries, food as readFood, groceries as readGroceries, putAway, removeGrocery, removeUsual, reword, setGrocery, toAisle, usual as readUsual } from "$lib/wellbeing/wellbeing";
 
-  let { onlink, onchange }: { /** a link is no grocery: it waits on the wall */ onlink: (link: string) => void; onchange: () => void } = $props();
+  let { first = false, onlink, onchange }: { /** its field has the cursor once it opens over the page (mind/Sheet.svelte) */ first?: boolean; /** a link is no grocery: it waits on the wall of Shopping */ onlink: (link: string) => void; onchange: () => void } = $props();
 
   const kept = remember("groceries", () => ({ list, usual, food, known, item }));
   let list: Grocery[] = $state(kept.list ?? []);
@@ -22,7 +25,6 @@
   let known: Grocery[] = $state.raw(kept.known ?? []); // the aisles it remembers
   let loaded = $state(!!kept.list);
   let problem = $state("");
-  const sure = new Sure(); // asks twice before it goes
 
   async function load() {
     try {
@@ -32,6 +34,8 @@
     } catch (e) { problem = String(e); }
   }
   load();
+  /** The page changed the list. */
+  export const refresh = () => void load();
   $effect(() => {
     window.addEventListener("focus", load);
     return () => window.removeEventListener("focus", load);
@@ -42,12 +46,20 @@
   let chosen = $state(""); // the aisle the owner picked; without one the list knows it
   const groups = $derived(byAisle(list));
   /** The words, and a number for the second of two equal lines: one key twice would leave the whole list empty. */
-  const rowKey = (l: Grocery[], i: number) => { const n = l.slice(0, i).filter((x) => x.text === l[i].text).length; return n ? `${l[i].text}\n${n}` : l[i].text; };
+  const keysOf = (l: Grocery[]) => { const seen = new Map<string, number>(); return l.map((x) => { const n = seen.get(x.text) ?? 0; seen.set(x.text, n + 1); return n ? `${x.text}\n${n}` : x.text; }); };
+  const usualKeys = $derived(keysOf(usual));
   const got = $derived(list.filter((g) => g.done).length);
   const aisles = $derived([...AISLES, ...groups.map((g) => g.aisle).filter((a) => !AISLES.includes(a))]);
   /** The aisle a thing stands in, as the list, its memory or the usual shop has it. */
   const aisleOf = (text: string) => { const k = sameKey(text); return k ? [known, usual, list].map((l) => l.findLast((g) => g.aisle !== "Other" && sameKey(g.text) === k)?.aisle).find(Boolean) : undefined; };
   const aisle = $derived(chosen || (item.trim() && aisleOf(item)) || "Other");
+  let changing = $state(""); // the line whose words are open: "list" or "usual", its aisle and its words
+  const spot = (of: "list" | "usual", g: Grocery) => `${of} ${g.aisle} ${g.text}`;
+  /** Into another aisle, with the words as they stand in the field. */
+  async function shelve(g: Grocery, words: string, aisle: string) {
+    if (words !== g.text) await reword("groceries", g, words);
+    if (aisle !== g.aisle) await toAisle({ ...g, text: words }, aisle);
+  }
   function tick(g: Grocery) {
     g.done = !g.done;
     run(() => setGrocery(g.aisle, g.text, g.done));
@@ -86,10 +98,11 @@
 </script>
 
 {#snippet cross()}<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 5l6 6M11 5l-6 6" /></svg>{/snippet}
+{#snippet pen()}<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13l.6-2.8L10.8 3l2.2 2.2l-7.2 7.2z" /></svg>{/snippet}
 {#snippet plus()}<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>{/snippet}
 
 <form class="put" onsubmit={addItem}>
-  <input class="field" bind:value={item} placeholder="Milk" aria-label="Add a grocery item" autocomplete="off" />
+  <input class="field" data-first={first ? "" : undefined} bind:value={item} placeholder="Milk" aria-label="Add a grocery item" autocomplete="off" />
   <Select value={aisle} label="Aisle" options={aisles} onchange={(v) => (chosen = v)} />
   <button class="btn pri">Add</button>
 </form>
@@ -98,18 +111,12 @@
 <div class="bar">
   <button class="btn" disabled={!loaded} onclick={theUsual}>The usual</button>
   <button class="plain" aria-expanded={picking} onclick={() => (picking = !picking)}>{picking ? "Close the usual shop" : "Change the usual shop"}</button>
-  {#if got}
-    <span class="away" in:fade={{ duration: 160 }}>
-      <button class="btn" onclick={() => run(() => putAway(got))}>Put {got === 1 ? "it" : `all ${got}`} in the kitchen</button>
-      <button class="btn" onclick={() => sure.hit("clear", () => run(clearGroceries))} onblur={() => sure.key === "clear" && (sure.key = "")}>{sure.key === "clear" ? "Clear them?" : "Clear ticked"}</button>
-    </span>
-  {/if}
 </div>
 {#if said}<p class="soft said" role="status">{said}</p>{/if}
 {#if picking}
-  <div class="card usual" data-tell="What you always buy, for one press.">
+  <div class="usual">
     <p class="soft">{usual.length ? "One press on “The usual” puts these on the list. What is still at home stays off it." : "What do you always buy? Pick it here once."}</p>
-    {#if usual.length}<div class="chips">{#each usual as u, i (rowKey(usual, i))}<span class="chip own">{u.text}<button aria-label="Take out of the usual shop: {u.text}" onclick={() => run(() => removeUsual($state.snapshot(u)))}>{@render cross()}</button></span>{/each}</div>{/if}
+    {#if usual.length}<div class="chips">{#each usual as u, i (usualKeys[i])}<span class="chip own">{#if changing === spot("usual", u)}<Reword text={u.text} onsave={(to) => run(() => reword("usual", $state.snapshot(u), to))} onclose={() => (changing = "")} />{:else}<button class="wd" aria-label="Change {u.text}" onclick={() => (changing = spot("usual", u))}>{u.text}</button>{/if}<button aria-label="Take out of the usual shop: {u.text}" onclick={() => run(() => removeUsual($state.snapshot(u)))}>{@render cross()}</button></span>{/each}</div>{/if}
     {#if pickable.length}<h3>Add from here</h3><div class="chips">{#each pickable as g (g.text)}<button class="chip new" onclick={() => run(() => addUsual([$state.snapshot(g)]))}>{@render plus()}{g.text}</button>{/each}</div>{/if}
     <form class="add" onsubmit={addAlways}>
       <input class="field" bind:value={always} placeholder="Something else" aria-label="Add to the usual shop" />
@@ -119,35 +126,50 @@
   </div>
 {/if}
 
+{#if loaded}<Protein {list} {food} onadd={(it) => run(() => addGroceries([it]))} />{/if}
+
 {#if !loaded}<Skeleton id="groceries" lines={5} h={240} />
 {:else if !list.length}<div class="none"><Art name="empty/meals" width={190} /><p>Nothing to buy.</p></div>
 {:else}
-  <div class="aisles shop" data-tell="What to buy, by aisle; a tick means you have it.">
+  <div class="aisles shop">
     {#each groups as g (g.aisle)}
+      {@const keys = keysOf(g.items)}
       <section>
         <h3>{g.aisle}</h3>
-        {#each g.items as it, i (rowKey(g.items, i))}
-          <div class="line">
-            <Tick done={it.done} label={it.text} ontoggle={() => tick(it)} />
-            {#if g.aisle === "Other" && !it.done}<Select class="sm" value="Other" label="Aisle of {it.text}" options={aisles} onchange={(v) => run(() => toAisle($state.snapshot(it), v))} />{/if}
-            <button class="x" aria-label="Take off the list: {it.text}" onclick={() => run(() => removeGrocery($state.snapshot(it)))}>{@render cross()}</button>
-          </div>
-        {/each}
+        <Lots list={g.items} key={(_, i) => keys[i]} tall={47}>
+          {#snippet row(it)}
+            <div class="line">
+              {#if changing === spot("list", it)}<Reword text={it.text} onsave={(to) => run(() => reword("groceries", $state.snapshot(it), to))} onclose={() => (changing = "")}>
+                {#snippet beside(words, shut)}{#if !it.done}<Select class="sm" value={g.aisle} label="Aisle of {it.text}" options={aisles} onchange={(v) => { shut(); run(() => shelve($state.snapshot(it), words(), v)); }} />{/if}{/snippet}
+              </Reword>
+              {:else}<Tick done={it.done} label={it.text} ontoggle={() => tick(it)} />
+                <button class="x" aria-label="Change {it.text}" onclick={() => (changing = spot("list", it))}>{@render pen()}</button>{/if}
+              {#if g.aisle === "Other" && !it.done && changing !== spot("list", it)}<Select class="sm" value="Other" label="Aisle of {it.text}" options={aisles} onchange={(v) => run(() => toAisle($state.snapshot(it), v))} />{/if}
+              <button class="x" aria-label="Take off the list: {it.text}" onclick={oneClick(() => run(() => removeGrocery($state.snapshot(it))))}>{@render cross()}</button>
+            </div>
+          {/snippet}
+        </Lots>
       </section>
     {/each}
   </div>
+  {#if got}
+    <div class="away" in:fade={{ duration: 160 }}>
+      <button class="btn" onclick={() => run(() => putAway(got))}>Put {got === 1 ? "it" : `all ${got}`} in the kitchen</button>
+      <button class="btn" onclick={oneClick(() => run(clearGroceries))}>Clear ticked</button>
+    </div>
+  {/if}
 {/if}
 
 <style>
   h3 { margin: 0 0 2px; font-size: 14.5px; font-weight: 700; color: var(--ink-soft); overflow-wrap: anywhere; }
   .soft { margin: 0; font-size: 14.5px; color: var(--ink-soft); overflow-wrap: anywhere; }
   .problem { margin: 10px 0 0; font-size: 14px; color: var(--accent); }
-  .put { display: flex; gap: 10px; max-width: 760px; }
-  .put .field { flex: 1; min-height: 48px; padding: 8px 18px; border-radius: 16px; font-size: 16.5px; }
+  .put { display: flex; flex-wrap: wrap; gap: 8px; }
+  .put .field { flex: 1 1 100%; min-height: 48px; padding: 8px 18px; border-radius: 16px; font-size: 16.5px; }
   .put .btn { min-height: 48px; padding-inline: 24px; border-radius: 16px; font-size: 15.5px; }
-  .put :global(.sel) { min-height: 48px; min-width: 150px; border-radius: 16px; }
+  .put :global(.sel) { flex: 1; min-height: 48px; min-width: 0; border-radius: 16px; }
   .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 14px 0 20px; }
-  .away { display: flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+  .away { display: flex; flex-wrap: wrap; gap: 8px; }
   .said { margin: -10px 0 16px; }
   .plain { min-height: 36px; padding: 0; font-size: 14px; color: var(--ink-soft); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
   /* The aisles stand in columns, as many as there is room for. */
@@ -165,23 +187,20 @@
   .chip.own { padding-right: 4px; }
   .chip.own:active { transform: none; }
   .chip.own button { position: relative; flex: none; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; color: var(--ink-faint); }
+  .chip.own .wd { width: auto; height: auto; min-height: 28px; border-radius: 8px; color: inherit; text-align: left; overflow-wrap: anywhere; }
   .chip.new { border-style: dashed; background: none; }
   .chip svg { flex: none; width: 13px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
-  .usual { display: grid; gap: 10px; max-width: 760px; margin: 0 0 22px; padding: 16px 18px; }
+  .usual { display: grid; gap: 10px; margin: 0 0 22px; padding: 16px 18px; }
   .add { display: flex; flex-wrap: wrap; gap: 8px; }
   .add input { flex: 1 1 150px; }
-  .none { display: grid; justify-items: start; gap: 10px; padding: 14px 0 30px; }
+  .none { display: grid; justify-items: center; gap: 10px; padding: 14px 0 30px; }
   .none p { margin: 0; font-size: 17px; font-weight: 600; }
   @media (hover: hover) and (pointer: fine) { .chip:not(.own):hover, .x:hover, .chip.own button:hover { background: var(--hover); } }
   @media (max-width: 720px) {
-    .put { flex-wrap: wrap; gap: 8px; }
-    .put .field { flex: 1 1 100%; }
-    .put .btn { margin-left: auto; }
     .aisles { columns: auto; }
     .chip, .plain { min-height: 44px; }
     .add input { flex: 1 1 100%; }
     .add .btn { margin-left: auto; }
-    .away { margin-left: 0; width: 100%; }
     .away .btn { flex: 1 1 auto; }
   }
 </style>

@@ -1,4 +1,4 @@
-// When a note, a list, a project or a goal was used last: opened to write, changed, or something on it ticked. A change is in the time of
+// When a note, a list or a project was used last: opened to write, changed, or something on it ticked. A change is in the time of
 // its file already. Opening writes no file, as OneDrive would carry it to every PC: that time stays in the storage of this window.
 import { afterNavigate } from "$app/navigation";
 import { noted, settled, type Used } from "./used-logic";

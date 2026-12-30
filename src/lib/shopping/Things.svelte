@@ -4,6 +4,8 @@
   import { flip } from "svelte/animate";
   import { openLink } from "$lib/home/home";
   import { shopOf } from "$lib/home/home-logic";
+  import Lots from "$lib/ui/Lots.svelte";
+  import { SIZE } from "$lib/ui/lots";
   import { buzz } from "$lib/ui/touch";
   import Pic from "./Pic.svelte";
   import { shop } from "./shop.svelte";
@@ -22,7 +24,7 @@
   let py = 0, grabAt = 0;
   const ids = $derived(list.map((t) => t.id));
   const shown = $derived(live ? live.map((id) => list.find((t) => t.id === id)!).filter(Boolean) : list);
-  const rows = () => [...(box?.querySelectorAll<HTMLElement>(":scope > [data-row]") ?? [])];
+  const rows = () => [...(box?.querySelectorAll<HTMLElement>("[data-row]") ?? [])];
   function follow() {
     const all = rows(), el = all.find((r) => r.dataset.row === drag), end = all.at(-1);
     if (el && end) dy = Math.min(Math.max(py - grabAt, all[0].offsetTop), end.offsetTop + end.offsetHeight - el.offsetHeight) - el.offsetTop;
@@ -41,7 +43,7 @@
   function over(e: PointerEvent) {
     if (!drag || !box || !live) return;
     py = e.clientY - box.getBoundingClientRect().top;
-    const from = live.indexOf(drag), to = rows().filter((r) => r.dataset.row !== drag && py > r.offsetTop + r.offsetHeight / 2).length;
+    const from = live.indexOf(drag), above = rows().findLast((r) => r.dataset.row !== drag && py > r.offsetTop + r.offsetHeight / 2), at = +(above?.dataset.at ?? -1), to = at < from ? at + 1 : at;
     follow();
     if (to !== from) { live = moved(live, from, to); tick().then(follow); }
   }
@@ -61,45 +63,55 @@
     const i = ids.indexOf(id), to = i + (e.key === "ArrowUp" ? -1 : 1), grip = e.currentTarget as HTMLElement;
     if (to < 0 || to >= ids.length) return;
     onmove?.(id, to);
-    tick().then(() => grip.focus()); // a button that moves in the page lets go of the keyboard
+    tick().then(() => (grip.isConnected ? grip : box?.querySelector<HTMLElement>(`[data-row="${CSS.escape(id)}"] .grip`))?.focus()); // a button that moves in the page lets go of the keyboard, and in a long list it is made anew
   }
 </script>
 
-<div class="things" role="list" bind:this={box}>
-  {#each shown as t (t.id)}
-    {@const asking = shop.reading.has(t.id)}
-    <div class="one" data-row={t.id} role="listitem" class:drag={drag === t.id} class:on={open === t.id} style:transform={drag === t.id ? `translateY(${dy}px)` : null} animate:flip={{ duration: drag === t.id ? 0 : 240 }}>
-      <div class="row">
-        {#if order}
-          <button class="grip" aria-label="Move {t.name}. Hold Alt and press Up or Down" onpointerdown={(e) => grab(e, t.id)} onkeydown={(e) => nudge(e, t.id)}>
-            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 4h6M5 8h6M5 12h6" /></svg>
-          </button>
-        {/if}
-        <span class="jw art-host"><Pic name={t.name} photo={t.photo} {role} /></span>
-        <div class="tx">
-          <span class="top">
-            <button class="nm" aria-expanded={wide ? undefined : open === t.id} aria-current={wide && open === t.id ? "true" : undefined} onclick={() => onopen(open === t.id && !wide ? "" : t.id)}>{t.name}</button>
-            {#if t.why}<span class="why">{t.why}</span>{/if}
-          </span>
-          <span class="meta">
-            {#if t.link}<button class="shop" aria-label="Open the shop {shopOf(t.link)}" onclick={() => openLink(t.link).catch((e) => (shop.problem = String(e)))}><span>{shopOf(t.link)}</span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M7 3H3.5v9.5H13V9M9.5 2.5H13.5V6.5M13 3 7.5 8.5" /></svg></button>{/if}
-            {#if asking}<span role="status">Asking the shop…</span>
-            {:else if t.unnamed && t.link}<span class="calm">The shop does not say what it is. Type its name, or paste a picture.</span>
-            {:else if since(t)}<span>{since(t)}</span>{/if}
-          </span>
-        </div>
-        {#if t.price}<span class="price">{priced(t.price)}</span>{/if}
-        {#if ongot}<button class="btn sm got" aria-label="Got it: {t.name}" onclick={() => ongot(t)}>Got it</button>{/if}
-      </div>
-      {@render under?.(t)}
+{#snippet what(t: Thing)}
+  {@const asking = shop.reading.has(t.id)}
+  <div class="row">
+    {#if order}
+      <button class="grip" aria-label="Move {t.name}. Hold Alt and press Up or Down" onpointerdown={(e) => grab(e, t.id)} onkeydown={(e) => nudge(e, t.id)}>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 4h6M5 8h6M5 12h6" /></svg>
+      </button>
+    {/if}
+    <span class="jw art-host"><Pic name={t.name} photo={t.photo} {role} /></span>
+    <div class="tx">
+      <span class="top">
+        <button class="nm" aria-expanded={wide ? undefined : open === t.id} aria-current={wide && open === t.id ? "true" : undefined} onclick={() => onopen(open === t.id && !wide ? "" : t.id)}>{t.name}</button>
+        {#if t.why}<span class="why">{t.why}</span>{/if}
+      </span>
+      <span class="meta">
+        {#if t.link}<button class="shop" aria-label="Open the shop {shopOf(t.link)}" onclick={() => openLink(t.link).catch((e) => (shop.problem = String(e)))}><span>{shopOf(t.link)}</span><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M7 3H3.5v9.5H13V9M9.5 2.5H13.5V6.5M13 3 7.5 8.5" /></svg></button>{/if}
+        {#if asking}<span role="status">Asking the shop…</span>
+        {:else if t.unnamed && t.link}<span class="calm">The shop does not say what it is. Type its name, or paste a picture.</span>
+        {:else if since(t)}<span>{since(t)}</span>{/if}
+      </span>
     </div>
-  {/each}
+    {#if t.price}<span class="price">{priced(t.price)}</span>{/if}
+    {#if ongot}<button class="btn sm got" aria-label="Bought: {t.name}" onclick={() => ongot(t)}>Bought</button>{/if}
+  </div>
+  {@render under?.(t)}
+{/snippet}
+
+<div class="things pane bare" role="list" bind:this={box}>
+  {#if shown.length > SIZE}
+    <Lots list={shown} key={(t) => t.id} tall={89} want={[drag, open].filter(Boolean).map((id) => shown.findIndex((t) => t.id === id))}>
+      {#snippet row(t, i)}
+        <div class="one" data-row={t.id} data-at={i} role="listitem" class:drag={drag === t.id} class:on={open === t.id} style:transform={drag === t.id ? `translateY(${dy}px)` : null}>{@render what(t)}</div>
+      {/snippet}
+    </Lots>
+  {:else}
+    {#each shown as t, i (t.id)}
+      <div class="one" data-row={t.id} data-at={i} role="listitem" class:drag={drag === t.id} class:on={open === t.id} style:transform={drag === t.id ? `translateY(${dy}px)` : null} animate:flip={{ duration: drag === t.id ? 0 : 240 }}>{@render what(t)}</div>
+    {/each}
+  {/if}
 </div>
 
 <style>
   .things { position: relative; }
   .one { position: relative; border-top: 1px solid var(--card-line); transition: background-color 150ms var(--ease-out), box-shadow 150ms var(--ease-out); }
-  .one:first-child { border-top-color: transparent; }
+  .one[data-at="0"] { border-top-color: transparent; }
   .one.drag { z-index: 2; border-radius: 18px; border-color: transparent; background: var(--glass-solid); box-shadow: var(--shadow-float); }
   .row { position: relative; display: grid; grid-template-columns: auto 64px minmax(0, 1fr) auto auto; align-items: center; gap: 0 16px; min-height: 88px; padding: 10px 4px 10px 0; }
   .row:not(:has(.grip)) { grid-template-columns: 64px minmax(0, 1fr) auto auto; }

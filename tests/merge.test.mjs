@@ -92,3 +92,9 @@ test("the cursor stays by the word it was at", () => {
   assert.equal(caretAfter("one\ntwo\nsix", "0\none\ntwo\nfive\nsix", 7), 9);
   assert.equal(caretAfter("abc", "", 3), 0);
 });
+
+test("an empty line filled here and the line under it changed elsewhere never run into one word", () => {
+  const m = merge3("Monday\n\nbuy bread", "Monday\ntea\nbuy bread", "Monday\nmilk today");
+  assert.equal(m.both, true);
+  for (const w of ["tea", "milk", "today"]) assert.ok(m.text.split(/\s+/).includes(w), m.text);
+});

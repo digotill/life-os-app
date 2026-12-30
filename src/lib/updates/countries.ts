@@ -7,8 +7,8 @@ export const COUNTRIES: Country[] = [
   { id: "gb", label: "UK" },
   { id: "br", label: "Brazil" },
   { id: "us", label: "US" },
-  { id: "ie", label: "Ireland" },
   { id: "ca", label: "Canada" },
+  { id: "ie", label: "Ireland" },
   { id: "au", label: "Australia" },
   { id: "pt", label: "Portugal" },
   { id: "es", label: "Spain" },
@@ -18,7 +18,7 @@ export const COUNTRIES: Country[] = [
 ];
 /** The home news until a choice is made, in the order of the page, and the most there can be. */
 export const FIRST_COUNTRIES = ["br", "gb"];
-export const MOST_COUNTRIES = 3;
+export const MOST_COUNTRIES = 6;
 /** Their newsroom writes in another language, and its headlines stand as they are: they may not go to Claude. Brazil's agency allows it. */
 const OWN_WORDS = ["pt", "es", "fr", "de"];
 
@@ -26,23 +26,23 @@ export const isCountry = (id: unknown): id is string => COUNTRIES.some((c) => c.
 export const labelOf = (id: string) => COUNTRIES.find((c) => c.id === id)?.label ?? id;
 /** Its name inside a sentence: "the UK". */
 export const landOf = (id: string) => (id === "gb" || id === "us" ? `the ${labelOf(id)}` : labelOf(id));
-/** The setting as a list of one to three. No setting, or a broken one: the first two. */
+/** The setting as a list of one to six. No setting, or a broken one: the first two. */
 export function countriesOf(v: unknown): string[] {
   const l = Array.isArray(v) ? [...new Set(v)].filter(isCountry).slice(0, MOST_COUNTRIES) : [];
   return l.length ? l : FIRST_COUNTRIES;
 }
 /** Its part of the engine's page. The first two are older than the choice and have a list of their own. */
 export const partOf = (id: string) => (id === "br" ? "brazil" : id === "gb" ? "uk" : id);
-/** One more, at the end, or one less. Never none and never more than three: then nothing changes. */
+/** One more, at the end, or one less. Never none and never more than six: then nothing changes. */
 export function flipCountry(on: string[], id: string): string[] {
   if (on.includes(id)) return on.length > 1 ? on.filter((c) => c !== id) : on;
   return on.length < MOST_COUNTRIES ? [...on, id] : on;
 }
-/** What to know about the choice, in one line. */
+/** What to know about the choice, in one line; "" when there is nothing to know. */
 export function countriesSay(on: string[]): string {
   const own = on.filter((c) => OWN_WORDS.includes(c)).map(labelOf);
-  const room = on.length === 1 ? "One stays on." : on.length === MOST_COUNTRIES ? "Three are the most. Turn one off to choose another." : "One to three.";
-  return own.length ? `${room} Headlines from ${own.length > 1 ? `${own.slice(0, -1).join(", ")} and ${own.at(-1)}` : own[0]} stay in their own language.` : room;
+  const room = on.length === 1 ? "One stays on." : on.length === MOST_COUNTRIES ? "Six are the most. Turn one off to choose another." : "";
+  return own.length ? `${room && `${room} `}Headlines from ${own.length > 1 ? `${own.slice(0, -1).join(", ")} and ${own.at(-1)}` : own[0]} stay in their own language.` : room;
 }
 
 const ZONES: [string, RegExp][] = [

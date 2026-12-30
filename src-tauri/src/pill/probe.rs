@@ -111,7 +111,7 @@ unsafe fn test() -> Result<&'static str> {
         let colors = colors_from(crate::settings::read().get("pill"));
         let mut look = |windows: bool| -> Result<Option<Seen>> {
             pill.gfx = None;
-            let g = Gfx::new(pill.hwnd, px, dpi as f32, colors, windows)?;
+            let g = Gfx::new(pill.hwnd, px, dpi as f32, colors, windows, false)?;
             if windows && g.host.is_none() { return Ok(None); }
             pill.gfx = Some(g);
             pill.strength.jump(pill.firm());

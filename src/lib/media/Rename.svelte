@@ -1,20 +1,21 @@
 <!-- The file's name in a big view: click it, type, Enter or a click elsewhere. Esc keeps the old name.
-     `from` is the text to start with when it is not the name shown: "" for a photo that shows its date. -->
+     `from` is the text to start with when it is not the name shown: "" for a photo that shows its date. `of` is the file it is for: when
+     another one stands there before the name is saved, that one keeps its own. -->
 <script lang="ts">
   import { saving } from "$lib/run";
 
-  let { name, onrename, from = name }: { name: string; onrename: (to: string) => Promise<unknown>; from?: string } = $props();
-  let was = "";
+  let { name, onrename, from = name, of = "" }: { name: string; onrename: (to: string) => Promise<unknown>; from?: string; of?: string } = $props();
+  let was = "", began = "";
   let editing = $state(false);
   let typed = $state("");
   let problem = $state("");
   let busy = false;
 
-  function start() { typed = was = from; problem = ""; editing = true; }
+  function start() { typed = was = from; began = of; problem = ""; editing = true; }
   async function save() {
     const to = typed.trim();
     if (busy) return;
-    if (!to || to === was) { editing = false; return; }
+    if (!to || to === was || of !== began) { editing = false; return; }
     busy = true;
     try { await saving(onrename(to)); editing = false; } catch (e) { problem = String(e); }
     busy = false;

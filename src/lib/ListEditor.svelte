@@ -32,7 +32,7 @@
 </script>
 
 <div class="le">
-  {#each items as it (it)}
+  {#each [...new Set(items)] as it (it)}<!-- a line written twice by hand shows once -->
     <div class="er">
       <input class="field" data-prose value={it} aria-label="{what}: {it}" onchange={(e) => rename(it, e.currentTarget)} />
       <button class="x" class:ask={sure.key === it} aria-label={sure.key === it ? `Confirm: delete ${it}` : `Delete ${it}`} onclick={() => sure.hit(it, () => go(onremove(it)))} onblur={() => sure.key === it && (sure.key = "")}>

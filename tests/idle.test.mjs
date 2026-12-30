@@ -8,11 +8,11 @@ import { LEAVE, LEAVES, unpull } from "../src/lib/idle/leave.ts";
 
 // ---- When it comes ----
 
-const quiet = { on: true, seen: true, playing: false, trailer: false, picture: false, dialog: false, form: false, jarvis: false, music: false, focus: false, morning: false, talking: false, recording: false };
+const quiet = { on: true, seen: true, playing: false, trailer: false, picture: false, dialog: false, form: false, jarvis: false, music: false, focus: false, talking: false, recording: false };
 
 test("nothing holds it back on a quiet page, and each busy thing does", () => {
   assert.equal(heldBy(quiet), "");
-  for (const k of ["playing", "trailer", "picture", "dialog", "form", "jarvis", "morning", "talking", "recording", "music"]) assert.equal(heldBy({ ...quiet, [k]: true }), k);
+  for (const k of ["playing", "trailer", "picture", "dialog", "form", "jarvis", "talking", "recording", "music"]) assert.equal(heldBy({ ...quiet, [k]: true }), k);
   assert.equal(heldBy({ ...quiet, on: false }), "off");
   assert.equal(heldBy({ ...quiet, seen: false }), "hidden");
 });
@@ -236,6 +236,19 @@ test("a scene stays as long as Settings says, the first one can be named, and on
   assert.equal(one.dataset.scene, "jelly");
 });
 
+test("in a card what lies under it is seen alone first, then the scene comes over it from the start", () => {
+  only("waves");
+  const { comes, page, canvas, run, under } = stage();
+  scenes(canvas(), under, { only: "waves", after: 900 });
+  run(850);
+  assert.deepEqual([comes.length, page.covered], [0, 0], "nothing is drawn yet");
+  run(200);
+  assert.ok(comes[0] < 0.05, `it begins at ${comes[0]}`);
+  run(3000);
+  assert.deepEqual([comes.at(-1), page.covered], [1, 1]);
+  any();
+});
+
 test("when the page stands still for a moment the entrance goes on from where it was", () => {
   const { comes, canvas, run, skip, under } = stage();
   scenes(canvas(), under);
@@ -256,6 +269,18 @@ test("the end in the middle of an entrance stops it at once: the page is not cov
   film.stop();
   assert.equal(calls.loseContext, 1);
   any();
+});
+
+test("a scene that ended while it stood still never draws again, also when Windows says late that it is seen", () => {
+  for (const end of ["stop", "rest"]) {
+    const { frames, timers, canvas, run, asks, under } = stage(), film = scenes(canvas(), under);
+    run(4000);
+    film.still(true);
+    film[end]();
+    film.still(false); // the answer that was on its way when the card went
+    assert.equal(film.leave(0, 0, 1, () => {}), false, "and it has no way back, so the caller fades");
+    assert.deepEqual([asks(1000), run(1000), frames.size, timers.size], [0, 0, 0, 0], end);
+  }
 });
 
 test("a check can hold one entrance at one number, the app cannot", () => {

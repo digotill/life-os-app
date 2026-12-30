@@ -58,8 +58,7 @@ window.__over = () => !document.documentElement.dataset.vt && performance.now() 
 async function open() {
   await call("Runtime.enable"); await call("Page.enable");
   await call("Page.addScriptToEvaluateOnNewDocument", { source: PROBE });
-  const day = new Date(), ymd = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
-  await ev(`for (const [k, v] of Object.entries({ "start.seen": "1", "morning.seen": "${ymd}" })) localStorage.setItem(k, v); 0`);
+  await ev(`for (const [k, v] of Object.entries({ "start.seen": "1" })) localStorage.setItem(k, v); 0`);
   await restart();
 }
 /** The app as after a start and a while of rest: the code of every page is loaded, the pictures of the usual ones too. */

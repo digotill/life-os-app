@@ -67,7 +67,7 @@ impl Watch {
     }
 }
 
-fn keep(line: &str) {
+pub fn keep(line: &str) {
     let file = crate::settings::path().with_file_name("pill-slow.txt");
     let new = std::fs::metadata(&file).is_ok_and(|m| m.len() > MOST);
     if let Ok(mut f) = std::fs::OpenOptions::new().create(true).write(true).append(!new).truncate(new).open(file) {

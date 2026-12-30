@@ -106,6 +106,40 @@ fn steam_root() -> Option<PathBuf> {
     if kept.as_ref().is_none_or(|p| !p.is_dir()) { *kept = find_steam(); }
     kept.clone()
 }
+/// What Steam says about the time in each of its games, by its number: seconds in all, and the last day. It keeps this for each account
+/// in `userdata\<account>\config\localconfig.vdf`; the account that played a game most counts.
+pub fn steam_times() -> std::collections::HashMap<String, (u64, String)> {
+    let mut out = std::collections::HashMap::new();
+    for user in steam_root().and_then(|r| fs::read_dir(r.join("userdata")).ok()).into_iter().flatten().flatten() {
+        let Ok(text) = fs::read_to_string(user.path().join(r"config\localconfig.vdf")) else { continue };
+        for (id, t) in times(&text) { let had: &mut (u64, String) = out.entry(id).or_default(); if t.0 >= had.0 { *had = t; } }
+    }
+    out
+}
+
+/// `"apps" { "70" { "LastPlayed" "1766793600" "Playtime" "125" } }`: minutes, and seconds since 1970.
+fn times(text: &str) -> Vec<(String, (u64, String))> {
+    let (mut out, mut at, mut key): (Vec<(String, (u64, String))>, Vec<String>, String) = (vec![], vec![], String::new());
+    for l in text.lines().map(str::trim) {
+        let mut p = l.split('"').skip(1).step_by(2);
+        match (l, p.next(), p.next()) {
+            ("{", ..) => at.push(std::mem::take(&mut key)),
+            ("}", ..) => { at.pop(); }
+            (_, Some(k), None) => key = k.to_lowercase(),
+            (_, Some(k), Some(v)) => {
+                let [.., apps, id] = at.as_slice() else { continue };
+                let Some(n) = v.parse::<i64>().ok().filter(|n| *n > 0 && apps == "apps") else { continue };
+                if out.last().is_none_or(|o| o.0 != *id) { out.push((id.clone(), Default::default())); }
+                let Some((_, t)) = out.last_mut() else { continue };
+                if k.eq_ignore_ascii_case("Playtime") { t.0 = n as u64 * 60; }
+                if k.eq_ignore_ascii_case("LastPlayed") { t.1 = chrono::DateTime::from_timestamp(n, 0).map(|d| d.with_timezone(&chrono::Local).date_naive().to_string()).unwrap_or_default(); }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
 fn find_steam() -> Option<PathBuf> {
     let from_reg = crate::settings::reg(&["query", r"HKCU\Software\Valve\Steam", "/v", "SteamPath"])
         .and_then(|o| crate::settings::reg_value(&o)).map(|p| PathBuf::from(p.replace('/', "\\")));
@@ -220,6 +254,15 @@ mod tests {
     fn put(d: &Path, rel: &str, text: &str) { let p = d.join(rel); fs::create_dir_all(p.parent().unwrap()).unwrap(); fs::write(p, text).unwrap(); }
 
     #[test]
+    fn steam_tells_how_long_each_game_was_played() {
+        let t = "\"UserLocalConfigStore\"\n{\n\t\"Software\"\n\t{\n\t\t\"apps\"\n\t\t{\n\t\t\t\"70\"\n\t\t\t{\n\t\t\t\t\"LastPlayed\"\t\t\"1766793600\"\n\t\t\t\t\"Playtime2wks\"\t\t\"5\"\n\t\t\t\t\"Playtime\"\t\t\"125\"\n\t\t\t\t\"cloud\"\n\t\t\t\t{\n\t\t\t\t\t\"Playtime\"\t\t\"9\"\n\t\t\t\t}\n\t\t\t}\n\t\t\t\"80\"\n\t\t\t{\n\t\t\t\t\"LastPlayed\"\t\t\"0\"\n\t\t\t}\n\t\t}\n\t}\n}\n";
+        let got = times(t);
+        assert_eq!(got.len(), 1);
+        assert!(got[0].0 == "70" && got[0].1.0 == 125 * 60 && got[0].1.1.starts_with("2025-12-2"), "{got:?}");
+        assert!(times("}\n}\n{\n\"a\" \"b\"").is_empty());
+    }
+
+    #[test]
     fn reads_valve_key_values() {
         let t = "\"libraryfolders\"\n{\n\t\"0\"\n\t{\n\t\t\"path\"\t\t\"D:\\\\SteamLibrary\"\n\t\t\"label\"\t\t\"\"\n\t}\n}\n";
         assert_eq!(values(t, "path"), vec![r"D:\SteamLibrary".to_string()]);
@@ -284,4 +327,11 @@ mod tests {
         assert_eq!(store_url("367520").unwrap(), "steam://store/367520");
         for bad in ["", "620/x", "620 & calc", "-1"] { assert!(store_url(bad).is_err(), "{bad}"); }
     }
+}
+
+/// For fuzz.rs: the files of Steam and Epic.
+#[cfg(test)]
+pub(crate) fn shake(g: &mut crate::fuzz::Gen, t: &str) {
+    g.run("steam times", || drop(times(t)));
+    g.run("epic_item", || drop(epic_item(t)));
 }

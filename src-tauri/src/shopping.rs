@@ -1,7 +1,7 @@
 //! The shopping albums, `shopping.md`: one heading for each album, one line for each thing in it.
 //!   `- [ ] Headphones · £80 · https://shop.example/x · photo Headphones.jpg · added 2026-12-15 · why: calls`
-//! Bought ones are ticked with `got 2026-12-20`, let go ones with `let go 2026-12-20`. `kind: Dresses` is where a piece goes in
-//! the closet. A line under a heading that names `closet.md` or `groceries.md` says what the album does, so a new name changes
+//! Bought ones are ticked with `got 2026-12-20`, let go ones with `let go 2026-12-20`. `kind: Dresses` is what an older app wrote,
+//! and it stays. A line under a heading that names `closet.md` or `groceries.md` says what the album does, so a new name changes
 //! nothing. Things above the first heading have no album yet. Every other line and field stays as it is.
 //! Pictures wait in `shopping\`.
 
@@ -16,13 +16,14 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 pub mod advice;
+pub mod find;
 pub mod place;
 
 pub(crate) const FILE: &str = "shopping.md";
-const CLOSET_MARK: &str = "Bought things also go to closet.md.";
+const CLOSET_MARK: &str = "The clothes you have are in closet.md.";
 const GROCERY_MARK: &str = "The list is in groceries.md.";
 const START: &str = "# Shopping\n\nWhat I want to buy. One heading for each album, one line for each thing, as `- [ ] Headphones · £80 · why: calls`.\n\n\
-## Clothes\n\nBought things also go to closet.md.\n\n## Accessories\n\n## Tech\n\n## Groceries\n\nThe list is in groceries.md.\n\n";
+## Clothes\n\nThe clothes you have are in closet.md.\n\n## Accessories\n\n## Tech\n\n## Groceries\n\nThe list is in groceries.md.\n\n";
 const CHANGED: &str = "The file changed. Reload and try again.";
 /// A thing that began as a picture has this name until it gets one.
 const PICTURE: &str = "Picture";
@@ -48,7 +49,7 @@ pub struct Thing {
 #[derive(Serialize, Debug, Clone, PartialEq, Default)]
 pub struct Album {
     pub name: String,
-    /// "clothes": what is bought goes to the closet too. "groceries": its list is groceries.md.
+    /// "clothes": what can be worn goes here. "groceries": its list is groceries.md.
     pub role: String,
     pub things: Vec<Thing>,
     /// Open lines of groceries.md, for the album that has them.
@@ -279,6 +280,11 @@ fn end(text: &str, line: usize, raw: &str, state: &str, today: NaiveDate) -> R<(
     set(text, line, raw, |t| if t.state.is_empty() { Ok(Thing { state: state.into(), on: today.format("%Y-%m-%d").to_string(), ..t }) } else { Err(CHANGED.into()) })
 }
 
+/// Bought or let go, and wanted again: the line loses its day and stays where it is.
+fn again(text: &str, line: usize, raw: &str) -> R<(String, String)> {
+    set(text, line, raw, |t| if t.state.is_empty() { Err(CHANGED.into()) } else { Ok(Thing { state: String::new(), on: String::new(), ..t }) })
+}
+
 /// Undo: the line that reads `now` is `was` again, to the letter.
 fn back(text: &str, line: usize, now: &str, was: &str) -> R<String> {
     let name = |raw: &str| thing(0, raw).map(|t| t.name);
@@ -401,7 +407,7 @@ fn change<T>(dir: &Path, f: impl FnOnce(&str) -> R<(String, T)>) -> R<T> {
     Ok(out)
 }
 
-/// A picture of `closet\` under a name of `folder`, both ways. The same picture is not kept twice, so doing it again gives the
+/// A picture of the folder `from` under a name in `to`. The same picture is not kept twice, so doing it again gives the
 /// same name. A picture that is not there keeps its name: it may still be on its way through OneDrive.
 fn bring(dir: &Path, from: &str, to: &str, file: &str) -> R<String> {
     if file.is_empty() || file.contains(['/', '\\', ':']) || file.starts_with('.') { return Ok(file.into()); }
@@ -534,57 +540,14 @@ fn read_link(dir: &Path, line: usize, raw: &str) -> R<String> {
     done
 }
 
-/// What "Got it" made: how the line reads now, and the piece in the closet with its picture.
-#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
-#[serde(default)]
-pub struct Got { pub now: String, pub piece: String, pub photo: String }
-
-fn got(dir: &Path, line: usize, raw: &str, kind: &str, today: NaiveDate) -> R<Got> {
-    let old = text(dir)?;
-    let v = lines(&old);
-    let i = at(&v, line, raw)?;
-    let (new, now) = end(&old, i, raw, "got", today)?;
-    let mut out = Got { now, ..Default::default() };
-    let closet = dir.join("closet.md");
-    let clothes = parts(&v).iter().any(|p| p.role == "clothes" && (p.at..p.end).contains(&i));
-    // The closet first: when the list cannot be saved after it, the piece goes out again and nothing is half done.
-    let was = if clothes { read(&closet)? } else { String::new() };
-    if clothes {
-        let t = thing(i, raw).ok_or(CHANGED)?;
-        let had = dir.join("closet").join(&t.photo).exists();
-        let photo = bring(dir, "shopping", "closet", &t.photo)?;
-        out.piece = format!("- {}", crate::home::piece_line(&t.name, kind, "", "", &photo)?);
-        if !photo.is_empty() && !(had && photo == t.photo) { out.photo = photo; }
-        write_atomic(&closet, &crate::home::add_to_section(if was.trim().is_empty() { crate::home::CLOSET_START } else { &was }, "Items", &out.piece))?;
-    }
-    write_atomic(&dir.join(FILE), &new).inspect_err(|_| if clothes { let _ = write_atomic(&closet, &was); })?;
-    Ok(out)
-}
-
-fn ungot(dir: &Path, line: usize, was: &str, g: &Got) -> R<()> {
-    change(dir, |t| Ok((back(t, line, &g.now, was)?, ())))?;
-    if g.piece.is_empty() { return Ok(()); }
-    let closet = read(&dir.join("closet.md"))?;
-    // A piece that was changed since is the owner's now, and stays.
-    let Some(p) = parse_closet(&closet).items.into_iter().rfind(|p| p.raw == g.piece) else { return Ok(()) };
-    let left = crate::home::remove_at(&closet, p.line, &p.raw)?;
-    write_atomic(&dir.join("closet.md"), &left)?;
-    let same = |a: &Path, b: &Path| fs::read(a).ok().is_some_and(|x| fs::read(b).is_ok_and(|y| x == y));
-    if !g.photo.is_empty() && !g.photo.contains(['/', '\\', ':']) && !left.contains(&g.photo) && thing(0, was).is_some_and(|t| same(&dir.join("shopping").join(&t.photo), &dir.join("closet").join(&g.photo))) {
-        let _ = fs::remove_file(dir.join("closet").join(&g.photo)); // the copy that "Got it" made
-    }
-    Ok(())
-}
-
 #[tauri::command(async)]
-pub fn shopping_got(line: usize, raw: String, kind: String) -> R<Got> { let _saving = saving(); got(&root(), line, &raw, &kind, today()) }
-
-/// Takes a "Got it" back: `was` is the line before it.
-#[tauri::command(async)]
-pub fn shopping_ungot(line: usize, was: String, got: Got) -> R<()> { let _saving = saving(); ungot(&root(), line, &was, &got) }
+pub fn shopping_got(line: usize, raw: String) -> R<String> { let _saving = saving(); change(&root(), |t| end(t, line, &raw, "got", today())) }
 
 #[tauri::command(async)]
 pub fn shopping_let_go(line: usize, raw: String) -> R<String> { let _saving = saving(); change(&root(), |t| end(t, line, &raw, "let", today())) }
+
+#[tauri::command(async)]
+pub fn shopping_again(line: usize, raw: String) -> R<String> { let _saving = saving(); change(&root(), |t| again(t, line, &raw)) }
 
 /// Undo of a change of one line: `now` is `was` again.
 #[tauri::command(async)]
@@ -703,13 +666,34 @@ pub(crate) fn add_named(name: &str, album: &str) -> R<bool> {
 
 /// Saves a picture in `shopping\` and returns its name.
 #[tauri::command(async)]
-pub fn shopping_photo_add(name: String, data: String) -> R<String> { let _saving = saving(); crate::vision::store_photo(&root(), "shopping", &name, &data) }
+pub fn shopping_photo_add(name: String, data: String) -> R<String> { let _saving = saving(); crate::pictures::store_photo(&root(), "shopping", &name, &data) }
 
 /// A picture of a thing. One that came over from the closet may still be there only.
 #[tauri::command(async)]
 pub fn shopping_photo(file: String) -> R<String> {
-    crate::vision::photo_data_in(&root(), "shopping", &file).or_else(|e| crate::vision::photo_data_in(&root(), "closet", &file).map_err(|_| e))
+    crate::pictures::photo_data_in(&root(), "shopping", &file).or_else(|e| crate::pictures::photo_data_in(&root(), "closet", &file).map_err(|_| e))
 }
 
 #[cfg(test)]
 mod tests;
+
+/// For fuzz.rs: what this module does with the text of a file.
+#[cfg(test)]
+pub(crate) fn shake(g: &mut crate::fuzz::Gen, t: &str) {
+    let (w, x) = (g.word(), g.word());
+    let today = NaiveDate::from_ymd_opt(2026, 12, 20).unwrap();
+    let Some(s) = g.run("parse", || parse(t, today)) else { return };
+    let (n, raw) = g.line(t);
+    let new = || Typed { name: w.clone(), price: "£5".into(), link: x.clone(), photo: String::new(), why: x.clone(), kind: w.clone() };
+    let album = s.albums.last().map_or(x.clone(), |a| a.name.clone());
+    g.edit("add", t, 1, || add(t, &album, &new(), today).map(|r| r.0));
+    g.edit("set", t, 1, || set(t, n, &raw, |mut y| { y.why = clean(&w); Ok(y) }).map(|r| r.0));
+    g.edit("end", t, 1, || end(t, n, &raw, "got", today).map(|r| r.0));
+    g.edit("again", t, 1, || again(t, n, &raw).map(|r| r.0));
+    g.edit("move_to", t, 0, || move_to(t, n, &raw, &album, None));
+    g.edit("album_add", t, 0, || album_add(t, &w).map(|r| r.0));
+    g.edit("album_rename", t, 1, || album_rename(t, &album, &w).map(|r| r.0));
+    g.edit("album_move", t, 0, || album_move(t, &album, None));
+    g.run("album_cut", || drop(album_cut(t, &album)));
+    g.run("words", || { price_of(&w); amount(&w); key(&w); is_link(&w); wish(&w); album_of(t, &raw); });
+}

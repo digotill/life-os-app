@@ -10,21 +10,19 @@
   import { fade, fly } from "svelte/transition";
   import { invoke } from "@tauri-apps/api/core";
   import type { Card, Turn } from "./jarvis.svelte";
-  import { lines, neat, numbered, siteOf, type Bit } from "./jarvis-logic";
+  import { comings, headOf, lines, neat, numbered, siteOf, type Bit } from "./jarvis-logic";
 
-  let { turn, doing, onpress, onopen }: { turn: Turn; doing: string; onpress: (id: string, yes: boolean) => void; onopen: (page: string) => void } = $props();
+  let { turn, doing, onpress, onopen }: { turn: Turn; doing: string; onpress: (id: string | string[], yes: boolean) => void; onopen: (page: string) => void } = $props();
+
+  /** What can still be taken back, for one Undo of all of it. */
+  const did = $derived(turn.done ? turn.cards.filter((c) => c.state === "done").map((c) => c.id) : []);
 
   const live = untrack(() => !turn.done); // written while it is on the screen
   const said = $derived(numbered(lines(turn.a)));
   const LONG = 200; // after this many words the lines come in as a whole
 
-  // When each word comes in: those of one piece one after the other, the last a third of a second after it came.
-  const comes: number[] = Array(untrack(() => said.count)).fill(-1e6);
-  $effect.pre(() => {
-    const more = said.count - comes.length, now = performance.now(), step = Math.min(24, 330 / more);
-    const from = Math.min(Math.max(now, (comes.at(-1) ?? 0) + step), now + 330 - step * more); // never before the word in front of it
-    for (let i = 0; i < more; i++) comes.push(from + step * i);
-  });
+  const comes: number[] = Array(untrack(() => said.count)).fill(-1e6); // when each word comes in
+  $effect.pre(() => { comes.push(...comings(performance.now(), comes.at(-1), said.count - comes.length)); });
   function come(node: HTMLElement, n: number) {
     const wait = comes[n] - performance.now(), s = spring(900, 1);
     if (!live || !(wait > -s.duration)) return;
@@ -82,12 +80,12 @@
   {#if turn.problem}<p class="problem" class:calm={calm(turn.problem)}>{turn.problem}</p><KeyLink problem={turn.problem} />{/if}
   {#each turn.cards as c (c.id)}
     {#if c.state === "builds"}
-    <div class="card change builds" data-tell="A tool that Jarvis builds; it stands below the box." use:rise>{#if onPhone()}<b>Going to build this</b><p>{c.after}</p>{:else}<Built wish={c.after} />{/if}</div>
+    <div class="card change builds" use:rise>{#if onPhone()}<b>Going to build this</b><p>{c.after}</p>{:else}<Built wish={c.after} />{/if}</div>
     {:else}
-    <div class="card change" data-tell="A change that Jarvis makes; Undo takes it back." class:asks={c.state === "asks"} use:rise>
-      <b class="what">{#if !c.id.startsWith("ask")}<span class="tick" class:on={c.state === "done"} style:--pop="{Math.round(pop.duration)}ms {pop.easing}" use:lands={c} aria-hidden="true"><svg viewBox="0 0 22 22"><path d="M6.5 11.4l3 3 6-6.4" /></svg></span>{/if}{c.state === "asks" ? c.title : c.title.replace(/\?$/, "")}</b>
+    <div class="card change" class:asks={c.state === "asks"} use:rise>
+      <b class="what">{#if !c.id.startsWith("ask")}<span class="tick" class:on={c.state === "done"} style:--pop="{Math.round(pop.duration)}ms {pop.easing}" use:lands={c} aria-hidden="true"><svg viewBox="0 0 22 22"><path d="M6.5 11.4l3 3 6-6.4" /></svg></span>{/if}{headOf(c.title, c.state)}</b>
       {#if c.before}
-        <p class="was"><span>Now</span>{c.before}</p>
+        <p class="was"><span>{c.state === "done" ? "Before" : "Now"}</span>{c.before}</p>
         <p><span>New</span>{c.after}</p>
       {:else}<p>{c.id.startsWith("ask") ? c.after : neat(c.after)}</p>{/if}
       <div class="row">
@@ -103,12 +101,13 @@
     </div>
     {/if}
   {/each}
+  {#if did.length > 1}<button class="btn sm all" onclick={() => onpress(did, false)}>Undo all {did.length}</button>{/if}
 </div>
 
 <style>
   .answer { position: relative; display: flex; flex-direction: column; gap: 7px; min-width: 0; }
   p :global(span) { max-width: 100%; }
-  p { margin: 0; font-size: 18px; line-height: 1.45; overflow-wrap: anywhere; }
+  p { margin: 0; font-size: 18px; line-height: 1.45; overflow-wrap: anywhere; user-select: text; }
   p.dot { position: relative; padding-left: 18px; }
   p.dot::before { content: "•"; position: absolute; left: 4px; color: var(--accent); }
   p.strong { font-weight: 700; }
@@ -118,7 +117,7 @@
   .web { display: inline; padding: 0; color: var(--accent); font: inherit; text-align: left; text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
   small { margin-left: 0.35em; font-size: 0.78em; color: var(--ink-soft); }
   .end { display: inline-block; width: 0; height: 1em; vertical-align: middle; }
-  p.doing { display: flex; align-items: center; gap: 9px; color: var(--ink-soft); font-size: 16px; }
+  p.doing { user-select: none; display: flex; align-items: center; gap: 9px; color: var(--ink-soft); font-size: 16px; }
   .doing i { flex: none; width: 9px; height: 9px; }
   .slot { display: grid; }
   .slot > span { grid-area: 1 / 1; }
@@ -141,6 +140,7 @@
   .tick path { clip-path: inset(0 100% 0 0); transition: clip-path 160ms var(--ease-out); }
   .tick.on path { clip-path: inset(0 0 0 0); transition: clip-path 220ms ease-out 140ms; }
   .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .all { align-self: flex-start; }
   .soft { color: var(--ink-soft); }
-  @media (max-width: 720px) { .row .btn { min-height: 44px; } }
+  @media (max-width: 720px) { .row .btn, .all { min-height: 44px; } }
 </style>

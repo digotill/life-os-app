@@ -1,8 +1,9 @@
-<!-- The search beside the title of a page. `marks`: its words are marked on the page as long as they stand here. -->
+<!-- The search beside the title of a page. `marks`: its words are marked on the page as long as they stand here.
+     `onenter`: what Enter does. -->
 <script lang="ts">
   import { Marks } from "$lib/shell/find";
 
-  let { q = $bindable(""), hint, label, marks = false }: { q: string; hint: string; label: string; marks?: boolean } = $props();
+  let { q = $bindable(""), hint, label, marks = false, onenter }: { q: string; hint: string; label: string; marks?: boolean; onenter?: () => void } = $props();
   const held = new Marks("seek", true);
   $effect(() => { if (marks) held.set(q); });
   $effect(() => () => held.stop());
@@ -10,7 +11,7 @@
 
 <label class="find seek pane rise" style="--d: 70ms">
   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13M15.5 15.5L20 20" /></svg>
-  <input type="search" bind:value={q} placeholder={hint} aria-label={label} autocomplete="off" spellcheck="false" />
+  <input type="search" bind:value={q} placeholder={hint} aria-label={label} autocomplete="off" spellcheck="false" onkeydown={(e) => { if (onenter && e.key === "Enter" && !e.isComposing && !e.repeat) { e.preventDefault(); onenter(); } }} />
 </label>
 
 <style>

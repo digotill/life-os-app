@@ -150,6 +150,22 @@ fn repeat(more: Option<&More>, all_day: bool, zone: &str) -> R<Option<String>> {
     Ok(Some(match more.and_then(|m| m.until.as_deref()).filter(|u| !u.is_empty()) { Some(u) => format!("FREQ={freq};UNTIL={}", book::last_text(u, all_day, zone)?), None => format!("FREQ={freq}") }))
 }
 
+/// The tag (calendar) of an event that was only said: the one that has an event of this name, the one that is named in it, else the
+/// one for lectures or for shifts. None: the main one.
+pub fn tag_for(title: &str, books: &[Book]) -> Option<String> {
+    let split = |s: &str| crate::ask::folded(s).split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(String::from).collect::<Vec<_>>();
+    let want = split(title);
+    if want.is_empty() { return None; }
+    let mine: Vec<(&Book, Vec<String>)> = books.iter().filter(|b| b.calendar().writable && b.shown()).map(|b| (b, split(&b.calendar().name))).collect();
+    let says = |any: &[&str]| want.iter().any(|w| any.contains(&w.as_str()));
+    let called = |any: &[&str]| mine.iter().find(|(_, n)| n.iter().any(|w| any.contains(&w.as_str())));
+    let hit = mine.iter().find(|(b, _)| b.blocks.iter().any(|x| split(&x.title()) == want))
+        .or_else(|| mine.iter().find(|(_, n)| !n.is_empty() && n.iter().all(|w| want.contains(w))))
+        .or_else(|| says(&["lecture", "lectures", "seminar", "tutorial", "lesson"]).then(|| called(&["uni", "university", "college", "school", "lessons"])).flatten())
+        .or_else(|| says(&["shift", "shifts", "rota"]).then(|| called(&["work", "job", "shifts"])).flatten())?;
+    Some(hit.0.id().into())
+}
+
 fn early(more: Option<&More>, w: When) -> R<()> { book::not_before(more.and_then(|m| m.until.as_deref()).unwrap_or_default(), w) }
 
 pub fn create(calendar: &str, title: &str, start: &str, end: &str, all_day: bool, place: &str, more: Option<&More>) -> R<Event> {
@@ -158,6 +174,12 @@ pub fn create(calendar: &str, title: &str, start: &str, end: &str, all_day: bool
     let id = new_id();
     let (w, zone) = when(start, end, all_day, &zone, c.repeat.is_some())?;
     if c.repeat.is_some() { early(more, w)?; }
+    let tag = if calendar == "primary" { {
+        // Not into one that is switched off: the event would be nowhere to see.
+        let off = crate::settings::read()["calendars_hidden"].as_array().cloned().unwrap_or_default();
+        tag_for(title, &books()?.into_iter().map(|c| c.book).filter(|b| !off.iter().any(|o| o == b.id())).collect::<Vec<_>>())
+    } } else { None };
+    let calendar = tag.as_deref().unwrap_or(calendar);
     let b = Block::new(&id, title, w, &zone);
     save(calendar, |book| { book.push(b); book.change_main(&id, &c)?; book.one(&id) })
 }
@@ -277,7 +299,7 @@ pub fn add(name: &str, color: &str) -> R<Calendar> {
     if name.trim().is_empty() { return Err("Give it a name".into()); }
     if !color_ok(color) { return Err("That is no colour".into()); }
     let all = books()?;
-    if all.iter().any(|c| c.book.name().to_lowercase() == book::title_of(name).to_lowercase()) { return Err("There is one with this name already".into()); }
+    if all.iter().any(|c| c.book.calendar().name.to_lowercase() == book::title_of(name).to_lowercase()) { return Err("There is one with this name already".into()); }
     let b = Book::new(&new_id(), name, color, all.is_empty());
     write_atomic(&path_for(&dir(), name), &b.text())?;
     Ok(b.calendar())
@@ -290,6 +312,16 @@ pub fn rename(calendar: &str, name: &str) -> R<()> {
     let mut c = cal(calendar)?;
     c.book.rename(name);
     write_atomic(&c.path, &c.book.text())
+}
+
+/// A calendar with all that is in it goes to the bin. Returns its key there, for Undo. The main one stays: new events go into it.
+pub fn remove(calendar: &str) -> R<String> {
+    let _saving = saving();
+    let mut c = cal(calendar)?;
+    if list()?.iter().any(|x| x.primary && x.id == c.book.id()) { return Err(format!("{} is your main calendar, so it stays", c.book.name())); }
+    settle(&mut c, |p| bin(p, "a second version that OneDrive made, joined with the first"))?;
+    let now = chrono::Local::now();
+    crate::library::trash_move(&crate::library::onedrive(), &root(), &c.path, &now.format("%Y-%m-%d").to_string(), &now.format("%H:%M").to_string(), "deleted in Life OS calendar")
 }
 
 /// A free file name for a calendar.

@@ -346,13 +346,20 @@ const NAMED = String.raw`(?<!\b(?:every|each|every\s+other|every\s+second|black|
 const DAY = new RegExp(String.raw`\b${NAMED}(?:(next|on|by|this|for)\s+)?${NAMED}((?:the\s+)?day\s+after\s+tomorrow|today|tonight|tomorrow|tmrw|${DAYS.join("|")})\b(?!['’]|\s+the\s+\d)`, "gi");
 const MONTH = "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
 const NTH = String.raw`\d{1,2}(?:st|nd|rd|th)?`, SLASH = String.raw`\d{1,2}/\d{1,2}(?:/(?:\d{4}|\d{2}))?`;
-const DATED = `(?:${NTH}\\s+(?:of\\s+)?${MONTH}|${MONTH}\\s+${NTH}|${SLASH})(?:,?\\s+\\d{4})?`;
-/** "3 jan", "Friday 3rd of January 2027", "jan 3", "3/1". */
+const WHOLE = String.raw`\d{4}-\d{2}-\d{2}|\d{1,2}\.\d{1,2}\.\d{4}`; // "2027-01-03" as the files write it, "3.1.2027"
+const DATED = `(?:\\((?:${WHOLE})\\)|${WHOLE}|(?:${NTH}\\s+(?:of\\s+)?${MONTH}|${MONTH}\\s+${NTH}|${SLASH})(?:,?\\s+\\d{4})?)`;
+/** "3 jan", "Friday 3rd of January 2027", "jan 3", "3/1", "2027-01-03". */
 const DATE = new RegExp(String.raw`(?<![\w£$€/.:–-])(?:(?:on|by|this|for)\s+)?(?:(?:${DAYS.map((d) => `${d}|${d.slice(0, 3)}`).join("|")}),?\s+)?${DATED}(?![\w/:]|\.\d|['’])`, "gi");
 /** "3 to 5 jan", "until 3 jan" and "every friday": more than one day, or not the day itself. */
 const SPAN = new RegExp(String.raw`(?:\d|${MONTH})\s*(?:-|–|\bto\b)\s*${DATED}|\b(?:until|till|since)\s+${DATED}|\b(?:every|each)\s+(?:(?:other|second)\s+)?(?:${DAYS.join("|")})\b|\b(?:${DAYS.join("|")})\s+the\s+\d`, "i");
+// A short name is a day only where it touches a time: "fri 18:00", "7pm sat". Else it can be sun cream or a sat nav.
+const SHORT = String.raw`\b${NAMED}(?:(next|on|by|this|for)\s+)?${NAMED}(mon|tues?|weds?|thu(?:rs?)?|fri|sat|sun)`;
+const BEFORE = new RegExp(String.raw`${SHORT}(?=\.?,?\s*$)`, "i"), AFTER = new RegExp(String.raw`^\s*,?\s*${SHORT}(?=\s*(?:$|[,.!?)]))`, "i");
+const AHEAD = /\bin\s+(an?|one|two|three|\d{1,2})\s+(day|week)s?\b(?:['’]?\s+time\b)?/i;
+/** Words for a day that nobody reads here. */
+const VAGUE = /\b(?:tues?|weds|thu(?:rs?)?|fri|yesterday|weekend|(?:next|this)\s+(?:week|month|year)|(?:on|by)\s+the\s+\d{1,2}(?:st|nd|rd|th)|in\s+\S+\s+(?:day|week|month|year)s?|(?:every|each)\s+(?:mon|tue|wed|thu|fri|sat|sun))\b/i;
 /** What is left of a line when pieces were cut out of it. */
-export const tidy = (text: string) => text.replace(/\s+/g, " ").replace(/^[\s,–-]+|[\s,–-]+$/g, "").replace(/\s+(at|on|from)$/i, "").trim();
+export const tidy = (text: string) => text.replace(/\s+/g, " ").replace(/^[\s,:;–-]+|[\s,–-]+$/g, "").replace(/ ([,;:.!?])(?=\s|$)/g, "$1").replace(/\s+(at|on|from)$/i, "").trim();
 /** A line with `m` made empty. Every other piece keeps its place. */
 export const cutOut = (text: string, m: { a: number; b: number }) => text.slice(0, m.a) + " ".repeat(m.b - m.a) + text.slice(m.b);
 
@@ -416,7 +423,7 @@ export function quickParse(text: string, today: Date, off: string[] = []): Quick
   let date: Date | null = null;
   const span = SPAN.test(rest), d = [...rest.matchAll(DAY)].find((m) => !isOff(m));
   const on = span ? [] : [...rest.matchAll(DATE)].filter((m) => !isOff(m) && !/\b24\/7$/.test(m[0]));
-  const at = on.map((m) => ({ m, v: readDay(m[0].toLowerCase().replace(/^(?:on|by|this|for)\s+/, "").replace(/\bof\s+/, ""), today) })).find((x) => x.v);
+  const at = on.map((m) => ({ m, v: readDay(m[0].toLowerCase().replace(/^(?:on|by|this|for)\s+/, "").replace(/\bof\s+/, "").replace(/[()]/g, ""), today) })).find((x) => x.v);
   if (at && !(d && d.index < at.m.index)) {
     date = parseTime(at.v!, true);
     cut(at.m, "day");
@@ -432,9 +439,20 @@ export function quickParse(text: string, today: Date, off: string[] = []): Quick
       date = addDays(base, n);
     }
     cut(d, "day");
+  } else if (s !== null && !span && !on.length) {
+    const time = marks[0], near = BEFORE.exec(rest.slice(0, time.a)), next = near ?? AFTER.exec(rest.slice(time.b)), ahead = AHEAD.exec(rest);
+    const base = midnight(today);
+    if (next) {
+      const words = next[0].replace(/^[\s,]+/, ""), a = (near ? 0 : time.b) + next.index + next[0].length - words.length;
+      const n = (DAYS.findIndex((x) => x.startsWith(next[2].slice(0, 3).toLowerCase())) - base.getDay() + 7) % 7;
+      if (!off.includes(words.toLowerCase())) { date = addDays(base, n || (next[1]?.toLowerCase() === "next" ? 7 : 0)); cut(Object.assign([words] as unknown as RegExpMatchArray, { index: a }), "day"); }
+    } else if (ahead && !isOff(ahead)) {
+      date = addDays(base, (Number(ahead[1]) || { one: 1, two: 2, three: 3 }[ahead[1].toLowerCase()] || 1) * (/^w/i.test(ahead[2]) ? 7 : 1));
+      cut(ahead, "day");
+    }
   }
 
-  return { title: tidy(rest), date, s, e, marks, odd: !date && (span || on.length > 0) };
+  return { title: tidy(rest), date, s, e, marks, odd: !date && (span || on.length > 0 || VAGUE.test(rest)) };
 }
 
 /** The event of a run that covers `day`, else its first: what a click on the run's bar opens. */

@@ -21,3 +21,11 @@ export const place = (p: string | null) => { const [s, e] = parseProgress(p) ?? 
 
 /** Hours as a short label like `76h`. */
 export const hoursLabel = (h: number | null) => (h == null ? "" : `${Math.round(h * 10) / 10}h`);
+
+/** A name for each line that stays the same when a line above it goes, which its number does not: the rows then move, and are not built anew.
+    Two lines of one title are told apart by which of them comes first. */
+export function idsOf<T extends { title: string; tag: string }>(all: T[]): (e: T) => string {
+  const by = new Map<T, string>(), n = new Map<string, number>();
+  for (const e of all) { const k = `${e.title}:${e.tag}`, i = (n.get(k) ?? 0) + 1; n.set(k, i); by.set(e, `${k}:${i}`); }
+  return (e) => by.get(e) ?? `${e.title}:${e.tag}:1`;
+}

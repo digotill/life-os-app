@@ -1,6 +1,7 @@
 <!-- A calendar's dot. A click opens a few colours to pick from; the pick stays in Life OS (settings.json). -->
 <script lang="ts">
   import { pop } from "$lib/ui/pop";
+  import { room } from "$lib/ui/room";
   import { prefs, setPref } from "$lib/prefs.svelte";
   import { SWATCHES } from "./colors";
 
@@ -37,7 +38,7 @@
     <i style:--cal={c.color}></i>{#if name}{c.name}{/if}
   </button>
   {#if open}
-    <span class="pick float" class:up role="group" aria-label="Colours for {c.name}" transition:pop>
+    <span class="pick float" class:up role="group" aria-label="Colours for {c.name}" use:room transition:pop>
       {#each SWATCHES as [hex, label] (hex)}
         <button type="button" class="s" style:--cal={hex} aria-label={label} aria-pressed={c.color === hex} onclick={() => pick(hex)}></button>
       {/each}

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ago, begun, checkedAt, facts, fresh, leaving, linkFor, linkKind, offerOf, newOf, playable, standing, tileNote, tilesOf } from "../src/lib/media/channels-logic.ts";
+import { ago, begun, checkedAt, facts, fresh, hereOf, leaving, linkFor, linkKind, offerOf, newOf, playable, standing, tileNote, tilesOf } from "../src/lib/media/channels-logic.ts";
 
 const now = new Date(2026, 11, 20, 12, 0);
 const utc = (d) => d.toISOString().slice(0, 16).replace("T", " ");
@@ -30,7 +30,7 @@ test("a link goes to the window it was made for", () => {
   const video = "https://youtu.be/aqz-KE-bpKQ", list = "https://www.youtube.com/playlist?list=PL12345678901234567", who = "https://www.youtube.com/@NightSky", both = `${video}?list=PL12345678901234567`;
   assert.deepEqual([video, both].map((l) => linkFor(` ${l} `, "video")), [{ link: video, problem: "" }, { link: both, problem: "" }]);
   assert.deepEqual([who, list, both].map((l) => linkFor(l, "channel").link), [who, list, list], "a video in a playlist gives the playlist");
-  assert.match(linkFor(who, "video").problem, /Channel or playlist/);
+  assert.match(linkFor(who, "video").problem, /One video at a time/);
   assert.match(linkFor(video, "channel").problem, /one video/);
   assert.match(linkFor("https://vimeo.com/1", "channel").problem, /not a YouTube link/);
 });
@@ -121,4 +121,10 @@ test("the banner goes on with a begun video, and with the rest of a playlist", (
   assert.deepEqual(begun(v, seen(["a2", 60], ["p2", 60])).map((t) => [t.name, t.items.map((i) => i.rel)]), [["Video a2", ["Channels/a2"]], ["Name p", ["Channels/p1", "Channels/p2"]]]);
   assert.deepEqual(begun(v, seen(["a2", 60, true], ["a1", 3])), []); // done, and 3 seconds is no start
   assert.deepEqual(playable(vid("a1"), "Name a"), { name: "Video a1", sub: "Name a", path: "/v/a1.mp4", rel: "Channels/a1" });
+});
+
+test("the videos of channels on this PC stand once in one list, the newest first", () => {
+  const two = channel("b", [vid("2", { at: back(1) }), vid("3", { at: back(3) })]), v = view([channel("a", [vid("1", { at: back(5) }), vid("2", { at: back(1) }), vid("4", { state: "gone" })]), two]);
+  assert.deepEqual(hereOf(v).map((e) => e.name), ["Video 2", "Video 3", "Video 1"]);
+  assert.deepEqual(hereOf(undefined), []);
 });

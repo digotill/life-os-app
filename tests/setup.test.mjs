@@ -1,20 +1,22 @@
 // Run: npm test.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { steps, left, setFacts, firstLaunch, UNKNOWN } from "../src/lib/overview/setup.ts";
+import { steps, setFacts, firstLaunch, UNKNOWN } from "../src/lib/overview/setup.ts";
 
-const none = { palette: false, calendar: false, habits: 0, goals: 0, money_set: false, births: 0, calPeriod: null };
-const all = { palette: true, calendar: true, habits: 3, goals: 1, money_set: true, births: 1, calPeriod: false };
+const left = (s) => s.filter((x) => x.done === false).map((x) => x.title);
+
+const none = { palette: false, calendar: false, habits: 0, money_set: false, births: 0, calPeriod: null };
+const all = { palette: true, calendar: true, habits: 3, money_set: true, births: 1, calPeriod: false };
 
 test("nothing set up leaves every known step", () => {
   const s = steps(none);
-  assert.equal(s.length, 7);
-  assert.equal(left(s).length, 6); // periods are unknown without the calendar
+  assert.equal(s.length, 6);
+  assert.equal(left(s).length, 5); // periods are unknown without the calendar
 });
 
 test("steps tick from data", () => {
   const s = steps(all);
-  assert.deepEqual(s.map((x) => !!x.done), [true, true, true, true, true, true, false]);
+  assert.deepEqual(s.map((x) => !!x.done), [true, true, true, true, true, false]);
   assert.equal(left(s).length, 1);
 });
 

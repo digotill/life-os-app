@@ -1,4 +1,4 @@
-// Pure date maths for the Goals, Habits, To-do, Focus and Year pages. No Tauri or $lib imports, so `npm test` runs it.
+// Pure date maths for the Habits, To-do, Focus and Year pages. No Tauri or $lib imports, so `npm test` runs it.
 // Dates are local YYYY-MM-DD strings, compared as strings.
 // @ts-expect-error node needs the .ts extension here and the app build does not allow it
 import { fmtDate } from "./fmt.ts";
@@ -33,12 +33,27 @@ const has = (ticks: Ticks, day: string, name: string) => (ticks[day] ?? []).some
 
 const HALF = 13; // days: so many ticks in a row make 50, and so many missed days take half away
 const KEEP = 0.5 ** (1 / HALF);
+const dayNo = (day: string) => Date.parse(day) / 864e5; // midnight UTC, so each day is one whole number
+const SPARE = 2; // in each week, Monday to Sunday
+/** The days of a habit that were missed and are paid for: the first two of each week since its first tick. Five days make a full week.
+    Today is not missed yet, and a low day costs none. */
+export function spares(ticks: Ticks, name: string, today: string, low: Record<string, unknown> = {}): Set<string> {
+  const on = new Set(Object.keys(ticks).filter((d) => d <= today && has(ticks, d, name)).map(dayNo)), out = new Set<string>();
+  let left = SPARE;
+  for (let d = Math.min(...on); d < dayNo(today); d++) {
+    if ((d + 3) % 7 === 0) left = SPARE; // day 0 was a Thursday
+    if (!left || on.has(d)) continue;
+    const day = new Date(d * 864e5).toISOString().slice(0, 10);
+    if (!(day in low)) { out.add(day); left--; }
+  }
+  return out;
+}
+
 /** How strong a habit is, 0 to 100, for each day from its first tick to today. A tick adds a little, a missed day takes a little
-    off, never all of it. Today is not missed yet, and a low day waits: it takes nothing off. */
+    off, never all of it. Today is not missed yet, and a low day or a spare day waits: it takes nothing off. */
 export function strengths(ticks: Ticks, name: string, today: string, low: Record<string, unknown> = {}): number[] {
-  const at = (day: string) => Date.parse(day) / 864e5; // midnight UTC, so each day is one whole number
-  const on = new Set(Object.keys(ticks).filter((d) => d <= today && has(ticks, d, name)).map(at)), waits = new Set(Object.keys(low).map(at));
-  const out: number[] = [], end = at(today);
+  const on = new Set(Object.keys(ticks).filter((d) => d <= today && has(ticks, d, name)).map(dayNo)), waits = new Set([...Object.keys(low), ...spares(ticks, name, today, low)].map(dayNo));
+  const out: number[] = [], end = dayNo(today);
   let s = 0;
   for (let d = Math.min(...on); d <= end; d++) {
     if (on.has(d)) s = s * KEEP + 1 - KEEP;
@@ -53,7 +68,7 @@ export const total = (ticks: Ticks, name: string) => Object.keys(ticks).filter((
 
 export const ticked = has;
 
-/** Every step is done. A goal without steps is not finished. As `finished` in plan.rs. */
+/** Every step is done. A project without tasks is not finished. */
 export const finished = (g: { steps: { done: boolean }[] }) => g.steps.length > 0 && g.steps.every((s) => s.done);
 
 /** The weeks of a month, Monday first; days outside it are null. */
@@ -68,27 +83,22 @@ export function monthCells(year: number, month: number): (string | null)[][] {
 
 export type Session = { date: string; time: string; minutes: number; what: string };
 
+/** The minutes of a focus session as they are typed: "50" or "50 min", from 1 to 300. Null for anything else. */
+export function lengthOf(typed: string): number | null {
+  const m = /^\s*(\d{1,3})\s*(?:m|min|minutes?)?\s*$/i.exec(typed), n = m ? +m[1] : 0;
+  return n >= 1 && n <= 300 ? n : null;
+}
+
 /** The line for a session that ran from `start` to `at`, `end` at most (ms). Null under one minute. */
 export function focused(start: number, end: number, at: number): Session | null {
   const minutes = Math.floor((Math.min(at, end) - start) / 60_000), s = new Date(start);
   return minutes < 1 ? null : { date: ymd(s), time: `${String(s.getHours()).padStart(2, "0")}:${String(s.getMinutes()).padStart(2, "0")}`, minutes, what: "" };
 }
 
-/** Focus minutes on one day, in the week from `mon`, and for each of the 7 days ending today. */
-export function focusTotals(log: Session[], today: string) {
-  const sum = (f: (s: Session) => boolean) => log.filter(f).reduce((a, s) => a + s.minutes, 0);
-  const mon = monday(today);
-  return {
-    today: sum((s) => s.date === today),
-    week: sum((s) => s.date >= mon && s.date <= today),
-    days: Array.from({ length: 7 }, (_, i) => { const d = plus(today, i - 6); return { date: d, minutes: sum((s) => s.date === d) }; }),
-  };
-}
-
 /** 95 minutes as "1h 35m", 50 as "50m". */
 export const hm = (m: number) => (m >= 60 ? `${Math.floor(m / 60)}h${m % 60 ? ` ${m % 60}m` : ""}` : `${m}m`);
 
-/** The clock time a to-do ends in, as "15:00", also the start of "15:00-15:45" and "15:00 - 15:45": that is when the pill says it. "" when there is none. As `time_at_end` in remind.rs. */
+/** The clock time a to-do ends in, as "15:00", also the start of "15:00-15:45" and "15:00 - 15:45": a reminder comes 15 minutes before it. "" when there is none. As `time_at_end` in remind.rs. */
 export function clock(text: string) {
   const m = /\S\s+(\d{1,2}):(\d\d)(?:\s*[-–]\s*\d{1,2}:\d\d)?\s*$/.exec(text);
   return m && +m[1] < 24 && +m[2] < 60 ? `${m[1].padStart(2, "0")}:${m[2]}` : "";
@@ -102,6 +112,6 @@ export function when(date: string, today: string) {
   if (n === -1) return "Yesterday";
   const d = parse(date);
   const o: Intl.DateTimeFormatOptions = { weekday: "short", day: "numeric", month: "short" };
-  if (d.getFullYear() !== parse(today).getFullYear()) o.year = "numeric";
+  if (d.getFullYear() !== parse(today).getFullYear() && Math.abs(n) > 60) o.year = "numeric";
   return fmtDate(d, o);
 }

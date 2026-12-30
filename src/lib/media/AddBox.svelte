@@ -1,8 +1,8 @@
 <!-- The small window behind each choice of Add. A film, a series, an anime, a manga, a comic or a game is added by its name and goes on
-     the plan; AniList and TMDB say which one it is. Files of his own are copied in from here too. A video, and a channel or a playlist,
-     are added by their link (AddLink.svelte). -->
+     the plan; AniList and TMDB say which one it is. Files of his own are copied in from here too. A video is added
+     by its link (AddLink.svelte). -->
 <script module lang="ts">
-  export type What = "movie" | "series" | "anime" | "manga" | "comic" | "game" | "video" | "channel";
+  export type What = "movie" | "series" | "anime" | "manga" | "comic" | "game" | "video";
 </script>
 
 <script lang="ts">
@@ -13,8 +13,9 @@
   import AddLink from "./AddLink.svelte";
   import Cover from "./Cover.svelte";
   import { dialog } from "./dialog";
-  import { planAs } from "./foryou-logic";
+  import { laterOf, planAs } from "./foryou-logic";
   import { listsChanged } from "./lists";
+  import KeyAsk from "./KeyAsk.svelte";
   import { Names } from "./names.svelte";
   import { inPlan } from "./open.svelte";
   import { portal } from "./portal";
@@ -30,7 +31,6 @@
     comic: { h: "a", it: "comic", ask: "", files: "comics", have: "Are the chapters on this PC? One folder for each series. A chapter is a .cbz file, or a folder of pictures.", btn: "Copy the folder in" },
     game: { h: "a", it: "game", ask: "", files: "", have: "", btn: "" },
     video: { h: "a", it: "video", ask: "", files: "", have: "", btn: "" },
-    channel: { h: "a", it: "channel or playlist", ask: "", files: "", have: "", btn: "" },
   }[what] as { h: string; it: string; ask: "watch" | "read" | ""; files: "movies" | "series" | "anime" | "manga" | "comics" | ""; have: string; btn: string });
 
   const n = new Names(() => T.ask);
@@ -38,6 +38,7 @@
   $effect(() => onBack(onclose));
   // The answer has every kind of title: the window shows its own.
   const rows = $derived(n.hits?.rows.filter((f) => f.kind === what) ?? []);
+  const later = $derived(laterOf(what));
   const typed = $derived(n.q.trim());
   const there = $derived(rows.some((f) => f.name.toLowerCase() === typed.toLowerCase()));
   const on = $derived(inPlan(typed, what));
@@ -56,10 +57,10 @@
 <div class="scrim" use:portal transition:fade={{ duration: 140 }} role="presentation" onclick={(e) => e.target === e.currentTarget && onclose()}>
   <div class="panel scrolls whole float" role="dialog" aria-modal="true" aria-label="Add {T.h} {T.it}" use:dialog={back} in:scale={{ start: 0.97, duration: 180 }}>
     <header><h2>Add {T.h} {T.it}</h2><button class="btn sm" onclick={onclose}>Close</button></header>
-    {#if what === "video" || what === "channel"}
-      <AddLink {what} />
+    {#if what === "video"}
+      <AddLink />
     {:else}
-      <form onsubmit={(e) => { e.preventDefault(); if (n.enough && !T.ask) wish(); else n.typed(0); }}>
+      <form data-saves onsubmit={(e) => { e.preventDefault(); if (n.enough && !T.ask) wish(); else n.typed(0); }}>
         <!-- svelte-ignore a11y_autofocus -->
         <input class="field" autofocus bind:value={n.q} oninput={() => n.typed()} placeholder="Name of the {T.it}" aria-label="Name of the {T.it}" maxlength="100" autocomplete="off" enterkeyhint="search" />
       </form>
@@ -70,17 +71,17 @@
           <div class="row" class:old={n.busy}>
             <Cover title={f.name} w={40} like={f.kind} art={n.pics[f.id] ?? ""} />
             <span class="text"><b>{f.name}</b><small>{about(f)}</small></span>
-            <button class="btn sm" disabled={have || !!n.added[f.id]} aria-label="{have ? "On your plan" : "Add"}: {f.name}" onclick={() => n.add(f)}>{have ? "Planned" : "Add"}</button>
+            <button class="btn sm" disabled={have || !!n.added[f.id]} aria-label="{have ? `In ${later}` : "Add"}: {f.name}" onclick={() => n.add(f)}>{have ? "For later" : "Add"}</button>
           </div>
         {:else}
           {#if n.busy && T.ask}{#each { length: 3 } as _, i (i)}<div class="row" data-skel aria-hidden="true"><i class="skel pic"></i><span class="text"><i class="skel" style:width="{[52, 66, 44][i]}%"></i><i class="skel" style:width="26%"></i></span></div>{/each}{/if}
         {/each}
         {#if n.enough && !there && !(n.busy && T.ask)}
-          <div class="row own"><span class="text"><b>{typed}</b><small>{T.ask && n.hits?.rows.length ? "Just as you typed it" : "Goes on your plan"}</small></span><button class="btn sm" disabled={on} aria-label="{on ? "On your plan" : "Add"}: {typed}, as typed" onclick={wish}>{on ? "Planned" : "Add"}</button></div>
-        {:else if !n.enough}<p class="say">{T.ask ? "Type its name. It goes on your plan." : "Type its name and press Enter. It goes on your plan."}</p>{/if}
+          <div class="row own"><span class="text"><b>{typed}</b><small>{T.ask && n.hits?.rows.length ? "Just as you typed it" : `Goes into ${later}`}</small></span><button class="btn sm" disabled={on} aria-label="{on ? `In ${later}` : "Add"}: {typed}, as typed" onclick={wish}>{on ? "For later" : "Add"}</button></div>
+        {:else if !n.enough}<p class="say">{T.ask ? `Type its name. It goes into ${later}.` : `Type its name and press Enter. It goes into ${later}.`}</p>{/if}
       </div>
       {#if n.hits?.problem}<p class="say">{n.hits.problem}</p>{/if}
-      {#if n.hits?.key && what !== "anime"}<p class="say">Finding films and series needs a free TMDB key. <a href="/settings#s-watch" onclick={onclose}>Get the free key</a></p>{/if}
+      {#if n.hits?.key && what !== "anime"}<div class="say">Finding films and series needs a free TMDB key. <KeyAsk of="tmdb" ondone={() => n.typed(0)} /></div>{/if}
       {#if T.files}<div class="files"><p>{T.have}</p><AddFiles kind={T.files} label={T.btn} onadded={load} /></div>{/if}
     {/if}
   </div>
@@ -104,7 +105,6 @@
   .pic { flex: none; width: 40px; height: 60px; border-radius: 6px; }
   .say { margin: 0; padding: 10px 0; font-size: 14px; color: var(--ink-soft); }
   .say.bad { color: var(--accent); }
-  .say a { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
   .files { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 8px; padding-top: 14px; border-top: 1px solid var(--card-line); }
   .files p { flex: 1 1 220px; margin: 0; font-size: 14px; color: var(--ink-soft); }
   @media (max-width: 720px) {

@@ -38,7 +38,7 @@ pub enum When { Days(NaiveDate, NaiveDate), Time(NaiveDateTime, NaiveDateTime) }
 
 const DAY: &str = "%Y-%m-%d";
 
-fn day(s: &str) -> Option<NaiveDate> { NaiveDate::parse_from_str(s.trim(), DAY).ok() }
+fn day(s: &str) -> Option<NaiveDate> { NaiveDate::parse_from_str(s.trim(), DAY).ok().filter(crate::notes::real) }
 fn time(s: &str) -> Option<NaiveTime> { let s = s.trim(); NaiveTime::parse_from_str(s, "%H:%M").or_else(|_| NaiveTime::parse_from_str(s, "%H:%M:%S")).ok() }
 fn both(s: &str) -> Option<NaiveDateTime> { let (d, t) = s.trim().split_once(' ')?; Some(day(d)?.and_time(time(t)?)) }
 fn clock(t: NaiveDateTime) -> String { t.format(if t.format("%S").to_string() == "00" { "%H:%M" } else { "%H:%M:%S" }).to_string() }
@@ -143,8 +143,8 @@ impl Block {
     /// the end of the day before.
     fn last_day(&self) -> Option<NaiveDate> {
         let u = self.get("repeat").split(';').find_map(|p| p.trim().to_ascii_uppercase().strip_prefix("UNTIL=").map(String::from))?;
-        if let Ok(d) = NaiveDate::parse_from_str(&u, "%Y%m%d") { return Some(d); }
-        let t = NaiveDateTime::parse_from_str(u.trim_end_matches('Z'), "%Y%m%dT%H%M%S").ok()?;
+        if let Some(d) = NaiveDate::parse_from_str(&u, "%Y%m%d").ok().filter(crate::notes::real) { return Some(d); }
+        let t = NaiveDateTime::parse_from_str(u.trim_end_matches('Z'), "%Y%m%dT%H%M%S").ok().filter(crate::notes::real)?;
         let w = self.when()?;
         if w.all_day() { return Some(t.date()); }
         let t = if u.ends_with('Z') { zones::wall(&self.zone(), t.and_utc().timestamp()) } else { t };
@@ -226,6 +226,9 @@ pub enum Found { Own(usize), Day { of: usize, start: NaiveDateTime } }
 
 const GONE: &str = "This event is not there any more";
 
+/// Google names the main calendar after the address of its owner, which says nothing as a tag.
+pub fn shown_name(name: String, main: bool) -> String { if main && name.contains('@') { "Personal".into() } else { name } }
+
 impl Book {
     pub fn parse(text: &str) -> Book {
         let mut b = Book { head: vec![], blocks: vec![] };
@@ -250,7 +253,7 @@ impl Book {
         match self.head.iter().position(|l| l.starts_with("# ")) { Some(i) => self.head[i] = new, None => self.head.insert(0, new) }
     }
     pub fn calendar(&self) -> Calendar {
-        Calendar { id: self.id().into(), name: self.name(), color: Some(self.head("color")).filter(|c| !c.is_empty()).unwrap_or("#9b3346").into(), primary: self.head("main") == "yes", writable: self.head("read only") != "yes", shared: false }
+        Calendar { id: self.id().into(), name: shown_name(self.name(), self.head("main") == "yes"), color: Some(self.head("color")).filter(|c| !c.is_empty()).unwrap_or("#9b3346").into(), primary: self.head("main") == "yes", writable: self.head("read only") != "yes", shared: false }
     }
     /// Holidays and birthdays of Google were never shown; they are in the files all the same.
     pub fn shown(&self) -> bool { !self.id().is_empty() && self.head("shown") != "no" }
@@ -260,18 +263,23 @@ impl Book {
     /// the second one is marked `twin`.
     pub fn join(&mut self, other: Book) {
         let mut at: HashMap<String, usize> = self.blocks.iter().enumerate().map(|(i, b)| (b.id(), i)).collect();
+        // The places of the twins, so a large calendar is not walked through for each event.
+        let mut twins: HashMap<String, Vec<usize>> = HashMap::new();
+        let twin_at = |all: &mut HashMap<String, Vec<usize>>, b: &Block, i: usize| if !b.get("twin").is_empty() { all.entry(b.get("twin").into()).or_default().push(i) };
+        for (i, b) in self.blocks.iter().enumerate() { twin_at(&mut twins, b, i); }
         for mut b in other.blocks {
             let id = b.id();
-            let Some(&i) = at.get(&id) else { at.insert(id, self.blocks.len()); self.push(b); continue };
-            if self.blocks[i].words() == b.words() || self.blocks.iter().any(|x| x.get("twin") == id && x.words() == b.words()) { continue; }
+            let Some(&i) = at.get(&id) else { twin_at(&mut twins, &b, self.blocks.len()); at.insert(id, self.blocks.len()); self.push(b); continue };
+            if self.blocks[i].words() == b.words() || twins.get(&id).is_some_and(|t| t.iter().any(|&x| self.blocks[x].get("twin") == id && self.blocks[x].words() == b.words())) { continue; }
             match self.blocks[i].get("changed").cmp(b.get("changed")) {
-                std::cmp::Ordering::Less => { if b.lines.last().is_none_or(|l| !l.trim().is_empty()) { b.lines.push(String::new()); } self.blocks[i] = b }
+                std::cmp::Ordering::Less => { if b.lines.last().is_none_or(|l| !l.trim().is_empty()) { b.lines.push(String::new()); } twin_at(&mut twins, &b, i); self.blocks[i] = b }
                 std::cmp::Ordering::Greater => {}
                 std::cmp::Ordering::Equal => {
                     let new = (2..).map(|n| format!("{id}-{n}")).find(|n| !at.contains_key(n)).unwrap_or_default();
                     b.set("id", &new);
                     b.set("twin", &id);
                     at.insert(new, self.blocks.len());
+                    twin_at(&mut twins, &b, self.blocks.len());
                     self.push(b);
                 }
             }
@@ -313,6 +321,10 @@ impl Book {
     /// What is on between two moments. A repeat with a rule that is not known here shows its first day.
     pub fn events(&self, from: i64, to: i64) -> Vec<Event> {
         let mut out = vec![];
+        // Looked up once: with hundreds of repeats a walk through the whole book for each of them takes seconds.
+        let changed: Vec<(&str, NaiveDateTime)> = self.blocks.iter().filter_map(Block::of).collect();
+        let mut mains: HashMap<String, &Block> = HashMap::new();
+        if !changed.is_empty() { for b in &self.blocks { mains.entry(b.id()).or_insert(b); } }
         for b in self.blocks.iter().filter(|b| b.seen()) {
             let Some(w) = b.when() else { continue };
             let zone = if w.all_day() { String::new() } else { b.zone() };
@@ -322,8 +334,7 @@ impl Book {
             };
             let fits = |start: NaiveDateTime| { let (a, z) = edges(start); a < to && (z > from || (a == z && a >= from)) };
             if let Some((id, at)) = b.of() {
-                let main = self.blocks.iter().find(|m| m.id() == id);
-                if main.is_some_and(|m| m.all("skip").into_iter().filter_map(named).any(|s| s == at) || m.paused(w.start().date())) { continue; }
+                if mains.get(id).is_some_and(|m| m.all("skip").into_iter().filter_map(named).any(|s| s == at) || m.paused(w.start().date())) { continue; }
                 if fits(w.start()) { out.push(self.event(b, b.id(), w, &zone, w.start(), id)); }
                 continue;
             }
@@ -333,11 +344,12 @@ impl Book {
             }
             let id = b.id();
             let mut not: Vec<NaiveDateTime> = b.all("skip").into_iter().filter_map(named).collect();
-            not.extend(self.blocks.iter().filter_map(Block::of).filter(|(of, _)| *of == id).map(|(_, at)| at));
+            not.extend(changed.iter().filter(|(of, _)| *of == id).map(|(_, at)| *at));
+            let pauses = b.pauses();
             let _ = b.each(|t, at| {
                 // A day more, as the first second of a whole day is not the same here as in the rule.
                 if at - 86_400 > to { return true; }
-                if at + w.long().num_seconds() + 2 * 86_400 > from && fits(t) && !not.contains(&t) && !b.paused(t.date()) { out.push(self.event(b, day_id(&id, w, &zone, t), w, &zone, t, &id)); }
+                if at + w.long().num_seconds() + 2 * 86_400 > from && fits(t) && !not.contains(&t) && !pauses.iter().any(|(a, z)| (*a..=*z).contains(&t.date())) { out.push(self.event(b, day_id(&id, w, &zone, t), w, &zone, t, &id)); }
                 false
             });
         }
@@ -600,4 +612,37 @@ pub fn pause_text(from: &str, to: &str) -> R<String> {
     let (a, b) = (day(from).ok_or(format!("Bad date: {from}"))?, day(to).ok_or(format!("Bad date: {to}"))?);
     if b < a { return Err("The last day is before the first one".into()); }
     Ok(when_text(When::Days(a, b + Duration::days(1))))
+}
+
+/// For fuzz.rs: what this module does with the text of a file.
+#[cfg(test)]
+pub(super) fn shake(g: &mut crate::fuzz::Gen, t: &str) {
+    let (w, x, d) = (g.word(), g.word(), g.day());
+    let Some(b) = g.run("book", || Book::parse(t)) else { return };
+    g.same("calendar text", &b.text(), t);
+    g.run("when", || { for s in [&w, &d, &format!("{d} 10:00 to {w}"), &format!("{d} to {d}"), &format!("{d} 23:59")] { if let Some(w) = parse_when(s) { when_text(w); } } let _ = pause_text(&d, &d); let _ = last_text(&d, false, "Europe/London"); });
+    let day = |s: &str| secs(s).unwrap_or_default();
+    let all = g.run("events", || b.events(day("2026-10-01"), day("2026-12-31"))).unwrap_or_default();
+    // Each repeat is counted from its first day, so a far year costs time for each of them: a few at the end of time, a lot in 2050.
+    let far = if b.blocks.len() < 40 { "9999" } else { "2050" };
+    g.run("events far", || b.events(day(&format!("{far}-01-01")), day(&format!("{far}-12-31"))).len());
+    g.run("firsts", || b.firsts().len());
+    g.run("join", || { let mut c = b.clone(); c.join(b.clone()); c.twins().len() });
+    g.run("stamp", || b.clone().stamp(&b, "now"));
+    for _ in 0..if b.blocks.len() < 40 { 3 } else { 1 } {
+        let k = g.below(all.len());
+        let id = all.get(k).map_or(w.clone(), |e| e.id.clone());
+        let c = Change { title: Some(w.clone()), when: parse_when(&d).or(parse_when("2026-11-02 09:00 to 10:00")), zone: Some("Europe/London".into()), place: None, note: Some(x.clone()), repeat: None };
+        for (name, f) in [
+            ("change", &(|b: &mut Book| b.change(&id, &c).map(drop)) as &dyn Fn(&mut Book) -> R<()>),
+            ("change_on", &|b| b.change_on(&id, "new", &c).map(drop)), ("skip", &|b| b.skip(&id)), ("unskip", &|b| b.unskip(&id)), ("remove", &|b| b.remove(&id).map(drop)),
+            ("take", &|b| b.take(&id, false, "new").map(drop)), ("take on", &|b| b.take(&id, true, "new").map(drop)), ("end", &|b| b.end(&id, &d)),
+        ] {
+            let mut c = b.clone();
+            g.run(name, || drop(f(&mut c)));
+            g.run("events after", || c.events(day("2026-10-01"), day("2026-12-31")).len());
+        }
+        g.run("one", || drop(b.one(&id)));
+        g.run("left_out", || drop(b.left_out(&id, NaiveDate::from_ymd_opt(2026, 12, 20).unwrap())));
+    }
 }

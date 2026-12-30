@@ -1,4 +1,5 @@
 // Pictures for titles, shared by every page: loaded once, the one picker that changes them, and the ones Life OS picks by itself.
+import { moving, whenStill } from "$lib/motion";
 import { invoke } from "@tauri-apps/api/core";
 import { undo } from "$lib/undo.svelte";
 import { onPhone } from "$lib/phone";
@@ -68,7 +69,7 @@ export async function coverMove(from: string, to: string) {
   try { await invoke("cover_move", { from: slug(from), to: slug(to) }); await loadCovers(); return ""; } catch (e) { return String(e); }
 }
 /** The sources of free words, in the order of the picker. Brave takes the words as they stand in the field. `kind` is "" for words of the user's own, else the words are a title. */
-export const WEB = ["brave", "wallhaven", "commons"];
+export const WEB = ["brave", "wallhaven", "commons", "openverse"];
 export const coverWeb = (source: string, words: string, kind: string, wide: boolean) => invoke<Hit[]>("cover_web", { source, words, kind, wide });
 export const coverThumb = (url: string) => invoke<string>("cover_thumb", { url });
 
@@ -111,7 +112,7 @@ export async function keepCover(title: string) {
   try { await invoke("cover_keep", { slug: s }); await loadCovers(); } catch { /* the plan looks for one by itself */ }
 }
 
-type Job = { title: string; kind: string; steam: string; /** a game by its names, and only when the match is sure */ names?: string[]; tries?: number };
+type Job = { title: string; kind: string; steam: string; /** a game by its names, and only when the match is sure */ names?: string[]; /** the 16:9 one */ wide?: boolean; tries?: number };
 const wanted = new Set<string>(); // asked for once per window, so an offline PC does not search in circles
 const jobs: Job[] = [];
 let running = 0;
@@ -123,6 +124,14 @@ export function want(title: string, kind: string, steam = "") {
   if (!kind || !s || !store.ready || a?.poster || a?.wide || a?.off || store.now[s] || wanted.has(s) || (!steam && waits(s))) return;
   wanted.add(s);
   jobs.push({ title, kind, steam });
+  next();
+}
+/** The wide picture of a film, a series or an anime, for the top of the page. The poster comes first: a title with only a wide one shows that everywhere. */
+export function wantWide(title: string, kind: string) {
+  const s = slug(title), w = `${s}.wide`, a = art(title);
+  if (!["movie", "series", "anime"].includes(kind) || !s || !store.ready || a?.wide || a?.off || store.now[w] || wanted.has(w) || waits(w) || (!a?.poster && !waits(s))) return;
+  wanted.add(w);
+  jobs.unshift({ title, kind, steam: "", wide: true }); // it is the largest thing on the page
   next();
 }
 /** The games of the Games page, as soon as they are known and before the page opens: one of Steam's without a picture had it come only then. */
@@ -171,6 +180,7 @@ async function take(s: string, title: string, kind: string, wide: boolean) {
 /** Takes the sure picture of the search. A mark is made only when every source has answered. */
 async function search(s: string, title: string, kind: string) { if (!(await take(s, title, kind, false))) nothing(s); }
 function next() {
+  if (moving()) return void whenStill(next); // no new picture is asked for or saved while a page changes
   while (running < 2 && jobs.length) {
     const j = jobs.shift()!;
     running++;
@@ -184,6 +194,7 @@ async function find(j: Job) {
   await idle();
   if (j.names) return findGame(j.names);
   const s = slug(j.title);
+  if (j.wide) { if (!(await take(s, j.title, j.kind, true))) nothing(`${s}.wide`); return; }
   if (j.kind === "game") {
     const id = j.steam || (await invoke<string | null>("cover_steam", { title: j.title }).catch(() => null));
     // never a search by name for a game Steam knows: it gave other games' covers

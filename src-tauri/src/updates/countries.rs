@@ -1,4 +1,4 @@
-//! The countries whose home news the page can show: one to three, chosen in the card Topics (`news_countries`), Brazil and the UK until then.
+//! The countries whose home news the page can show: one to six, chosen in the window Topics (`news_countries`), Brazil and the UK until then.
 //! Brazil's public agency may be read by Claude (world.rs). Every other newsroom is links in its own order: its words go to the page and
 //! never to Claude, so a headline stands in the language of its country. The page has the same names (`src/lib/updates/countries.ts`, a test holds them together).
 
@@ -37,12 +37,12 @@ pub static ALL: [Country; 11] = [
     Country { id: "us", part: "us", name: "US", said: "the United States", europe: false, english: true, words: &["united states", "american", "washington", "white house", "new york", "california", "texas", "florida"],
         room: Some(Room { file: "home-us.xml", name: "PBS News", url: "https://www.pbs.org/newshour/feeds/rss/headlines", hosts: &["pbs.org"], paths: &["/newshour/nation/", "/newshour/politics/", "/newshour/economy/", "/newshour/health/", "/newshour/education/"] }),
         big: &["congress", "senate", "supreme court", "white house", "medicare", "medicaid", "social security", "shutdown", "tariffs", "federal reserve", "minimum wage", "health care", "hurricane", "tornado", "tornadoes", "wildfire", "wildfires", "student loans"], small: &[] },
-    Country { id: "ie", part: "ie", name: "Ireland", said: "Ireland", europe: true, english: true, words: &["ireland", "irish", "dublin"],
-        room: Some(Room { file: "home-ie.xml", name: "RTÉ News", url: "https://www.rte.ie/feeds/rss/?index=/news/ireland/", hosts: &["rte.ie"], paths: &["/news/ireland/", "/news/politics/", "/news/business/", "/news/health/", "/news/education/", "/news/regional/"] }),
-        big: &["dáil", "taoiseach", "tánaiste", "hse", "referendum", "met éireann", "eirgrid"], small: &[] },
     Country { id: "ca", part: "ca", name: "Canada", said: "Canada", europe: false, english: true, words: &["canada", "canadian", "ottawa", "toronto", "quebec", "ontario", "alberta", "british columbia"],
         room: Some(Room { file: "home-ca.xml", name: "CBC News", url: "https://www.cbc.ca/webfeed/rss/rss-canada", hosts: &["cbc.ca"], paths: &["/news/canada/", "/news/politics/", "/news/business/", "/news/health/"] }),
         big: &["ottawa", "supreme court", "health care", "tariffs", "wildfire", "wildfires", "canada post", "bank of canada", "power outage", "power outages", "without power"], small: &[] },
+    Country { id: "ie", part: "ie", name: "Ireland", said: "Ireland", europe: true, english: true, words: &["ireland", "irish", "dublin"],
+        room: Some(Room { file: "home-ie.xml", name: "RTÉ News", url: "https://www.rte.ie/feeds/rss/?index=/news/ireland/", hosts: &["rte.ie"], paths: &["/news/ireland/", "/news/politics/", "/news/business/", "/news/health/", "/news/education/", "/news/regional/"] }),
+        big: &["dáil", "taoiseach", "tánaiste", "hse", "referendum", "met éireann", "eirgrid"], small: &[] },
     Country { id: "au", part: "au", name: "Australia", said: "Australia", europe: false, english: true, words: &["australia", "australian", "sydney", "melbourne", "canberra", "queensland", "victoria", "new south wales"],
         room: Some(Room { file: "home-au.xml", name: "The Guardian", url: "https://www.theguardian.com/australia-news/rss", hosts: &["theguardian.com"], paths: &["/australia-news/"] }),
         big: &["medicare", "ndis", "rba", "high court", "centrelink", "bushfire", "bushfires", "cyclone", "cost of living", "superannuation"], small: &[] },
@@ -69,12 +69,12 @@ pub static ALL: [Country; 11] = [
 
 /// Until the choice is made: the two that were there before it, in the order of the page.
 const FIRST: [&str; 2] = ["br", "gb"];
-const MOST: usize = 3;
+const MOST: usize = 6;
 
 pub fn of(id: &str) -> Option<&'static Country> { ALL.iter().find(|c| c.id == id) }
 pub fn part(part: &str) -> Option<&'static Country> { ALL.iter().find(|c| c.part == part) }
 
-/// Whether this may be the setting `news_countries`: one to three of them, each once.
+/// Whether this may be the setting `news_countries`: one to six of them, each once.
 pub fn valid(v: &Value) -> bool {
     v.as_array().is_some_and(|l| { let mut had = BTreeSet::new(); (1..=MOST).contains(&l.len()) && l.iter().all(|c| c.as_str().is_some_and(|c| of(c).is_some() && had.insert(c))) })
 }
@@ -94,12 +94,12 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn the_choice_is_one_to_three_and_the_old_two_without_it() {
+    fn the_choice_is_one_to_six_and_the_old_two_without_it() {
         let ids = |v: Value| chosen(&v).iter().map(|c| c.part).collect::<Vec<_>>();
         assert_eq!(ids(Value::Null), ["brazil", "uk"]);
         assert_eq!(ids(json!(["us", "gb"])), ["us", "uk"]);
         assert_eq!(ids(json!(["gone"])), ["brazil", "uk"], "a setting that is broken by hand");
-        for bad in [json!([]), json!(["gb", "gb"]), json!(["gb", "br", "us", "fr"]), json!("gb"), json!(["GB"]), json!([1])] { assert!(!valid(&bad), "{bad}"); }
+        for bad in [json!([]), json!(["gb", "gb"]), json!(["gb", "br", "us", "fr", "ca", "ie", "au"]), json!("gb"), json!(["GB"]), json!([1])] { assert!(!valid(&bad), "{bad}"); }
         assert_eq!((shop("BR"), shop("US"), shop("JP"), shop("")), ("br", "us", "gb", "gb"));
     }
 

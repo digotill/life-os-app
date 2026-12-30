@@ -4,7 +4,7 @@ use super::net::{self, link, plain, unescape};
 use chrono::{DateTime, FixedOffset};
 
 #[derive(Debug, Clone, PartialEq, Default)]
-pub struct Entry { pub title: String, pub link: String, /** the text as it came, with its markup */ pub body: String, pub at: Option<DateTime<FixedOffset>> }
+pub struct Entry { pub title: String, pub link: String, /** the text as it came, with its markup */ pub body: String, pub at: Option<DateTime<FixedOffset>>, /** the picture that the feed gives with it */ pub picture: Option<String> }
 
 impl Entry {
     pub fn text(&self, max: usize) -> String { plain(&self.body, max) }
@@ -56,6 +56,27 @@ fn atom_link(block: &str) -> Option<String> {
     None
 }
 
+/// The heads of all `<tag …>`.
+pub fn heads<'a>(s: &'a str, tag: &str) -> Vec<&'a str> {
+    let (mut rest, mut out) = (s, vec![]);
+    while let Some((a, b)) = open(rest, tag) { out.push(&rest[a..b]); rest = &rest[b..]; }
+    out
+}
+
+/// The picture of an entry: the largest one that the feed names, else the first one in its text. Not a sign, nor the dot that counts readers.
+fn picture(block: &str, body: &str) -> Option<String> {
+    let still = |h: &&str| !["video/", "audio/", "\"video\"", "\"audio\""].iter().any(|w| h.contains(w));
+    let wide = |h: &str, tag: &str| attr(h, tag, "width").and_then(|w| w.parse::<u32>().ok()).unwrap_or(0);
+    let named = heads(block, "media:content").into_iter().filter(still).max_by_key(|h| wide(h, "media:content")).and_then(|h| attr(h, "media:content", "url"));
+    let shown = |u: String| link(&u).filter(|u| { let u = u.to_lowercase(); !u.split('?').next().unwrap_or_default().ends_with(".svg") && !u.contains(".gif") });
+    named.and_then(shown)
+        .or_else(|| field(block, "imagem-destaque").and_then(shown)) // Agência Brasil
+        .or_else(|| attr(block, "media:thumbnail", "url").or_else(|| field(block, "media:thumbnail")).and_then(shown))
+        .or_else(|| heads(block, "enclosure").into_iter().filter(|h| h.contains("image/")).find_map(|h| attr(h, "enclosure", "url")).and_then(shown))
+        .or_else(|| heads(body, "img").into_iter().filter(|h| !h.contains("width:1px") && wide(h, "img") != 1).find_map(|h| attr(h, "img", "src").and_then(shown)).filter(|u| !u.contains("ebc.com.br/ebc.png")))
+        .map(|u| if super::net::host(&u) == "ichef.bbci.co.uk" { u.replacen("/standard/240/", "/standard/976/", 1) } else { u }) // the feed names the smallest one
+}
+
 pub fn date(s: &str) -> Option<DateTime<FixedOffset>> {
     let s = s.trim();
     DateTime::parse_from_rfc3339(s).or_else(|_| DateTime::parse_from_rfc2822(s)).ok()
@@ -78,7 +99,8 @@ pub fn entries(xml: &str) -> Vec<Entry> {
         if let (false, Some(link)) = (title.is_empty(), url) {
             let body = ["content:encoded", "description", "content", "summary"].iter().filter_map(|t| field(block, t)).max_by_key(String::len).unwrap_or_default();
             let at = ["pubDate", "published", "updated", "dc:date"].iter().find_map(|t| date(&field(block, t)?));
-            out.push(Entry { title, link, body, at });
+            let picture = picture(block, &body);
+            out.push(Entry { title, link, body, at, picture });
         }
         if out.len() == MOST { break; }
     }
@@ -106,6 +128,18 @@ mod tests {
         let e = entries(atom);
         assert_eq!((e.len(), e[0].title.as_str(), e[0].link.as_str(), e[0].text(50).as_str()), (1, "v2.0.1", "https://a.example/v2", "Faster"));
         assert_eq!(attr("<item><media:thumbnail width=\"240\" url=\"https://a.example/a.jpg\"/></item>", "media:thumbnail", "url").as_deref(), Some("https://a.example/a.jpg"));
+    }
+
+    #[test]
+    fn each_feed_gives_its_picture() {
+        let of = |inside: &str| entries(&format!("<item><title>x</title><link>https://a.example/1</link>{inside}</item>"))[0].picture.clone().unwrap_or_default();
+        assert_eq!(of(r#"<media:content width="140" url="https://a.example/s.jpg?a=1&amp;b=2"/><media:content width="700" url="https://a.example/l.jpg?a=1&amp;b=2"/>"#), "https://a.example/l.jpg?a=1&b=2");
+        assert_eq!(of(r#"<media:thumbnail width="240" url="https://ichef.bbci.co.uk/ace/standard/240/x/y.jpg"/>"#), "https://ichef.bbci.co.uk/ace/standard/976/x/y.jpg");
+        assert_eq!(of("<media:thumbnail>https://a.example/t.jpg</media:thumbnail>"), "https://a.example/t.jpg");
+        assert_eq!(of("<imagem-destaque>https://a.example/1170x700/https://b.example/c.jpg</imagem-destaque>"), "https://a.example/1170x700/https://b.example/c.jpg");
+        assert_eq!(of(r#"<enclosure url="https://a.example/e.mp3" type="audio/mpeg"/><enclosure url="https://a.example/e.jpg" type="image/jpeg"/>"#), "https://a.example/e.jpg");
+        assert_eq!(of(r#"<description>&lt;img src="https://a.example/logo.svg"&gt;&lt;img src="https://a.example/dot.png" style="width:1px"&gt;&lt;img alt="" src="https://a.example/b.jpg"&gt;Text</description>"#), "https://a.example/b.jpg");
+        for none in ["", r#"<media:content medium="video" url="https://a.example/v.mp4"/>"#, r#"<media:thumbnail url="http://192.168.1.1/a.jpg"/>"#, r#"<description>&lt;img src="data:image/png;base64,AA"&gt;</description>"#] { assert_eq!(of(none), "", "{none}"); }
     }
 
     #[test]

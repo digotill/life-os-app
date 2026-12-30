@@ -9,6 +9,8 @@ test("a bead for each day done, a ring for each day without, and nothing before 
   const s = strand(days, (d) => d === "2026-03-08" || d === "2026-03-10", "2026-03-08");
   assert.equal(count(s.beads), 2);
   assert.equal(count(s.rings), 12, "14 days since it began, two of them done");
+  const paid = strand(days, (d) => d === "2026-03-08", "2026-03-08", new Set(["2026-03-09"]));
+  assert.deepEqual([count(paid.beads), count(paid.paid), count(paid.rings)], [1, 1, 12], "a spare day has a small bead and no ring");
   const none = strand(days, () => false, "");
   assert.equal(count(none.beads) + count(none.rings), 0);
   assert.equal(none.thread.match(/q15 5 30 0/g).length, 3, "a habit that has not begun: a thread with no weight on it");

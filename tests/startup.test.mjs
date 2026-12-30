@@ -1,14 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { advice, byApp, find, inPlace, lineOf, starting, stateOf, windowless } from "../src/lib/pc/startup-logic.ts";
+import { byApp, find, inPlace, keep, starters, windowless } from "../src/lib/pc/startup-logic.ts";
 import { sayWhat, whatIs } from "../src/lib/pc/what.ts";
 
-const row = (name, more = {}) => ({ id: `run:${name}`, key: name, app: "", name, maker: "", place: "user", on: true, locked: "", gone: false, ...more });
+const row = (name, more = {}) => ({ id: `run:${name}`, key: name, app: "", name, maker: "", place: "user", on: true, locked: "", asks: false, gone: false, ...more });
 const names = (rows) => rows.map((r) => r.name);
 
 test("each entry stands on its app, and what belongs to none stands apart", () => {
-  const all = [row("Steam", { app: "a" }), row("Steam helper", { app: "a", on: false }), row("Paint", { app: "b", place: "none", on: false }), row("Windows Security", { place: "all", locked: "Needs admin" }), row("Dropbox", { app: "c", place: "all", locked: "Needs admin" }),
-    row("Deno", { app: "d", place: "none", on: false, locked: "No window to open" }), row("Part", { app: "gone", place: "none", on: false, locked: "No window to open" }), row("Old desk", { app: "hidden" }), row("Updater", { place: "service", locked: "Needs admin" })];
+  const all = [row("Steam", { app: "a" }), row("Steam helper", { app: "a", on: false }), row("Paint", { app: "b", place: "none", on: false }), row("Windows Security", { place: "all", asks: true }), row("Dropbox", { app: "c", place: "all", asks: true }),
+    row("Deno", { app: "d", place: "none", on: false, locked: "No window to open" }), row("Part", { app: "gone", place: "none", on: false, locked: "No window to open" }), row("Old desk", { app: "hidden" }), row("Updater", { place: "service", asks: true })];
   const { by, rest } = byApp(all, new Set(["a", "b", "c", "d"]));
   assert.deepEqual([...by].map(([id, l]) => [id, names(l)]), [["a", ["Steam", "Steam helper"]], ["b", ["Paint"]], ["c", ["Dropbox"]], ["d", ["Deno"]]]);
   assert.deepEqual(names(rest), ["Windows Security", "Old desk", "Updater"], "an app that is hidden keeps its switch, a part with nothing to start has none");
@@ -16,24 +16,22 @@ test("each entry stands on its app, and what belongs to none stands apart", () =
   assert.deepEqual(names(all.filter(windowless)), ["Deno", "Part"]);
 });
 
-test("what starts at sign-in leaves out the background, and keeps one whose file is gone", () => {
-  assert.deepEqual(names(starting([row("Steam"), row("Paint", { on: false }), row("Old", { on: false, gone: true }), row("Sound", { place: "all", on: false, gone: true, locked: "Needs admin" }), row("Updater", { place: "service" }), row("Edge", { place: "task" })])), ["Steam", "Old"]);
+test("what starts with Windows, by app: what opens, the helpers, what is off, and nothing that nobody can change", () => {
+  const all = [row("Steam", { app: "a" }), row("Dropbox", { app: "b", place: "all" }), row("Dropbox Updater Service", { app: "b", place: "service" }), row("Google Updater", { place: "service" }), row("Old", { on: false, gone: true }),
+    row("Vantage", { place: "service", locked: "Part of its app" }), row("Paint", { app: "c", place: "none", on: false }), row("Radeon", { place: "all", on: false }), row("Just off", { on: false })];
+  const names = new Map([["a", "Steam"], ["b", "Dropbox"], ["c", "Paint"]]), of = (l) => l.map((g) => [g.name, g.entries.length]);
+  const got = starters(all, names, new Set(["Just off"]));
+  assert.deepEqual(of(got.opens), [["Dropbox", 2], ["Just off", 1], ["Steam", 1]], "one that was switched off just now keeps its place");
+  assert.deepEqual(of(got.helpers), [["Google Updater", 1]]);
+  assert.deepEqual(of(got.off), [["Old", 1], ["Radeon", 1]]);
 });
 
-test("a row without a switch says who set it, and two entries of one app say their names", () => {
-  const all = [row("Security", { place: "all", locked: "Needs admin" }), row("Sound", { place: "all", on: false, locked: "Needs admin" }), row("Defender", { place: "app", on: false, locked: "Part of Windows" }), row("Box", { place: "app", locked: "Set by a policy" }), row("Updater", { place: "service", locked: "Needs admin" })];
-  assert.deepEqual(all.map(stateOf), ["On, for everyone", "Off, for everyone", "Off, part of Windows", "On, set by a policy", "On, in the background"]);
-  assert.equal(lineOf(row("Steam"), "Steam"), "Starts with Windows");
-  assert.equal(lineOf(row("Steam helper"), "Steam"), "Steam helper starts with Windows");
-  assert.equal(lineOf(all[0], "Security"), "Starts with Windows: on, for everyone");
-  assert.equal(lineOf(row("Old", { place: "service", locked: "Needs admin", gone: true }), "Old"), "Starts with Windows: its file is gone");
-});
-
-test("the search looks in the name, the maker and what it is", () => {
-  const all = [row("Discord"), row("Steam"), row("Notes", { maker: "Example Night Ltd" })];
-  assert.deepEqual(names(find(all, " CALLS ")), ["Discord"]);
-  assert.deepEqual(names(find(all, "night notes")), ["Notes"]);
-  assert.deepEqual(names(find(all, "")), names(all));
+test("the search looks in the app, its entries, the maker and what it is", () => {
+  const all = starters([row("Discord"), row("Steam"), row("Notes", { maker: "Example Night Ltd" }), row("Helper", { app: "x" })], new Map([["x", "Mouse Desk"]]), new Set()).opens;
+  assert.deepEqual(find(all, " CALLS ").map((g) => g.name), ["Discord"]);
+  assert.deepEqual(find(all, "night notes").map((g) => g.name), ["Notes"]);
+  assert.deepEqual(find(all, "helper").map((g) => g.name), ["Mouse Desk"]);
+  assert.equal(find(all, "").length, 4);
 });
 
 test("a switch leaves the row in its place, a new app starts the order again", () => {
@@ -60,8 +58,7 @@ test("what an app is comes from whole words, the longest name wins", () => {
   assert.equal(sayWhat("Tidy"), "Life OS does not know this one.");
 });
 
-test("advice only for an app that is on and has a switch", () => {
-  assert.equal(advice(row("Discord")).safe, true);
-  assert.match(advice(row("OneDrive")).text, /^Better on\. Your Life OS files/);
-  for (const r of [row("Discord", { on: false }), row("Discord", { gone: true }), row("Discord", { locked: "Needs admin" }), row("Tidy"), row("Python")]) assert.equal(advice(r), null);
+test("better on: only for one that is on, that has a reason to stay", () => {
+  assert.match(keep(row("OneDrive")), /^Your Life OS files/);
+  for (const r of [row("Discord"), row("OneDrive", { on: false }), row("OneDrive", { gone: true }), row("Tidy")]) assert.equal(keep(r), "");
 });

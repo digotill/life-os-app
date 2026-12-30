@@ -69,3 +69,10 @@ mod tests {
         let _ = std::fs::remove_dir_all(d);
     }
 }
+
+/// For fuzz.rs: the dates of a file with papers.
+#[cfg(test)]
+pub(crate) fn shake(t: &str) -> Vec<Near> {
+    let _ = without(t, "Passport", "2027-02-28");
+    papers::parse(t).into_iter().map(|p| Near { kind: "paper", name: name(&p), date: p.until, from: p.from }).collect()
+}

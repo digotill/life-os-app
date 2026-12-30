@@ -1,4 +1,4 @@
-<!-- Every game on this computer in one list, with a field that finds one and three orders. At its foot stand the plan, the picks, the scores
+<!-- Every game on this computer in one list, with three orders. The field above the page (Find.svelte) finds one. At its foot stand the plan, the picks, the scores
      and the time played. Up and Down go through it. -->
 <script lang="ts" generics="Mine extends Game & { time?: Played }">
   import AppIcon from "$lib/pc/AppIcon.svelte";
@@ -8,15 +8,14 @@
   import Cover from "./Cover.svelte";
   import { posterOf } from "./covers.svelte";
   import type { Game } from "./Installed.svelte";
-  import SearchField from "./SearchField.svelte";
   import type { Played } from "./Time.svelte";
   import { lastDay, shortHours, type By } from "./games-logic";
   import { url } from "./library";
   import { near } from "./near";
 
-  let { list, at, q = $bindable(), by, onby, oncovers, onpick, moves, counted, wait, none, empty, foot }: {
-    /** what the field left, undefined while it is read */ list: Mine[] | undefined; /** the chosen one */ at: Mine | undefined; q: string; by: By; onby: (v: By) => void; oncovers: () => void; onpick: (g: Mine) => void;
-    /** the arrow keys choose too: its page stands beside the list */ moves: boolean; /** the time played is counted, or was */ counted: boolean; /** how many there were last time */ wait: number; /** nothing on this PC */ none: boolean; empty: string; foot: Snippet;
+  let { list, at, by, onby, oncovers, onpick, moves, counted, wait, empty, foot }: {
+    /** undefined while it is read */ list: Mine[] | undefined; /** the chosen one */ at: Mine | undefined; by: By; onby: (v: By) => void; oncovers: () => void; onpick: (g: Mine) => void;
+    /** the arrow keys choose too: its page stands beside the list */ moves: boolean; /** the time played is counted, or was */ counted: boolean; /** how many there were last time */ wait: number; /** what it says with nothing on this PC */ empty: string; foot: Snippet;
   } = $props();
   const idOf = (g: Mine) => g.source + g.id;
   let shown = $state(40), box = $state<HTMLElement>();
@@ -31,10 +30,10 @@
     if (focus) row(index)?.focus({ preventScroll: true });
   }
   async function key(e: KeyboardEvent) {
-    const t = e.target as HTMLElement, field = t.matches("input"), here = field ? -1 : [...box!.querySelectorAll("li > button")].indexOf(t);
-    if (!list?.length || e.ctrlKey || e.altKey || e.shiftKey || (!field && here < 0)) return;
+    const here = [...box!.querySelectorAll("li > button")].indexOf(e.target as HTMLElement);
+    if (!list?.length || e.ctrlKey || e.altKey || e.shiftKey || here < 0) return;
     const page = Math.max(1, Math.floor(box!.clientHeight / 56) - 1);
-    const to = field ? { ArrowDown: moves && index >= 0 && !q ? Math.min(index + 1, list.length - 1) : 0 }[e.key] : { ArrowDown: here + 1, ArrowUp: here - 1, Home: 0, End: list.length - 1, PageDown: here + page, PageUp: here - page }[e.key];
+    const to = { ArrowDown: here + 1, ArrowUp: here - 1, Home: 0, End: list.length - 1, PageDown: here + page, PageUp: here - page }[e.key];
     if (to === undefined) return;
     e.preventDefault();
     const i = Math.max(0, Math.min(list.length - 1, to));
@@ -47,13 +46,10 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-<section class="card games" data-tell="Every game on this PC; press one to see its page." aria-label="Games" onkeydown={key}>
-  <div class="top">
-    <SearchField bind:q hint="Find a game" label="Find a game" onenter={() => list?.[0] && onpick(list[0])} />
-    <div class="order">
-      <Segmented label="Order" value={by} options={[{ v: "played", label: "Played" }, { v: "time", label: "Time" }, { v: "name", label: "Name" }]} onchange={onby} />
-      <button class="btn grid" aria-label="Show covers" onclick={oncovers}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.8 2.8h4v4h-4zM9.2 2.8h4v4h-4zM2.8 9.2h4v4h-4zM9.2 9.2h4v4h-4z" /></svg></button>
-    </div>
+<section class="card games" aria-label="Games" onkeydown={key}>
+  <div class="order">
+    <Segmented label="Order" value={by} options={[{ v: "played", label: "Played" }, { v: "time", label: "Time" }, { v: "name", label: "Name" }]} onchange={onby} />
+    <button class="btn grid" aria-label="Show covers" onclick={oncovers}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.8 2.8h4v4h-4zM9.2 2.8h4v4h-4zM2.8 9.2h4v4h-4zM9.2 9.2h4v4h-4z" /></svg></button>
   </div>
   {#if list?.length}
     <ul class="nobar" bind:this={box}>
@@ -67,7 +63,7 @@
         </button></li>
       {/each}
     </ul>
-  {:else if list}<p class="empty" role="status">{none ? empty : "No game with that name."}</p>
+  {:else if list}<p class="empty" role="status">{empty}</p>
   {:else}
     <ul class="nobar" aria-busy="true">{#each { length: Math.min(14, wait || 6) } as _, i (i)}<li class="hold" data-skel aria-hidden="true"><i class="skel pic"></i><span class="text"><i class="skel" style:width="{[62, 48, 74, 55][i % 4]}%"></i><i class="skel" style:width="34%"></i></span></li>{/each}</ul>
   {/if}
@@ -76,9 +72,7 @@
 
 <style>
   .games { display: flex; flex-direction: column; min-height: 0; padding: 14px 0 0; }
-  .top { flex: none; display: grid; gap: 10px; padding: 0 14px 8px; }
-  .top :global(.find) { flex: none; min-height: 42px; background: var(--hover); border-color: transparent; }
-  .order { display: flex; align-items: center; gap: 8px; }
+  .order { flex: none; display: flex; align-items: center; gap: 8px; padding: 0 14px 8px; }
   .order > :global(.seg) { flex: 1; }
   .order > :global(.seg button) { padding-inline: 6px; }
   .grid { flex: none; width: 36px; height: 36px; min-height: 0; padding: 0; border-radius: 50%; }

@@ -43,7 +43,8 @@ export function dialog(node: HTMLElement, back?: () => HTMLElement | null | unde
       node.removeEventListener("click", click);
       removeEventListener("keydown", key);
       const now = document.activeElement;
-      if (now && now !== document.body && !node.contains(now)) return; // something else took it meanwhile
+      // Something else took it meanwhile. A button that goes away with the layer (goesIn in case.ts) is nothing else.
+      if (now && now !== document.body && !node.contains(now) && !now.closest("[data-gone]")) return;
       const to = back?.() ?? from;
       if (to?.isConnected) to.focus({ preventScroll: true });
     },
@@ -53,14 +54,15 @@ export function dialog(node: HTMLElement, back?: () => HTMLElement | null | unde
 const PRESS = ["pointerdown", "mousedown", "pointerup", "mouseup", "click", "dblclick"], TWICE = 400;
 /** For what covers the whole window, such as a film: it covers it from the first frame, and when it goes, what lies below stands as it was. Each page is scrolled as far as before,
     also when the window was larger meanwhile, and the second half of a double press on the x reaches nothing: the x of the app lies there.
+    A press on a picture on its way (fly.ts) is no such first half: the next one turns it round again, however quick.
     A wall of pictures says `false`: it goes to the last one he looked at. */
 export function stands(node: HTMLElement, scroll = true) {
   node.dispatchEvent(new CustomEvent("introstart")); // it is there at once: the entrance of a new part (ui/glides.ts) would show the page through it
   const page = here(), size = () => Object.values(windowSize()).join(), first = size();
-  const was = [...document.querySelectorAll("main")].map((m) => ({ m, y: m.scrollTop, shows: m.firstElementChild }));
+  const was = [...document.querySelectorAll("main")].map((m) => ({ m, y: m.scrollTop, shows: m.querySelector(":scope > .page") }));
   const back = () => { for (const { m, y, shows } of was) if (shows?.parentElement === m && Math.abs(m.scrollTop - y) > 0.5) m.scrollTo({ top: y, behavior: "instant" }); };
   let last = { at: -TWICE, x: 0, y: 0 };
-  const click = (e: MouseEvent) => { if (e.detail) last = { at: performance.now(), x: e.screenX, y: e.screenY }; };
+  const click = (e: MouseEvent) => { if (e.detail && (e.target as Element).closest("button")) last = { at: performance.now(), x: e.screenX, y: e.screenY }; };
   node.addEventListener("click", click, true);
   return {
     destroy() {

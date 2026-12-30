@@ -26,9 +26,7 @@ export type Data = {
   tops: { text: string; done: boolean; date?: string }[];
   /** What was ticked on each day, from the day's own file. A day without such a list is not here. */
   logs?: { date: string; done: string[] }[];
-  steps: Done[];
   focus: { date: string; minutes: number }[];
-  journal: { date: string; words: number }[];
   txs: Tx[];
   watched: { tag: string; date: string | null; title?: string }[];
   read: { date: string | null; title?: string }[];
@@ -67,10 +65,10 @@ export function facts(d: Data, sunday: string): Fact[] {
   const mine = <T extends { date: string | null }>(l: T[]) => l.filter((x) => inWeek(x.date));
   const dates = (l: { date?: string | null }[]) => l.flatMap((x) => x.date ?? []);
   // A tick stands under the day it was made. Older days wrote none down: there the line's own date places it.
-  const low = (t: string) => t.trim().toLowerCase(), logs = mine(d.logs ?? []), told = new Set(logs.map((l) => l.date)), stepNames = new Set(d.steps.map((s) => low(s.text)));
+  const low = (t: string) => t.trim().toLowerCase(), logs = mine(d.logs ?? []), told = new Set(logs.map((l) => l.date));
   const logged = logs.flatMap((l) => l.done.map((text) => ({ text, date: l.date as string | null })));
   const own = (l: Done[]) => mine(l.filter((t) => t.done && !told.has(t.date ?? "")));
-  const did = [...own(d.todos), ...logged.filter((t) => !stepNames.has(low(t.text))), ...d.tops.filter((t) => t.done)].filter((t) => t.text.trim());
+  const did = [...own(d.todos), ...logged, ...d.tops.filter((t) => t.done)].filter((t) => t.text.trim());
   const todos = new Map(did.map((t) => [low(t.text), t]));
   // shortcut: people.md keeps only the last time seen, so an old week loses someone seen again since.
   const seen = d.people.filter((p) => inWeek(p.seen)).map((p) => p.name);
@@ -83,15 +81,12 @@ export function facts(d: Data, sunday: string): Fact[] {
   };
   const ticked = (of: (day: string) => boolean) => Object.entries(d.ticks).flatMap(([day, l]) => (of(day) ? l.map(() => day) : []));
   const minutes = (of: (day: string) => boolean) => d.focus.filter((s) => of(s.date)).reduce((a, s) => a + s.minutes, 0);
-  const workouts = mine(d.sessions), habits = ticked(inWeek), focus = minutes(inWeek), steps = [...own(d.steps), ...logged.filter((t) => stepNames.has(low(t.text)))];
-  const wrote = d.journal.filter((j) => inWeek(j.date) && j.words), words = wrote.reduce((a, j) => a + j.words, 0);
+  const workouts = mine(d.sessions), habits = ticked(inWeek), focus = minutes(inWeek);
   // Under each number stands a fact that the number does not say: beside last week, which day, which one.
   add("workouts", workouts.length, 3, "workout", "workouts", beside(workouts.length, d.sessions.filter((x) => old(x.date)).length));
   add("habits", habits.length, 18, "habit kept", "habits kept", mostOn(habits) || beside(habits.length, ticked(old).length));
   add("todos", todos.size, 10, "to-do done", "to-dos done", mostOn(dates([...todos.values()])) || names(did.map((t) => t.text)));
-  add("steps", steps.length, 3, "goal step done", "goal steps done", names(steps.map((s) => s.text)));
   add("focus", focus, 300, "of focus", "of focus", beside(focus, minutes(old), hm, "less"), hm(focus));
-  add("words", words, 500, "word written", "words written", `On ${wrote.length} of 7 days`, words.toLocaleString("en-GB"));
   add("people", seen.length, 3, "person seen", "people seen", names(seen));
   add("films", films.length, 2, "film watched", "films watched", names(films.map((x) => x.title)));
   add("shows", shows.length, 2, "series finished", "series finished", names(shows.map((x) => x.title)));

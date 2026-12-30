@@ -2,6 +2,8 @@
 //!   seen.jsonl    one line for each photo that was looked at: `{"k":"<key>","f":[...]}`, its faces with their numbers
 //!   groups.json   which face belongs to which group, made anew by the program in the background (run.rs)
 //!   said.json     the names, who is hidden, "not this person" and "the same person". Only the window writes it
+//!   model         which finder saw them. Another one gives other numbers: all photos are looked at again then
+//!   before.json   what he said of faces that the last finder saw, until their photos were looked at again
 //! A face is called `<key of the photo>:<its place in the line>`. All three are written with the lock of this folder held.
 
 use super::find::{Face, LEN};
@@ -33,21 +35,29 @@ pub fn lock(dir: &Path) -> R<Saving> {
 
 /// A face as it stands in the file.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
-pub struct Kept { /** its box */ pub b: [f32; 4], pub g: f32, #[serde(default)] w: String }
+pub struct Kept { /** its box */ pub b: [f32; 4], pub g: f32, #[serde(default)] w: String, /** the month it was taken, counted from year 0. 0: not known */ #[serde(default)] pub m: u32 }
 
 #[derive(Serialize, Deserialize)]
 struct Line { k: String, f: Vec<Kept> }
 
 impl Kept {
+    pub fn taken(self, m: u32) -> Self { Self { m, ..self } }
     pub fn who(&self) -> Vec<i8> { B64.decode(&self.w).ok().filter(|b| b.len() == LEN).map(|b| b.iter().map(|x| *x as i8).collect()).unwrap_or_else(|| vec![0; LEN]) }
 }
 impl From<&Face> for Kept {
-    fn from(f: &Face) -> Self { let r = |x: f32| (x * 1e4).round() / 1e4; Self { b: f.at.map(r), g: r(f.good), w: B64.encode(f.who.iter().map(|x| *x as u8).collect::<Vec<_>>()) } }
+    fn from(f: &Face) -> Self { let r = |x: f32| (x * 1e4).round() / 1e4; Self { b: f.at.map(r), g: r(f.good), w: B64.encode(f.who.iter().map(|x| *x as u8).collect::<Vec<_>>()), m: 0 } }
 }
 
 /// The faces of each photo that was looked at, by its key. A line that was cut off by a power cut is left out: that photo comes again.
 pub fn seen(dir: &Path) -> HashMap<String, Vec<Kept>> {
     fs::read_to_string(dir.join("seen.jsonl")).unwrap_or_default().lines().filter_map(|l| serde_json::from_str::<Line>(l).ok()).map(|l| (l.k, l.f)).collect()
+}
+
+/// The faces of one photo, without reading all the others: a page with 60 faces asks 60 times, and the file has some 30 MB.
+pub fn seen_in(dir: &Path, key: &str) -> Option<Vec<Kept>> {
+    let text = fs::read_to_string(dir.join("seen.jsonl")).ok()?;
+    let at = text.rfind(&format!("{{\"k\":\"{key}\""))?;
+    serde_json::from_str::<Line>(text[at..].lines().next()?).ok().map(|l| l.f)
 }
 
 /// Adds photos that were looked at.
@@ -56,13 +66,88 @@ pub fn add(dir: &Path, new: &[(String, Vec<Kept>)]) -> R<()> {
     let mut s = String::new();
     // After a line that was cut off a new one must not go on in it.
     let f = dir.join("seen.jsonl");
-    if fs::read(&f).is_ok_and(|b| b.last().is_some_and(|c| *c != b'\n')) { s.push('\n'); }
+    if cut_off(&f) { s.push('\n'); }
     for (k, f) in new { s += &serde_json::to_string(&Line { k: k.clone(), f: f.clone() }).map_err(|e| e.to_string())?; s.push('\n'); }
-    fs::OpenOptions::new().append(true).create(true).open(f).and_then(|mut f| f.write_all(s.as_bytes())).map_err(|e| e.to_string())
+    fs::OpenOptions::new().append(true).create(true).open(f).and_then(|mut f| f.write_all(s.as_bytes())).map_err(|e| e.to_string())?;
+    found_again(dir, new)?;
+    unsorted(dir);
+    Ok(())
 }
+
+/// The last line has no end. Only the last letter is read: the file has some 30 MB with 50,000 photos, and it is written every few seconds.
+fn cut_off(f: &Path) -> bool {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut b = [b'\n'];
+    fs::File::open(f).and_then(|mut f| { f.seek(SeekFrom::End(-1))?; f.read_exact(&mut b) }).is_ok() && b != *b"\n"
+}
+
+// ---- Another finder ----
+
+/// A face he spoke of, as the finder before saw it: its photo, its box, and what he said.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Before { pub k: String, b: [f32; 4], is: Option<u32>, not: Vec<u32> }
+
+pub fn before(dir: &Path) -> Vec<Before> { fs::read(dir.join("before.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default() }
+
+/// All was seen by this finder. When it was another one, its faces go, and what he said of them waits for the new ones. True when they went.
+pub fn seen_by(dir: &Path, model: &str) -> R<bool> {
+    let f = dir.join("model");
+    if fs::read_to_string(&f).is_ok_and(|m| m == model) { return Ok(false); }
+    let _one = lock(dir)?;
+    let (old, mut s, mut wait) = (seen(dir), said(dir)?, before(dir));
+    if !old.is_empty() {
+        let spoken: BTreeSet<String> = s.is.keys().chain(s.not.keys()).cloned().collect();
+        for face in spoken {
+            let (is, not) = (s.is.remove(&face), s.not.remove(&face).unwrap_or_default());
+            let Some(k) = face.split_once(':').and_then(|(k, n)| old.get(k)?.get(n.parse::<usize>().ok()?)) else { continue };
+            wait.push(Before { k: key_of(&face).into(), b: k.b, is, not });
+        }
+        // First the copy, then what it was made from: a power cut in between loses nothing.
+        save(dir, "before.json", &wait)?;
+        s.rev += 1;
+        save(dir, "said.json", &s)?;
+        for f in ["seen.jsonl", "groups.json"] { fs::remove_file(dir.join(f)).or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e.to_string()) })?; }
+    }
+    write_atomic(&f, model)?;
+    Ok(!old.is_empty())
+}
+
+/// Photos he spoke of were looked at again: each face gets back what he said of the one in the same place.
+fn found_again(dir: &Path, new: &[(String, Vec<Kept>)]) -> R<()> {
+    let wait = before(dir);
+    if wait.is_empty() { return Ok(()); }
+    let new: HashMap<&str, &Vec<Kept>> = new.iter().map(|(k, f)| (k.as_str(), f)).collect();
+    let (here, rest): (Vec<_>, Vec<_>) = wait.into_iter().partition(|w| new.contains_key(w.k.as_str()));
+    if here.is_empty() { return Ok(()); }
+    let mut s = said(dir)?;
+    for w in here {
+        let Some((n, _)) = new[w.k.as_str()].iter().enumerate().map(|(n, f)| (n, over(&f.b, &w.b))).filter(|x| x.1 > 0.3).max_by(|a, b| a.1.total_cmp(&b.1)) else { continue };
+        let face = format!("{}:{n}", w.k);
+        if let Some(g) = w.is { s.is.insert(face.clone(), g); }
+        if !w.not.is_empty() { s.not.insert(face, w.not); }
+    }
+    s.rev += 1;
+    save(dir, "said.json", &s)?;
+    save(dir, "before.json", &rest)
+}
+
+/// How much of two boxes is common, 0 to 1.
+fn over(a: &[f32; 4], b: &[f32; 4]) -> f32 {
+    let side = |k: usize| ((a[k] + a[k + 2]).min(b[k] + b[k + 2]) - a[k].max(b[k])).max(0.0);
+    let both = side(0) * side(1);
+    both / (a[2] * a[3] + b[2] * b[3] - both).max(1e-9)
+}
+
+/// The file `unsorted` says that faces came or that he said something since the groups were made.
+fn unsorted(dir: &Path) { let _ = fs::write(dir.join("unsorted"), ""); }
+pub fn stale(dir: &Path) -> bool { dir.join("unsorted").is_file() || !dir.join("groups.json").is_file() }
+/// How long he has said nothing more, and None when the groups are as good as they can be.
+pub fn stale_for(dir: &Path) -> Option<std::time::Duration> { fs::metadata(dir.join("unsorted")).and_then(|m| m.modified()).ok().map(|t| t.elapsed().unwrap_or_default()) }
 
 /// Forgets photos: hidden behind the PIN, deleted or changed. `stays` says which keys stay. Their names go from every file here.
 pub fn only(dir: &Path, stays: &dyn Fn(&str) -> bool) -> R<()> {
+    let wait = before(dir);
+    if wait.iter().any(|w| !stays(&w.k)) { save(dir, "before.json", &wait.into_iter().filter(|w| stays(&w.k)).collect::<Vec<_>>())?; }
     let f = dir.join("seen.jsonl");
     let Ok(text) = fs::read_to_string(&f) else { return Ok(()) };
     let kept: String = text.lines().filter(|l| serde_json::from_str::<Line>(l).is_ok_and(|l| stays(&l.k))).flat_map(|l| [l, "\n"]).collect();
@@ -83,13 +168,14 @@ pub fn only(dir: &Path, stays: &dyn Fn(&str) -> bool) -> R<()> {
 
 /// Photos that got another key, as a better file took their place: what was found and said stays. Each pair is the old key and the new one.
 pub fn rekey(dir: &Path, pairs: &[(String, String)]) -> R<()> {
-    if pairs.is_empty() || !dir.join("seen.jsonl").is_file() { return Ok(()); }
+    if pairs.is_empty() || !["seen.jsonl", "before.json"].iter().any(|f| dir.join(f).is_file()) { return Ok(()); }
     let _held = lock(dir)?;
-    for name in ["seen.jsonl", "groups.json", "said.json"] {
+    for name in ["seen.jsonl", "groups.json", "said.json", "before.json"] {
         let Ok(old) = fs::read_to_string(dir.join(name)) else { continue };
         let new = pairs.iter().fold(old.clone(), |t, (a, b)| if t.contains(a.as_str()) { t.replace(a.as_str(), b) } else { t });
         if new != old { write_atomic(&dir.join(name), &new)?; }
     }
+    super::other_keys(pairs);
     Ok(())
 }
 
@@ -141,11 +227,11 @@ pub struct Book { pub said: Said, pub groups: Groups }
 
 impl Book {
     pub fn open(dir: &Path) -> R<Self> { Ok(Self { said: said(dir)?, groups: groups(dir) }) }
-    pub fn save(&mut self, dir: &Path) -> R<()> { self.said.rev += 1; save(dir, "said.json", &self.said)?; save(dir, "groups.json", &self.groups) }
+    pub fn save(&mut self, dir: &Path) -> R<()> { self.said.rev += 1; save(dir, "said.json", &self.said)?; unsorted(dir); save(dir, "groups.json", &self.groups) }
 
     pub fn faces(&self, id: u32) -> Vec<String> { let mut v: Vec<String> = self.groups.of.iter().filter(|(_, g)| **g == id).map(|(f, _)| f.clone()).collect(); v.sort(); v }
     fn known(&self, id: u32) -> bool { self.said.names.contains_key(&id) || self.said.hidden.contains(&id) }
-    fn there(&self, id: u32) -> R<()> { if self.known(id) || self.groups.of.values().any(|g| *g == id) { Ok(()) } else { Err("These faces were sorted anew. Look again.".into()) } }
+    pub fn there(&self, id: u32) -> R<()> { if self.known(id) || self.groups.of.values().any(|g| *g == id) { Ok(()) } else { Err("These faces were sorted anew. Look again.".into()) } }
 
     /// The group gets a number that stays, and all its faces with it.
     fn keep(&mut self, id: u32) -> R<u32> {
@@ -224,7 +310,10 @@ pub fn sort(seen: &HashMap<String, Vec<Kept>>, said: &Said, was: &Groups) -> Gro
     let mut names: Vec<(String, &Kept)> = seen.iter().flat_map(|(k, f)| f.iter().enumerate().map(move |(n, f)| (format!("{k}:{n}"), f))).collect();
     names.sort_by(|a, b| a.0.cmp(&b.0));
     let who: Vec<Vec<i8>> = names.iter().map(|x| x.1.who()).collect();
-    let ones: Vec<One> = names.iter().zip(&who).map(|((n, f), w)| One { who: w, good: f.g, is: said.is.get(n).copied(), not: said.not.get(n).map_or(&[], |v| v) }).collect();
+    // Faces of one photo stand side by side.
+    let mut photo = 0;
+    let photos: Vec<u32> = names.iter().enumerate().map(|(i, x)| { photo += u32::from(i > 0 && key_of(&names[i - 1].0) != key_of(&x.0)); photo }).collect();
+    let ones: Vec<One> = names.iter().zip(&who).zip(&photos).map(|(((n, f), w), photo)| One { photo: *photo, month: f.m, who: w, good: f.g, is: said.is.get(n).copied(), not: said.not.get(n).map_or(&[], |v| v) }).collect();
     let known: HashSet<u32> = said.names.keys().chain(&said.hidden).copied().chain(said.apart.iter().flat_map(|(a, b)| [*a, *b])).collect();
     let g = group::group(&ones, &known, &said.apart.iter().copied().collect(), FREE);
     // The numbers from before, for the groups that nobody spoke about: the largest share wins.
@@ -239,11 +328,15 @@ pub fn sort(seen: &HashMap<String, Vec<Kept>>, said: &Said, was: &Groups) -> Gro
     Groups { of: names.iter().zip(&g.of).filter_map(|((n, _), g)| Some((n.clone(), num((*g)?)))).collect(), ask: g.ask.iter().map(|(a, b, l)| (num(*a), num(*b), *l)).collect(), rev: said.rev }
 }
 
-/// Saves new groups, unless he said something while they were made.
-pub fn keep_groups(dir: &Path, g: &Groups) -> R<bool> {
+/// How the two files stand that the groups are made from. Asked before they are read.
+pub fn mark(dir: &Path) -> [Option<(std::time::SystemTime, u64)>; 2] { ["seen.jsonl", "groups.json"].map(|f| fs::metadata(dir.join(f)).and_then(|m| Ok((m.modified()?, m.len()))).ok()) }
+
+/// Saves new groups, unless he said something while they were made, or a photo was hidden or got another key: then they still name the old one.
+pub fn keep_groups(dir: &Path, g: &Groups, was: &[Option<(std::time::SystemTime, u64)>; 2]) -> R<bool> {
     let _one = lock(dir)?;
-    if said(dir)?.rev != g.rev { return Ok(false); }
+    if said(dir)?.rev != g.rev || mark(dir) != *was { return Ok(false); }
     save(dir, "groups.json", g)?;
+    let _ = fs::remove_file(dir.join("unsorted"));
     Ok(true)
 }
 
@@ -266,7 +359,7 @@ pub mod tests {
     fn key(n: u32) -> String { format!("{n:016x}") }
     /// Nine photos: three people, one after another.
     fn nine() -> Vec<(String, Vec<Kept>)> { (0..9).map(|n| (key(n), vec![kept(n % 3, n)])).collect() }
-    fn book(d: &Path) -> Book { let s = said(d).unwrap(); let g = sort(&seen(d), &s, &groups(d)); assert!(keep_groups(d, &g).unwrap()); Book::open(d).unwrap() }
+    fn book(d: &Path) -> Book { let s = said(d).unwrap(); let g = sort(&seen(d), &s, &groups(d)); assert!(keep_groups(d, &g, &mark(d)).unwrap()); Book::open(d).unwrap() }
     fn of(b: &Book, n: u32) -> u32 { b.groups.of[&format!("{}:0", key(n))] }
 
     #[test]
@@ -298,6 +391,28 @@ pub mod tests {
         assert_eq!(b.name(two, "mum").unwrap(), mum);
         b.save(&d).unwrap();
         assert_eq!(book(&d).faces(mum).len(), 9);
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn another_finder_looks_again_and_keeps_what_he_said() {
+        let d = tmp("finder");
+        assert!(!seen_by(&d, "one").unwrap(), "nothing was there");
+        add(&d, &nine()).unwrap();
+        let mut b = book(&d);
+        let mum = b.name(of(&b, 0), "Mum").unwrap();
+        b.not(mum, &HashSet::from([key(3)]));
+        b.save(&d).unwrap();
+        assert!(!seen_by(&d, "one").unwrap() && seen_by(&d, "two").unwrap() && seen(&d).is_empty());
+        only(&d, &|k| k != key(6)).unwrap(); // hidden in between: nothing of it stays
+        assert!(!fs::read_to_string(d.join("before.json")).unwrap().contains(&key(6)));
+        // It finds one face more, which is larger: Mum is the second one now.
+        let more = |n: u32| { let mut f = kept(n % 3, n); f.b = [0.12, 0.1, 0.2, 0.21]; (key(n), vec![Kept { b: [0.5, 0.5, 0.4, 0.4], ..kept(50 + n, n) }, f]) };
+        add(&d, &(0..9).map(more).collect::<Vec<_>>()).unwrap();
+        let s = said(&d).unwrap();
+        assert_eq!((s.is.get(&format!("{}:1", key(0))), s.is.len(), s.not.get(&format!("{}:1", key(3))), before(&d).len()), (Some(&mum), 1, Some(&vec![mum]), 0));
+        let b = book(&d);
+        assert!(b.groups.of[&format!("{}:1", key(0))] == mum && b.groups.of.get(&format!("{}:1", key(3))) != Some(&mum));
         fs::remove_dir_all(&d).unwrap();
     }
 
@@ -357,6 +472,7 @@ pub mod tests {
         fs::write(&f, &t[..t.len() - 20]).unwrap();
         add(&d, &nine()[2..3]).unwrap();
         assert_eq!(seen(&d).len(), 2);
+        assert!(seen_in(&d, &key(2)) == seen(&d).remove(&key(2)) && seen_in(&d, &key(2)).is_some() && seen_in(&d, &key(1)).is_none());
         // Names that cannot be read are never written over.
         fs::write(d.join("said.json"), "{broken").unwrap();
         assert!(Book::open(&d).is_err() && only(&d, &|_| false).is_err());
@@ -368,11 +484,19 @@ pub mod tests {
         let d = tmp("while");
         add(&d, &nine()).unwrap();
         let mut b = book(&d);
-        let late = sort(&seen(&d), &b.said, &b.groups);
+        let (was, late) = (mark(&d), sort(&seen(&d), &b.said, &b.groups));
         let mum = b.name(of(&b, 0), "Mum").unwrap();
         b.save(&d).unwrap();
-        assert!(!keep_groups(&d, &late).unwrap());
+        assert!(!keep_groups(&d, &late, &was).unwrap());
         assert_eq!(Book::open(&d).unwrap().faces(mum).len(), 3);
+        // The same for a photo that is hidden or gets another name meanwhile.
+        let sorted = || (mark(&d), sort(&seen(&d), &said(&d).unwrap(), &groups(&d)));
+        let (was, late) = sorted();
+        only(&d, &|k| k != key(8)).unwrap();
+        assert!(!keep_groups(&d, &late, &was).unwrap() && !groups(&d).of.keys().any(|f| key_of(f) == key(8)));
+        let (was, late) = sorted();
+        rekey(&d, &[(key(3), key(33))]).unwrap();
+        assert!(!keep_groups(&d, &late, &was).unwrap() && of(&Book::open(&d).unwrap(), 33) == mum);
         // Without the name they are strangers again.
         let mut b = Book::open(&d).unwrap();
         b.unname("mum");

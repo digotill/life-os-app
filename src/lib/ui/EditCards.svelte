@@ -18,7 +18,7 @@
 </script>
 
 <svelte:window onkeydown={key} />
-<button class="edit" class:on aria-pressed={on} data-tell="Take cards out, bring them back, or move them." onclick={() => (edits.page = on ? "" : page)}>{on ? "Done" : "Edit"}</button>
+<button class="edit" class:on aria-pressed={on} onclick={() => (edits.page = on ? "" : page)}>{on ? "Done" : "Edit"}</button>
 
 <style>
   .edit { min-height: 30px; padding: 3px 14px; border-radius: 999px; font-size: 13.5px; font-weight: 700; color: var(--ink-soft); background: var(--hover); transition: transform 120ms var(--ease-out), background-color 150ms var(--ease-out), color 150ms var(--ease-out); }

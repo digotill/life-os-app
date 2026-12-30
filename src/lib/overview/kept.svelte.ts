@@ -6,7 +6,7 @@ type Kept = {
   seen: Seen; moves: Moves;
   ticked: Ticked | null; // the to-dos ticked today
   asked: Ticked | null; // the lines of yesterday that were answered today
-  shelf: string; // the day of the last fresh start: late steps of a goal or project before it stay out of Overview
+  shelf: string; // the day of the last fresh start: late tasks of a project before it stay out of Overview
   shown: string; // the day on which the old to-dos were asked for all the same
 };
 const KEY = "overview.kept", EMPTY: Kept = { seen: { last: "", back: "" }, moves: {}, ticked: null, asked: null, shelf: "", shown: "" };

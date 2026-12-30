@@ -1,4 +1,4 @@
-<!-- One checklist row for a to-do or a goal step: tick, text, where it comes from, its date. Delete asks twice.
+<!-- One checklist row for a to-do or a project's task: tick, text, where it comes from, its date. Delete asks twice.
      With onedit, a click on the text edits the text and date in place. -->
 <script module lang="ts">
   import { badDay, dateField } from "$lib/ui/DatePop.svelte";
@@ -11,15 +11,18 @@
 <script lang="ts">
   import { between, when } from "$lib/plan-logic";
   import { kindOf } from "$lib/projects/logic";
+  import TreatChip from "./TreatChip.svelte";
+  import { onDestroy } from "svelte";
   import { hold, saveAll } from "$lib/mind/autosave";
   import { phone } from "$lib/phone";
   import { here } from "$lib/shell/keep.svelte";
   import { onBack } from "$lib/ui/back";
   import type { Item } from "$lib/plan";
 
-  let { it, key, today, from = "", full = false, dated = true, ontoggle, onremove, onedit, onlater }: {
+  let { it, key, today, from = "", full = false, dated = true, ontoggle, onremove, onedit, onlost, onlater }: {
     it: Item; key?: string; today: string; from?: string; full?: boolean; dated?: boolean; ontoggle: () => void; onremove?: () => void;
-    onedit?: (text: string, date: string) => Promise<unknown>;
+    onedit?: (text: string, date: string) => Promise<unknown>; // throws or gives false when it was not saved
+    onlost?: (text: string, date: string) => void; // the line went from the list while it was open, with these words typed
     onlater?: () => void; // "Not today"
   } = $props();
   const place = here() ?? open;
@@ -44,8 +47,19 @@
     if (!draft.text.trim()) { editing.key = ""; return; }
     if (draft.text.trim() === it.text && draft.date === (it.date ?? "")) { editing.key = ""; return; }
     busy = true;
-    try { await onedit(draft.text.trim(), draft.date); editing.key = ""; } catch {} finally { busy = false; }
+    let ok = false;
+    try { ok = (await onedit(draft.text.trim(), draft.date)) !== false; } catch {}
+    if (ok || gone) editing.key = "";
+    if (!ok && gone) lose();
+    busy = false;
   }
+  // The other computer renamed the line or took it out: its row goes, the typed words do not.
+  let gone = false;
+  function lose() {
+    const text = draft.text.trim();
+    if (text && (text !== it.text || draft.date !== (it.date ?? ""))) onlost?.(text, draft.date);
+  }
+  onDestroy(() => { gone = true; if (onedit && !busy && editing.key === me) { editing.key = ""; lose(); } });
   // An open row is typed text too: a click on the open tab saves it first. Still open after that means it failed.
   const keep = () => save().then(() => editing.key !== me);
   $effect(() => { if (onedit && editing.key === me) return hold(keep); });
@@ -69,6 +83,7 @@
     {#if onedit}<button class="text tb" aria-label="Edit {it.text}" onclick={start}>{own.name}</button>{:else}<span class="text">{own.name}</span>{/if}
     {#if from}<span class="from">{from}</span>{/if}
   </div>
+  {#if it.treat}<TreatChip treat={it.treat} />{/if}
   {#if own.kind || it.date}
     <span class="tags">
       {#if own.kind}<span class="kind" class:near>{own.kind}</span>{/if}

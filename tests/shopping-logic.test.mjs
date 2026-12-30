@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { place } from "../src/lib/shopping/place.ts";
 import { Told } from "../src/lib/shopping/told.ts";
-import { OFF, Rows, albumSays, amountOf, badPrice, bareLink, kindFor, moved, past, shared, since, sumOf, tileSays } from "../src/lib/shopping/shop-logic.ts";
+import { OFF, Rows, albumSays, amountOf, badPrice, bareLink, moved, past, shared, since, sumOf, tileSays, onCover } from "../src/lib/shopping/shop-logic.ts";
 
 const album = (name, role = "", things = []) => ({ name, role, things, open: 0 });
 let line = 0;
@@ -36,7 +36,6 @@ test("a sum keeps each kind of money apart and counts what has no price", () => 
   assert.equal(tileSays(a), "2 things, £25");
   assert.equal(albumSays(a), "2 things, £25, and 1 without a price");
   assert.equal(tileSays(album("Books")), "Nothing yet");
-  assert.deepEqual([tileSays({ ...album("Food", "groceries"), open: 5 }), tileSays(album("Food", "groceries"))], ["5 to buy", "Nothing to buy"]);
 });
 
 test("the row says how long it is on the list, and nothing it does not know", () => {
@@ -46,13 +45,6 @@ test("the row says how long it is on the list, and nothing it does not know", ()
 test("the last one bought or let go stands first", () => {
   const a = album("x", "", [thing("a", { state: "got", on: "2026-01-01" }), thing("b"), thing("c", { state: "let", on: "2026-03-01" }), thing("d", { state: "got", on: "2026-01-01" })]);
   assert.deepEqual(past(a).map((t) => t.name), ["c", "a", "d"]);
-});
-
-test("a piece of clothes gets its kind from its name, and the owner's own kind wins", () => {
-  const kinds = ["Tops", "Bottoms", "Outerwear", "Shoes", "Accessories"];
-  const of = (name, kind = "", all = kinds) => kindFor({ name, kind }, all);
-  assert.deepEqual([of("White sneakers"), of("Rain jacket"), of("Linen dress"), of("Linen dress", "", [...kinds, "Dresses"]), of("Scarf"), of("Scarf", "tops"), of("Scarf", "Winter")],
-    ["Shoes", "Outerwear", "Tops", "Dresses", "Accessories", "Tops", "Winter"]);
 });
 
 test("a row keeps its name while its line changes, also when two read the same", () => {
@@ -104,4 +96,12 @@ test("a price of thousands reads like the sums beside it", async () => {
   const { priced } = await import("../src/lib/shopping/shop-logic.ts");
   for (const [file, page] of [["£1299.90", "£1,299.90"], ["£80", "£80"], ["R$1200", "R$1,200"], ["1250 SEK", "1,250 SEK"], ["ask", "ask"], ["", ""]]) assert.equal(priced(file), page);
   assert.equal((await import("../src/lib/shopping/shop-logic.ts")).sumOf([{ price: "80 CHF" }, { price: "1200.50 CHF" }]).all, "1,280.50 CHF");
+});
+
+test("the cover of an album shows the top things with a picture, and bought ones only when nothing is left to buy", () => {
+  const t = (id, photo = "", state = "") => ({ id, photo, state }), on = (...things) => onCover({ things }).map((x) => x.id).join();
+  assert.equal(on(t("a"), t("b", "b.jpg"), t("c", "c.jpg"), t("d", "d.jpg"), t("e", "e.jpg")), "b,c,d");
+  assert.equal(on(t("a"), t("b", "b.jpg")), "b", "no drawing beside a real picture");
+  assert.equal(on(t("a"), t("b"), t("c", "c.jpg", "got")), "a,b");
+  assert.equal(on(t("c", "c.jpg", "got"), t("d", "", "got")), "c");
 });

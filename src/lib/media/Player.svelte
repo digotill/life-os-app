@@ -5,8 +5,10 @@
   import { fade } from "svelte/transition";
   import { leaves } from "$lib/shell/keep.svelte";
   import { intro, url, subs } from "./library";
+  import { sponsors } from "./library";
   import { prog, lengths } from "./progress.svelte";
   import { nearEnd, resumeAt, skipEnd } from "./lib-logic";
+  import { sponsorAt, type Sponsor } from "./lib-logic";
   import { portal } from "./portal";
   import { dialog, stands } from "./dialog";
   import { comesOut, goesIn } from "./case";
@@ -25,13 +27,14 @@
   type Playable = { name: string; sub?: string; path: string; rel: string };
   // `track` is off for clips, which keep no place. Clips can also be copied, renamed, added to an album and hidden.
   // `back` gives what gets the focus when the player closes, for the video that was on last.
-  let { items, start = 0, track = true, onclose, ondelete, onadd, onhide, oncopy, onrename, onedit, onpost, back, said = "" }: { items: Playable[]; start?: number; track?: boolean; onclose: () => void; ondelete?: (item: Playable) => void; onadd?: (item: Playable) => void; onhide?: (item: Playable) => void; oncopy?: (item: Playable) => void; onedit?: (item: Playable) => void; onpost?: (item: Playable) => void; onrename?: (item: Playable, to: string) => Promise<unknown>; back?: (item: Playable) => HTMLElement | null | undefined; said?: string } = $props();
+  let { items, start = 0, track = true, once = false, onclose, ondelete, onadd, onhide, oncopy, onrename, onedit, onpost, back, said = "" }: { items: Playable[]; start?: number; track?: boolean; /** Delete is one press: Undo brings it back */ once?: boolean; onclose: () => void; ondelete?: (item: Playable) => void; onadd?: (item: Playable) => void; onhide?: (item: Playable) => void; oncopy?: (item: Playable) => void; onedit?: (item: Playable) => void; onpost?: (item: Playable) => void; onrename?: (item: Playable, to: string) => Promise<unknown>; back?: (item: Playable) => HTMLElement | null | undefined; said?: string } = $props();
   let at = 0; // where the video was when its file got a new name
   async function rename(to: string) {
     at = v?.currentTime ?? 0;
     try { await onrename!(cur, to); } catch (e) { at = 0; throw e; }
   }
   const sure = new Sure();
+  const del = () => (once ? ondelete!(cur) : sure.hit("del", () => ondelete!(cur)));
 
   // svelte-ignore state_referenced_locally
   let i = $state(start);
@@ -86,7 +89,17 @@
     return () => { gone = true; };
   });
   const inIntro = $derived(!!part && now >= part[0] - 0.5 && now < part[1] - 1);
-  const skip = () => { if (v && part && inIntro) v.currentTime = now = part[1]; };
+  // The same for the sponsor of a YouTube video, which other people marked.
+  let paid = $state.raw<Sponsor[]>([]);
+  $effect(() => {
+    const { path, rel } = cur;
+    let gone = false;
+    paid = [];
+    if (track && /^(YouTube|Channels)\//.test(rel) && !onPhone()) sponsors(path).then((l) => { if (!gone) paid = l; }, () => {});
+    return () => { gone = true; };
+  });
+  const ad = $derived(sponsorAt(paid, now, v?.duration ?? 0));
+  const skip = () => { const to = ad?.to ?? (inIntro ? part?.[1] : undefined); if (v && to !== undefined) v.currentTime = now = Math.min(to, v.duration || to); };
 
   const showSubs = () => { if (v) for (const t of v.textTracks) t.mode = subsOn ? "showing" : "hidden"; };
   $effect(() => { subsOn; subUrl; showSubs(); localStorage.setItem("lo.subs", subsOn ? "on" : "off"); });
@@ -129,7 +142,7 @@
   function onkey(e: KeyboardEvent) {
     if (e.target instanceof HTMLInputElement && e.target.type !== "range") return;
     if (oncopy && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c" && !getSelection()?.toString()) { e.preventDefault(); oncopy(cur); return; }
-    if (ondelete && e.key === "Delete") { e.preventDefault(); if (!e.repeat) sure.hit("del", () => ondelete(cur)); return; }
+    if (ondelete && e.key === "Delete") { e.preventDefault(); if (!e.repeat) del(); return; }
     if (e.ctrlKey || e.altKey || e.metaKey) return;
     if (e.key === "Escape") { e.preventDefault(); if (full) full = false; else close(); return; } // the first one leaves the full screen
     if (e.key === " " && e.target instanceof HTMLButtonElement && e.target.tabIndex >= 0) return; // Space on a button he tabbed to presses it
@@ -162,16 +175,17 @@
         onloadedmetadata={() => { if (track && v) lengths.set(rel, v.duration); if (track && v) v.currentTime = resumeAt(place(), v.duration); else if (at && v) v.currentTime = at; at = 0; }}
         ondblclick={() => (full = !full)} onvolumechange={heard}
         ontimeupdate={() => { if (!v) return; now = v.currentTime; if (Math.abs(now - saved) >= 10) save(); }}
-        onplay={() => { still = false; playing(true); }} onplaying={() => (failed = false)} onpause={() => { still = true; save(); playing(false); }} onended={() => { save(true); go(i + 1); }} onerror={() => (failed = true)}
+        onplay={() => { still = false; playing(true); }} onplaying={() => (failed = false)} onpause={() => { still = true; save(); playing(false); }} onended={() => { save(true); if (!film?.querySelector(".ttl input")) go(i + 1); /* not while its name is typed */ }} onerror={() => (failed = true)}
       >{#if subUrl}<track kind="subtitles" srclang="en" label="English" src={subUrl} default={subsOn} onload={showSubs} />{/if}</video>
     {/key}
   </div>
   <header class="bar" bind:this={bars.head} data-tauri-drag-region={full ? "false" : "deep"}>
-    <div class="ttl"><span class="name">{#if onrename}{#key cur.path}<Rename name={cur.name} onrename={rename} />{/key}{:else}{cur.name}{/if}</span>{#if cur.sub}<span class="sub">{cur.sub}</span>{/if}</div>
+    <div class="ttl"><span class="name">{#if onrename}{#key cur.path}<Rename name={cur.name} of={cur.path} onrename={rename} />{/key}{:else}{cur.name}{/if}</span>{#if cur.sub}<span class="sub">{cur.sub}</span>{/if}</div>
     <button class="x" aria-label="Close" onclick={close}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg></button>
   </header>
   <div class="foot">
     {#if inIntro}<button class="btn skip" data-nohold transition:fade={{ duration: 160 }} onclick={skip}>Skip intro</button>{/if}
+    {#if ad}<button class="btn skip" data-nohold transition:fade={{ duration: 160 }} onclick={skip}>Skip sponsor</button>{/if}
     {#if failed}
       <p class="fail" role="alert">
         This video cannot play in Life OS yet.
@@ -203,11 +217,11 @@
           <button class="btn sm" disabled={!subsOn || subSize >= 200} aria-label="Bigger subtitles" onclick={() => size(10)}>A+</button>
         {/if}
         {#if oncopy && !onPhone()}<span class="sub" role="status">{said}</span><button class="btn sm" onclick={() => oncopy(cur)}>Copy</button>{/if}
-        {#if onedit}<button class="btn sm" onclick={() => onedit(cur)}>Edit</button>{/if}
+        {#if onedit}<button class="btn sm" onclick={() => onedit(cur)}>Cut</button>{/if}
         {#if onpost}<button class="btn sm" onclick={() => onpost(cur)}>Post to YouTube</button>{/if}
         {#if onadd}<button class="btn sm" onclick={() => onadd(cur)}>Add to album</button>{/if}
-        {#if onhide}<button class="btn sm" onclick={() => onhide(cur)}>Hide</button>{/if}
-        {#if ondelete}<button class="btn sm" onclick={() => sure.hit("del", () => ondelete(cur))}>{sure.key ? "Sure?" : "Delete"}</button>{/if}
+        {#if onhide}<button class="btn sm" onclick={() => onhide(cur)}>Make private</button>{/if}
+        {#if ondelete}<button class="btn sm" onclick={del}>{sure.key ? "Sure?" : "Delete"}</button>{/if}
         {#if !onPhone()}<button class="btn sm" aria-pressed={full} onclick={() => (full = !full)}>{full ? "Exit full screen" : "Full screen"}</button>{/if}
       </div>
     </div>

@@ -4,9 +4,11 @@ import { Channel, invoke } from "@tauri-apps/api/core";
 import type { Terminal } from "@xterm/xterm";
 import type { FitAddon } from "@xterm/addon-fit";
 import { swap } from "$lib/motion";
+import { inDialog } from "$lib/idle/dialogs";
+import { prefs, setPref } from "$lib/prefs.svelte";
 import { runs } from "$lib/shell/loose";
 import { undo } from "$lib/undo.svelte";
-import { inOrder, keyDoes, nameOf, type App } from "./term-logic";
+import { codeFolders, inOrder, keyDoes, nameOf, short, type App } from "./term-logic";
 
 /** `show`: it takes the page of Jarvis. `on`: a program runs. `was`: the screen of one stands there, also after its end. */
 export const term = $state({ show: false, app: "claude" as App, folder: "", on: false, was: false, starting: false, problem: "" });
@@ -16,6 +18,21 @@ export const enter = () => swap(() => { term.show = true; }, "fade");
 /** Back to the chat. What runs goes on. */
 export const leave = () => swap(() => { term.show = false; if (!term.on) { term.problem = ""; clear(); } }, "fade");
 export const apps = () => invoke<Record<App, boolean>>("term_apps");
+
+/** The folder picker of Windows, right here. Gives a folder that both programs may work in, and keeps it on the list in Settings. Nothing when
+    he closed the picker, or when the folder can't be used: then `problem` says why. */
+export async function pick(): Promise<string | undefined> {
+  term.problem = "";
+  try {
+    const f = await inDialog(invoke<string | null>("make_folder_pick"));
+    if (!f) return;
+    if (!codeFolders([f]).length) throw "That folder can't be used, because 01_Personal is kept private. Pick a folder outside it.";
+    if (!prefs.makeFolders.includes(f)) await setPref("makeFolders", [...prefs.makeFolders, f].slice(-MANY));
+    return f;
+  } catch (e) { term.problem = String(e); }
+}
+/** Folders on that list, as in src-tauri/src/make/open.rs. The oldest gives way. */
+const MANY = 12;
 
 let screen: Terminal | undefined, fit: FitAddon | undefined, host: HTMLElement | undefined;
 let key = "", turn = 0;

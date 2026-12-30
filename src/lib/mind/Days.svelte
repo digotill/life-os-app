@@ -43,7 +43,7 @@
   function turn() { all = !all; q = ""; many = STEP; }
 </script>
 
-<section class="days" class:all aria-label="Days before" data-tell={none ? "What you write will stand here, day by day." : "What you wrote before; press a day to read it."}>
+<section class="days" class:all aria-label="Days before">
   {#if none}
     <div class="none"><Art name="empty/journal" width={190} /><p>No days yet. Write one line about today.</p></div>
   {:else}

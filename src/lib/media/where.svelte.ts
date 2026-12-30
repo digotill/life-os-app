@@ -38,9 +38,6 @@ export async function look(title: string, kind: string, id?: string) {
 /** After a new key: everything is asked again. */
 export const forget = () => { for (const k of Object.keys(known)) delete known[k]; };
 
-/** The title shown in its own panel (TitlePage.svelte); `link` is where to look it up, or its trailer. */
-export const titlePage = $state<{ open: { title: string; kind: string; link: string } | null }>({ open: null });
-
 export const search = (text: string, page: "watch" | "read") => invoke<Hits>("services_search", { text, page });
 export const picture = (id: string) => invoke<string>("services_picture", { id });
 
@@ -91,8 +88,8 @@ export async function yes(a: Asked) {
   const old = placeOf(places.all, a.title, a.kind);
   if (a.kind !== "movie") await setPlace(a.title, a.kind, a, a.service);
   if (a.last) {
-    const { file } = planAs(a.kind), s = slug(a.title), today = ymd(new Date());
-    const mine = (await list(file)).find((e) => slug(e.title) === s && ["To watch", "To read"].includes(e.section));
+    const { file, tag } = planAs(a.kind), s = slug(a.title), today = ymd(new Date());
+    const mine = (await list(file)).find((e) => slug(e.title) === s && ["To watch", "To read"].includes(e.section) && (!e.tag || e.tag === tag));
     if (mine) await done(file, mine, today);
     else await toHistory(file === "watch" ? "watched" : "read", { title: a.title, tag: a.kind, rating: 0, date: today, note: "" });
   }

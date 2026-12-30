@@ -37,11 +37,21 @@ test("only app.css draws a large filled card", () => {
 });
 
 test("a page with a strip of its own ends at its foot, as far as the column goes, and the strip stays whole", async () => {
-  const { maskWith } = await import("../src/lib/shell/strips.ts");
-  const [hole, under, beside] = maskWith({ x: 32, y: 130, w: 700, h: 52, round: 24, to: 752 }).split("no-repeat").map((s) => s.trim());
+  const { maskWith } = await import("../src/lib/shell/split-logic.ts");
+  const [hole, under, beside] = maskWith({ x: 32, y: 130, w: 700, h: 52, round: 24, to: 752 }).split(/no-repeat,?/).map((s) => s.trim());
   assert.match(hole, /rx='24'.*\) 32px 130px \/ 700px 52px$/);
-  assert.match(under, /transparent 182px, #000 calc\(182px \+ 14px\)\) 0 0 \/ 752px 100%$/);
-  assert.match(beside, /transparent var\(--foot\).* 752px 0 \/ 100% 100%$/);
+  assert.match(under, /calc\(1 - var\(--veil\)\)\) 182px, #000 calc\(182px \+ 14px\)\) 0 0 \/ 752px 100%$/);
+  assert.match(beside, /var\(--veil\)\)\) var\(--foot\).* 752px 0 \/ 100% 100%$/);
+  const h = (x) => ({ x, y: 58, w: 90, h: 40, round: 20 }), two = maskWith({ ...h(0), w: 900, to: 920, holes: [h(600), h(700)] }); // the title beside them goes
+  assert.equal(two.match(/url\(/g).length, 2);
+  assert.match(two, /700px 58px \/ 90px 40px no-repeat, linear-gradient\(rgb\(0 0 0 \/ calc\(1 - var\(--veil\)\)\) 98px/);
+});
+
+test("a large picture stays behind the tabs until its foot comes by, and they close without a jump", async () => {
+  const { veilAt } = await import("../src/lib/shell/split-logic.ts"), all = Array.from({ length: 80 }, (_, i) => veilAt(400 - i * 5));
+  assert.equal(veilAt(400), 0);
+  assert.equal(veilAt(14), 1); // the first row stands at the foot of the tabs
+  assert.ok(all.every((v, i) => !i || (v >= all[i - 1] && v - all[i - 1] < 0.05)));
 });
 
 test("a paper picture has the colour that the name of the piece says, and plain paper when it says none", async () => {
@@ -51,6 +61,6 @@ test("a paper picture has the colour that the name of the piece says, and plain 
   for (const c of new Set(said.join(" ").match(/\b[ct]-[a-z]+/g))) assert.ok(art.includes(`.art.${c} {`), c + " has no colour");
   assert.deepEqual(["Pancakes", "Lemon chicken traybake", "Veggie chilli", "Pasta salad", "Chicken noodle soup", "Pho", "Baked beans", "Gran's Sunday thing"].map(dish), ["recipe-pan", "recipe-tray", "recipe", "recipe-bowl", "recipe", "recipe-bowl", "recipe-tray", "recipe"]);
   const { wearKind } = await import("../src/lib/home/home-logic.ts");
-  for (const n of ["Cream knit", "Striped shirt", "White tee", "White sneakers", "Black boots", "Silk scarf"]) assert.ok(globSync(`src/lib/art/covers/wear-${wearKind(n, "")}.svg`).length, n);
-  assert.equal(new Set(["Cream knit", "Striped shirt", "White tee", "White sneakers", "Black boots"].map((n) => wearKind(n, "Tops"))).size, 5);
+  for (const n of ["Cream knit", "Striped shirt", "White tee", "White sneakers", "Black boots", "Silk scarf"]) assert.ok(globSync(`src/lib/art/covers/wear-${wearKind(n)}.svg`).length, n);
+  assert.equal(new Set(["Cream knit", "Striped shirt", "White tee", "White sneakers", "Black boots"].map((n) => wearKind(n))).size, 5);
 });

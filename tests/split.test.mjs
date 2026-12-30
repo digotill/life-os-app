@@ -2,13 +2,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { registerHooks } from "node:module";
-import { EDGE, LEAST, THIN, WIDE as MOST, Way, beside, byWindow, cutOf, dropOf, endOf, fits, footOf, halfQuery, halfSizes, keyed, likeOf, limits, placeAt, pulled, rowScale, shutAt } from "../src/lib/shell/split-logic.ts";
+import { EDGE, LEAST, THIN, WIDE as MOST, Way, beside, byWindow, cutOf, dropOf, endOf, fits, footOf, halfQuery, halfSizes, keyed, likeOf, limits, pastAt, placeAt, pulled, rowScale, shutAt } from "../src/lib/shell/split-logic.ts";
 
 // split.svelte.ts runs as it is: a rune is a plain function here, the app and its router are small stand-ins, and a box is a thing with a parent.
-const APP = `export const onMount = (f) => f(), dropTip = () => {}, tick = async () => globalThis.draw(), afterSwap = async () => {}, untrack = (f) => f(), swap = (f) => f(), drawn = async () => {}, nowAt = (h) => h, areaOf = () => {}, subIndex = () => 0,
-  isOff = () => false, visibleAreas = (a) => a, areasNow = () => [], countVisit = () => {}, clearFind = () => {}, halfCss = () => {}, placeHalf = (box, half) => globalThis.halves?.push(half), passes = () => {}, noHalves = () => {}, notePage = () => {}, readyPage = async () => {}, ownOf = () => ({}), readyOwn = async () => {},
+const APP = `export const onMount = (f) => f(), dropTip = () => {}, tick = async () => globalThis.draw(), afterSwap = async () => {}, moving = () => false, whenStill = (f) => f(), untrack = (f) => f(), swap = (f) => f(), drawn = async () => {}, nowAt = (h) => h, areaOf = () => {}, subIndex = () => 0,
+  isOff = () => false, visibleAreas = (a) => a, countVisit = () => {}, clearFind = () => {}, halfCss = () => {}, placeHalf = (box, half) => globalThis.halves?.push(half), passes = () => {}, noHalves = () => {}, notePage = () => {}, readyPage = async () => {}, ownOf = () => ({}), readyOwn = async () => {},
   whole = { on: false }, here = () => globalThis.asks ?? undefined, asked = () => globalThis.asks, beforeNavigate = () => {}, replaceState = () => {}, match = async (url) => ({ id: globalThis.idOf(url), params: {} }),
-  goto = async (h) => globalThis.go(h), pushState = (_, state) => { globalThis.at = { ...globalThis.at, state }; }, AREAS = [], PAGES = [], LEAVE = 0, prefs = {}, navigating = {};
+  goto = async (h) => globalThis.go(h), pushState = (_, state) => { globalThis.at = { ...globalThis.at, state }; }, AREAS = [], PAGES = [], LEAVE = 0, prefs = { hidden: [], away: [] }, navigating = {};
   export const page = { get url() { return globalThis.at.url; }, get params() { return {}; }, get route() { return globalThis.at.route; }, get state() { return globalThis.at.state; } };`;
 const stand = `data:text/javascript,${encodeURIComponent(APP)}`;
 registerHooks({ resolve: (s, c, next) => (/^\.\/(split|keep)-logic$/.test(s) ? next(s + ".ts", c) : /^(svelte|\$(app|lib)\/.*|\.\/(here|find|half-css|half-place|moves|ready|routes|strips|whole\.svelte))$/.test(s) ? { url: stand, shortCircuit: true } : next(s, c)) });
@@ -143,6 +143,22 @@ test("one page closes: the other one is laid out once, its letters only grow, an
   }
 });
 
+test("the line is pulled past its last place: the page that stays never grows past the size it had there, and goes on from it when let go", () => {
+  for (const room of [1070, 1422, 2400]) {
+    const [from, to] = limits(room), high = 1000, bar = 46;
+    assert.equal(pastAt(to, room, high, bar), undefined); assert.equal(pastAt(from, room, high, bar), undefined);
+    for (const [goes, side, end, last] of [["right", "left", 1, to], ["left", "right", 0, from]]) {
+      const was = placeAt(side, last, room, high, bar), most = Math.max(1, was.z);
+      for (const cut of [last + (end - last) * 0.001, last + (end - last) * 0.5, end]) {
+        const past = pastAt(cut, room, high, bar), now = shutAt(side, goes, cut, past, room, high, bar);
+        assert.equal(past.goes, goes); assert.equal(now.w, room); assert.ok(now.z <= most + 1e-9, `${now.z} at ${cut}`);
+        const let_go = shutAt(side, goes, cut, { goes, cut, places: { [side]: now, [goes]: shutAt(goes, goes, cut, past, room, high, bar) } }, room, high, bar);
+        assert.ok(Math.abs(let_go.z - now.z) < 1e-9 && Math.abs(let_go.seen - now.seen) < 1e-6);
+      }
+    }
+  }
+});
+
 test("keys move the line", () => {
   assert.equal(keyed("ArrowRight", 0.5, WIDE), 0.52);
   assert.equal(keyed("End", 0.5, WIDE), 0.65);
@@ -266,7 +282,7 @@ test("the tabs stand at the right end of their half, and never under the window'
   assert.equal(endOf(placeAt("right", 0.5, room, 1029, 46), "right", room, 0), EDGE, "the top bar holds the buttons itself");
 });
 
-test("a name that the halves register is used by nobody else: --x would stand still in every switch, drawing and the tutorial", () => {
+test("a name that the halves register is used by nobody else: --x would stand still in every switch and drawing", () => {
   const all = fs.readdirSync(new URL("../src", import.meta.url), { recursive: true }).map(String).filter((f) => /\.(css|svelte|ts)$/.test(f));
   const read = (f) => fs.readFileSync(new URL(`../src/${f.replaceAll("\\", "/")}`, import.meta.url), "utf8");
   const names = [...read("lib/shell/split.css").matchAll(/@property (--[\w-]+)/g)].map((m) => m[1]);

@@ -11,14 +11,16 @@
   const y = (v: number) => TOP + (1 - (v - low) / (top - low)) * (H - TOP - FOOT);
   const path = (l: number[]) => l.map((v, i) => `${i ? "L" : "M"}${x(i + 1).toFixed(1)} ${y(v).toFixed(1)}`).join("");
   const now = $derived(spent.length), end = $derived(spent.at(-1) ?? 0), left = $derived(now > length * 0.45);
-  // The sum stands over the end of the curve, as the curve comes from below. With no room under the line of the plan it stands under the curve.
-  const sumY = $derived(y(end) - 16 - (plan ? y(plan) : 0) > 16 && (!plan || end <= plan) ? y(end) - 16 : y(end) + 38);
+  // The sum stands over the end of the curve, as the curve comes from below. With no room under the line of the plan it stands over that one,
+  // and early in the month under the curve.
+  const sumY = $derived(end > plan || y(end) - 16 - (plan ? y(plan) : 0) > 16 ? y(end) - 16 : left ? y(plan) - 10 : y(end) + 38);
+  const planY = $derived(left && y(plan) - sumY >= 0 && y(plan) - sumY < 30 ? y(plan) + 19 : y(plan) - 8); // beside the sum it goes under its line
 </script>
 
 <div class="curve" bind:clientWidth={W}>
   <svg viewBox="0 0 {W} {H}" role="img" aria-label="{money(end)} spent by day {now}{plan ? `, of a plan of ${money(plan)}` : ''}{usual ? `. A normal month has ${money(usual[now - 1])} by then` : ''}">
     <path class="ground" d="{path(spent)}L{x(now)} {y(low)}L{x(1)} {y(low)}z" />
-    {#if plan}<line class="plan" x1="0" x2={W} y1={y(plan)} y2={y(plan)} /><text x="4" y={y(plan) - 8}>Plan {money(plan)}</text>{/if}
+    {#if plan}<line class="plan" x1="0" x2={W} y1={y(plan)} y2={y(plan)} /><text x="4" y={planY}>Plan {money(plan)}</text>{/if}
     {#if usual}<path class="was" d={path(usual)} />{/if}
     <path class="is" d={path(spent)} />
     <circle cx={x(now)} cy={y(end)} r="5.5" />

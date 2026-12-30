@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 
 // The three imports that need the app are small stand-ins here.
-const stubs = { "$app/navigation": "export const beforeNavigate = (f) => { globalThis.leave = f; };", "$lib/undo.svelte": "export const undo = (globalThis.undo = { problem: '' });", "$lib/shell/keep.svelte": "export const leaves = (f) => { globalThis.hide = f; }, here = () => globalThis.page, shows = (p) => p?.on ?? true;" };
+const stubs = { "$lib/shell/typed": "export const selfSaving = new WeakSet();", "$app/navigation": "export const beforeNavigate = (f) => { globalThis.leave = f; };", "$lib/undo.svelte": "export const undo = (globalThis.undo = { problem: '' });", "$lib/shell/keep.svelte": "export const leaves = (f) => { globalThis.hide = f; }, here = () => globalThis.page, shows = (p) => p?.on ?? true;" };
 registerHooks({ resolve: (s, c, next) => (stubs[s] ? { url: `data:text/javascript,${encodeURIComponent(stubs[s])}`, shortCircuit: true } : next(s, c)) });
 const { autosave, hold, openEdit, saveAll } = await import("../src/lib/mind/autosave.ts");
 

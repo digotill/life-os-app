@@ -7,9 +7,9 @@ test("page files map to routes", () => {
   assert.deepEqual(routesOf("/src/routes/+page.svelte"), ["/"]);
   assert.deepEqual(routesOf("/src/routes/plan/goals/+page.svelte"), ["/plan/goals"]);
   assert.deepEqual(routesOf("/src/routes/calendar/[view=view]/+page.svelte"), ["/calendar/day", "/calendar/week", "/calendar/month", "/calendar/year", "/calendar/details"]);
-  assert.deepEqual(routesOf("/src/routes/photos/[[view=albums]]/+page.svelte"), ["/photos", "/photos/screenshots", "/photos/albums"]);
+  assert.deepEqual(routesOf("/src/routes/photos/[[view=albums]]/+page.svelte"), ["/photos", "/photos/screenshots", "/photos/albums", "/photos/review"]);
   assert.deepEqual(routesOf("/src/routes/x/[id]/+page.svelte"), []);
-  assert.deepEqual(routesOf("/src/lib/settings/Capture.svelte"), ["/settings/pc"]);
+  assert.deepEqual(routesOf("/src/lib/settings/Capture.svelte"), ["/pc/settings"]);
 });
 
 test("page text keeps what a person reads", () => {
@@ -47,8 +47,8 @@ test("a hit reads like its page and shows its match", () => {
 });
 
 test("a hit opens the thing it is from", () => {
-  assert.equal(addressOf("/plan/goals", "goals/Run 10k.md", "- [ ] a"), "/plan/goals?goal=goals%2FRun%2010k.md");
-  assert.equal(addressOf("/plan/goals", "goals/archive/Run.md", "- [ ] a"), "/plan/goals");
+  assert.equal(addressOf("/travel", "trips/Rome 2.md", "- [ ] a"), "/travel?trip=trips%2FRome%202.md");
+  assert.equal(addressOf("/travel", "trips/archive/Rome.md", "- [ ] a"), "/travel");
   assert.equal(addressOf("/plan/projects", "projects/archive/P.md", "a"), "/plan/projects?project=projects%2Farchive%2FP.md");
   assert.equal(addressOf("/plan/todo", "todo.md", "- [x] a"), "/plan/todo?tab=done");
   assert.equal(addressOf("/plan/todo", "todo.md", "- [ ] a"), "/plan/todo?tab=open");
@@ -63,4 +63,12 @@ test("a hit opens the thing it is from", () => {
 test("an accent does not hide a match, and the mark stands on the letters of the text", () => {
   assert.deepEqual(split("The Café opens", "cafe"), [{ t: "The ", hit: false }, { t: "Café", hit: true }, { t: " opens", hit: false }]);
   assert.deepEqual(split("Cafe", "CAFÉ"), [{ t: "Cafe", hit: true }]);
+});
+
+test("Search reads each part of Settings that stands in a file of its own", async () => {
+  const { PARTS, routesOf } = await import("../src/lib/search-text.ts"), { readFileSync } = await import("node:fs"), read = (f) => readFileSync(new URL(`..${f}`, import.meta.url), "utf8");
+  const [, names] = /settings\/\{([\w,]+)\}\.svelte/.exec(read("/src/lib/shell/Search.svelte"));
+  assert.deepEqual(names.split(",").map((n) => `/src/lib/settings/${n}.svelte`).sort(), Object.keys(PARTS).sort());
+  assert.deepEqual(routesOf("/src/lib/settings/Backup.svelte"), ["/settings#s-data"]);
+  for (const f of Object.keys(PARTS)) assert.ok(pageText(read(f)).length, f);
 });

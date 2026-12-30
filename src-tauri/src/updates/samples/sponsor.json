@@ -1,0 +1,7 @@
+[{"videoID":"another0001","segments":[{"category":"sponsor","actionType":"skip","segment":[1,5],"videoDuration":90}]},
+{"videoID":"E2Evideo001","segments":[
+{"category":"selfpromo","actionType":"skip","segment":[14,17],"videoDuration":0},
+{"category":"sponsor","actionType":"skip","segment":[6.2,9.5],"videoDuration":20},
+{"category":"sponsor","actionType":"skip","segment":[2,5.8],"videoDuration":20},
+{"category":"sponsor","actionType":"mute","segment":[10,12],"videoDuration":20},
+{"category":"sponsor","actionType":"skip","segment":[19,19.2],"videoDuration":20}]}]

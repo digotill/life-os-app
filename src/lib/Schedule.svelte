@@ -189,8 +189,8 @@
     scroller?.scrollTo({ top: Math.max(0, top(s) - 80), behavior: "smooth" });
   }
 
-  async function save(d: Draft) {
-    draft = null;
+  async function save(d: Draft, gone = false) {
+    if (!gone) draft = null;
     const old = d.id && cal.events.find((x) => x.id === d.id);
     const saved = await cal.save(d);
     // Its day is not the one on screen: say where it went. An old event that began on another day and stays there needs no word.
@@ -277,7 +277,7 @@
   onpointerdown={(e) => draft && !(e.target as HTMLElement).closest(".popwrap, .ev, .daycard, .slots, .new, .selmenu") && (draft = null)}
 />
 
-<section class="card schedule" data-tell="Your calendar for the day; New adds an event." bind:this={card} bind:clientHeight={cardH}>
+<section class="card schedule" bind:this={card} bind:clientHeight={cardH}>
   <header>
     <div class="title">
       <h2>Schedule</h2>

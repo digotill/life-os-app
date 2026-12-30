@@ -56,16 +56,19 @@
     if (to < 0 || to >= list.length) return;
     list = list.toSpliced(at, 1).toSpliced(to, 0, list[at]); // it stands there at once
     tick().then(() => { const b = on as HTMLButtonElement; (b.disabled ? b.parentElement!.querySelector<HTMLElement>("button:not(:disabled)") : b)?.focus(); });
-    if (!(await next(() => moveLesson(key, by)))) { const m = problem; await onchange(); problem = m; }
+    await next(() => moveLesson(key, by));
+    const m = problem;
+    await onchange(); // the page shows the new order, or the sheet the old one again when it was not saved
+    problem = m;
   }
 </script>
 
 <Sheet label={c ? v.name : "New course"} onclose={shut}>
   {#snippet head()}
-    <input class="name" form="course" bind:value={v.name} oninput={() => (missing = false)} onblur={save} placeholder={c ? was.name : "Name, like Algebra"} aria-label="Name" aria-invalid={missing} aria-describedby="course-says" autocomplete="off" data-prose data-first={c ? undefined : ""} />
+    <input class="name" form="course" data-saves={c ? "" : undefined} bind:value={v.name} oninput={() => (missing = false)} onblur={save} placeholder={c ? was.name : "Name, like Algebra"} aria-label="Name" aria-invalid={missing} aria-describedby="course-says" autocomplete="off" data-prose data-first={c ? undefined : ""} />
   {/snippet}
   <Problem text={problem} />
-  <form id="course" class="form" bind:this={box} onsubmit={make}>
+  <form id="course" class="form" data-saves={c ? "" : undefined} bind:this={box} onsubmit={make}>
     <p id="course-says" class="says" role="status">{missing ? "Give the course a name." : ""}</p>
     <label>Section <input class="field" data-combo="course-sections" bind:value={v.section} onblur={save} placeholder="School, Music, Work" aria-label="Section" autocomplete="off" /></label>
     {#if list.length}

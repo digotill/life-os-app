@@ -61,7 +61,7 @@ fn keep(list: &[City]) -> R<()> { crate::settings::put("updates_cities", serde_j
 
 // ---- One town for the whole app: `weather_town` is the name of the first of `updates_cities` (Updates) ----
 
-/// Saves the cities. The first one is the town, so Overview and the morning page know it too.
+/// Saves the cities. The first one is the town, so Overview knows it too.
 pub fn change(names: &[String]) -> R<Vec<City>> {
     let list = set(&saved(&crate::settings::read()), names, search)?;
     keep(&list)?;

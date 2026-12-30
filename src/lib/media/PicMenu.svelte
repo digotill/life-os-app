@@ -24,7 +24,7 @@
   $effect(() => onBack(() => shut()));
 
   function place(node: HTMLElement) { // inside the window, and grown from the pointer
-    const left = Math.min(x, innerWidth - node.offsetWidth - 8), top = y + node.offsetHeight + 8 > innerHeight ? Math.max(8, y - node.offsetHeight) : y;
+    const left = Math.max(8, Math.min(x, innerWidth - node.offsetWidth - 8)), top = y + node.offsetHeight + 8 > innerHeight ? Math.max(8, y - node.offsetHeight) : y;
     Object.assign(node.style, { left: `${left}px`, top: `${top}px`, transformOrigin: `${x - left}px ${top < y ? "100%" : "0"}` });
     node.querySelector("button")?.focus({ preventScroll: true });
   }
@@ -45,17 +45,17 @@
   }
 </script>
 
-<svelte:window onpointerdowncapture={(e) => { if (!el?.contains(e.target as Node)) onclose(); }} onblur={onclose} onresize={onclose} onwheelcapture={onclose} />
+<svelte:window onpointerdowncapture={(e) => { if (!el?.contains(e.target as Node)) onclose(); }} onblur={onclose} onresize={onclose} onwheelcapture={(e) => { if (!el?.contains(e.target as Node)) onclose(); }} />
 
 <div bind:this={el} use:portal use:place class="selmenu float" role="menu" tabindex="-1" aria-label={label} onkeydown={key} transition:pop|global>
   {#if head}<p class="head">{#each head as line, i (i)}<span>{line}</span>{/each}</p>{/if}
-  {#each acts as a (a.label)}
+  {#each acts as a, i (i)}
     <button class="opt" role="menuitem" onclick={() => press(a)} onpointermove={(e) => e.currentTarget.focus({ preventScroll: true })}>{asked === a.label ? "Sure?" : a.label}</button>
   {/each}
 </div>
 
 <style>
-  .selmenu { min-width: 180px; }
+  .selmenu { min-width: 180px; max-height: calc(100dvh - 16px); scrollbar-width: none; }
   .head { display: grid; max-width: 260px; margin: 0; padding: 8px 12px 6px; font-size: 13px; line-height: 1.35; color: var(--ink-soft); overflow-wrap: anywhere; }
   .head span:first-child { font-size: 14.5px; font-weight: 650; color: var(--ink); }
   .opt { width: 100%; text-align: left; }

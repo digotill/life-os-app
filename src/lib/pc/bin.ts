@@ -11,7 +11,8 @@ export const secrets = () => invoke<Thing[]>("bin_private");
 export const peek = (key: string) => invoke<Peek>("bin_peek", { key });
 /** A photo that waited for a look waits again, and its tab in Photos comes back: `look`. */
 export const putBack = (keys: string[]) => invoke<Back[]>("bin_back", { keys }).finally(look);
-export const openWindowsBin = () => invoke<void>("bin_open_windows");
+/** Both bins, for good. `left`: so many stay, because another program holds them. */
+export const emptyBins = () => invoke<{ left: number; failed: string[] }>("bin_empty").finally(look);
 /** The only way back that a phone has. It gives the path it is at now. */
 export const restore = (kept: string) => invoke<string>("bin_restore", { kept }).finally(look);
 

@@ -1,0 +1,4 @@
+{ "total_count": 2, "items": [
+  { "full_name": "sample/lifts-3d", "description": "680 gym exercises in 3D, with a player for the web.", "stargazers_count": 1374, "forks_count": 223, "created_at": "2026-12-19T08:00:00Z", "language": "Python", "license": { "spdx_id": "MIT" }, "topics": ["fitness"] },
+  { "full_name": "sample/bought", "description": "The best free video tool of the year.", "stargazers_count": 3000, "forks_count": 3, "created_at": "2026-12-20T08:00:00Z", "language": null, "license": null, "topics": [] }
+] }

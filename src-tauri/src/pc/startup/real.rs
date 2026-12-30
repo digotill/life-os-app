@@ -4,7 +4,7 @@ use super::{Store, Value};
 use std::path::Path;
 use windows::Win32::Storage::FileSystem::WIN32_FIND_DATAW;
 use windows::Win32::System::Com::{CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, IPersistFile, CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, STGM_READ};
-use windows::Win32::System::TaskScheduler::{ITaskFolder, ITaskService, TaskScheduler};
+use windows::Win32::System::TaskScheduler::{ITaskFolder, ITaskService, TaskScheduler, TASK_CREATE, TASK_LOGON_GROUP, TASK_LOGON_INTERACTIVE_TOKEN, TASK_LOGON_S4U, TASK_LOGON_SERVICE_ACCOUNT};
 use windows::Win32::System::Variant::VARIANT;
 use windows::Win32::UI::Shell::{IShellLinkW, SHParseDisplayName, ShellLink};
 use windows::core::{BSTR, HSTRING, Interface};
@@ -27,8 +27,14 @@ pub fn on_a_shell_thread<T: Send>(f: impl FnOnce() -> T + Send) -> T {
     }).join().unwrap_or_else(|e| std::panic::resume_unwind(e)))
 }
 
+/// Windows lets go of its own libraries when the last thread with COM ends, but the `windows` crate keeps calling into them: that
+/// was a crash at the end of a run. One hold for the life of the program keeps them there.
+pub fn com_stays() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| { if let Err(e) = unsafe { windows::Win32::System::Com::CoIncrementMTAUsage() } { crate::dictation::log(&format!("COM does not stay: {e}")); } });
+}
 /// Life OS is no packaged app. When Windows says it runs in a package, such an app started it and it got that app's registry.
-pub fn in_a_package() -> bool { windows::ApplicationModel::Package::Current().is_ok() }
+pub fn in_a_package() -> bool { com_stays(); windows::ApplicationModel::Package::Current().is_ok() }
 
 fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain([0]).collect() }
 fn text(data: &[u16]) -> String { String::from_utf16_lossy(data.split(|&c| c == 0).next().unwrap_or(&[])) }
@@ -173,6 +179,58 @@ impl Store for Windows {
         let mut out = [0u16; 512];
         let ok = unsafe { SHLoadIndirectString(wide(source).as_ptr(), out.as_mut_ptr(), out.len() as u32, std::ptr::null()) } >= 0;
         ok.then(|| text(&out)).filter(|t| !t.is_empty())
+    }
+
+    /// Asks for no more than this one change. A test key is no service: there the number is written as it stands.
+    fn service(&self, key: &str, start: u32, late: bool) -> bool {
+        use windows_sys::Win32::System::Services::*;
+        let Some(name) = key.strip_prefix(r"HKLM\SYSTEM\CurrentControlSet\Services\") else { return self.put(key, "Start", Some(&Value { kind: super::NUMBER, data: start.to_le_bytes().to_vec() })) };
+        unsafe {
+            let all = OpenSCManagerW(std::ptr::null(), std::ptr::null(), SC_MANAGER_CONNECT);
+            if all.is_null() { return false; }
+            let one = OpenServiceW(all, wide(name).as_ptr(), SERVICE_CHANGE_CONFIG);
+            let mut done = false;
+            if !one.is_null() {
+                let same = std::ptr::null;
+                done = ChangeServiceConfigW(one, SERVICE_NO_CHANGE, start, SERVICE_NO_CHANGE, same(), same(), std::ptr::null_mut(), same(), same(), same(), same()) != 0;
+                if done && late {
+                    let after = SERVICE_DELAYED_AUTO_START_INFO { fDelayedAutostart: 1 };
+                    ChangeServiceConfig2W(one, SERVICE_CONFIG_DELAYED_AUTO_START_INFO, (&raw const after).cast()); // it starts by itself all the same
+                }
+                CloseServiceHandle(one);
+            }
+            CloseServiceHandle(all);
+            done
+        }
+    }
+
+    fn task(&self, path: &str, on: bool) -> bool {
+        (|| unsafe {
+            let service: ITaskService = CoCreateInstance(&TaskScheduler, None, CLSCTX_INPROC_SERVER)?;
+            let none = VARIANT::default();
+            service.Connect(&none, &none, &none, &none)?;
+            service.GetFolder(&BSTR::from(r"\"))?.GetTask(&BSTR::from(path))?.SetEnabled(on.into())
+        })().is_ok()
+    }
+
+    fn task_out(&self, path: &str) -> bool {
+        (|| unsafe {
+            let service: ITaskService = CoCreateInstance(&TaskScheduler, None, CLSCTX_INPROC_SERVER)?;
+            let none = VARIANT::default();
+            service.Connect(&none, &none, &none, &none)?;
+            service.GetFolder(&BSTR::from(r"\"))?.DeleteTask(&BSTR::from(path), 0)
+        })().is_ok()
+    }
+
+    fn task_back(&self, path: &str, xml: &str) -> bool {
+        // Who it runs as stands in the definition. One of a group or of Windows' own accounts is registered as such.
+        let kind = if xml.contains("<GroupId>") { TASK_LOGON_GROUP } else if ["S-1-5-18", "S-1-5-19", "S-1-5-20"].iter().any(|u| xml.contains(&format!("<UserId>{u}</UserId>"))) { TASK_LOGON_SERVICE_ACCOUNT } else if xml.contains("<LogonType>S4U</LogonType>") { TASK_LOGON_S4U } else { TASK_LOGON_INTERACTIVE_TOKEN };
+        (|| unsafe {
+            let service: ITaskService = CoCreateInstance(&TaskScheduler, None, CLSCTX_INPROC_SERVER)?;
+            let none = VARIANT::default();
+            service.Connect(&none, &none, &none, &none)?;
+            service.GetFolder(&BSTR::from(r"\"))?.RegisterTask(&BSTR::from(path), &BSTR::from(xml), TASK_CREATE.0, &none, &none, kind, &none).map(|_| ())
+        })().is_ok()
     }
 
     /// The tasks this user may see, with what Windows wrote about each. Windows' own folder is left out.

@@ -136,21 +136,15 @@ class Shop extends Lists<Shopping> {
     this.#row(id, () => null);
     return this.run(async () => { const t = this.#at(id); offer(await file.removeThing(at(t)), t.name); });
   }
-  /** Bought. In the album for clothes it goes to the closet too, under `kind`. */
-  got(id: string, kind: string, today: string) {
-    this.#row(id, (t) => ({ ...t, state: "got", on: today }));
+  got = (id: string, today: string) => this.#end(id, "got", today, file.gotIt, "Bought:");
+  letGo = (id: string, today: string) => this.#end(id, "let", today, file.letGo, "Not wanted any more:");
+  wantAgain = (id: string) => this.#end(id, "", "", file.wantAgain, "Back on the list:");
+  #end(id: string, state: "" | "got" | "let", today: string, write: typeof file.letGo, says: string) {
+    this.#row(id, (t) => ({ ...t, state, on: today }));
     return this.run(async () => {
-      const t = this.#at(id), got = await file.gotIt(at(t), kind);
-      this.#rows.wrote(id, got.now);
-      offerBack("Got it:", t.name, () => this.#again(async () => { await file.ungot(t.line, t.raw, got); this.#rows.wrote(id, t.raw); }));
-    });
-  }
-  letGo(id: string, today: string) {
-    this.#row(id, (t) => ({ ...t, state: "let", on: today }));
-    return this.run(async () => {
-      const t = this.#at(id), now = await file.letGo(at(t));
+      const t = this.#at(id), now = await write(at(t));
       this.#rows.wrote(id, now);
-      offerBack("Let go:", t.name, () => this.#again(async () => { await file.backTo(t.line, now, t.raw); this.#rows.wrote(id, t.raw); }));
+      offerBack(says, t.name, () => this.#again(async () => { await file.backTo(t.line, now, t.raw); this.#rows.wrote(id, t.raw); }));
     });
   }
 

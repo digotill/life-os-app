@@ -17,14 +17,14 @@ export const STEP = 10_000;
 /** What keeps the idle screen away. Each one also starts the wait again, so it never comes seconds after a film ends. */
 export type Now = {
   on: boolean; seen: boolean; playing: boolean; trailer: boolean; picture: boolean; dialog: boolean; form: boolean;
-  jarvis: boolean; music: boolean; focus: boolean; morning: boolean; talking: boolean; recording: boolean;
+  jarvis: boolean; music: boolean; focus: boolean; talking: boolean; recording: boolean;
 };
 /** The reason it may not come now, or "" when it may. A focus session may have its beats on: they are its background. */
 export function heldBy(n: Now): string {
   if (!n.on) return "off";
   if (!n.seen) return "hidden";
   if (n.music && !n.focus) return "music";
-  return (["playing", "trailer", "picture", "dialog", "form", "jarvis", "morning", "talking", "recording"] as const).find((k) => n[k]) ?? "";
+  return (["playing", "trailer", "picture", "dialog", "form", "jarvis", "talking", "recording"] as const).find((k) => n[k]) ?? "";
 }
 
 /** Counts the time without use. The clock comes from outside, so a test can turn it. */

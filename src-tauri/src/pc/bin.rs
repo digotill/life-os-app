@@ -1,7 +1,7 @@
 //! The page Bin: all that was deleted and can still come back, from two places. The Recycle Bin of Windows, of the own user on each
 //! disk (`bin/read.rs`), and the bin of Life OS (`recycle.rs`), whose things wait 7 days in `_trash` and go to the first one then.
 //!
-//! - Nothing is emptied and nothing is deleted for good here. A thing is looked at (`look.rs`, `serve.rs`) or put back (`back.rs`).
+//! - A thing is looked at (`look.rs`, `serve.rs`) or put back (`back.rs`). For good goes only all at once, with `bin_empty`.
 //! - The page knows a thing by its key, `C-ABC123.png` or `L-` and 16 signs. A key counts only while the thing is in the list.
 //! - What was behind the PIN is `shut` (`rules.rs`): the page gets a number, and the things only while the PIN is open. No key of one
 //!   opens a picture, a text or a way back before that. The PIN and its 5 minutes are those of the private photos (private.rs).
@@ -168,8 +168,8 @@ fn places() -> Places { if crate::apps::pretend() { Places::new(r"T:\Users\test\
 /// The rows of all disks as things. The two halves of a paper of Documents are one.
 fn sort(rows: Vec<read::Row>, places: &Places, papers: &HashSet<u64>) -> Vec<One> {
     let mut papers = papers.clone();
-    // Papers that Life OS sent here after a week, still sealed: the photo one came from may lie here too.
-    papers.extend(rows.iter().filter(|r| places.paper(&r.info.was).is_some_and(|p| p.1 == "file")).filter_map(|r| crate::documents::before(r.info.size)));
+    // Papers that Life OS sent here after a week: the photo one came from may lie here too.
+    papers.extend(rows.iter().filter(|r| places.paper(&r.info.was).is_some_and(|p| p.1 == "file")).map(|r| r.info.size));
     let mut cards: HashMap<String, read::Row> = HashMap::new();
     let mut rest = vec![];
     for r in rows { match places.paper(&r.info.was).filter(|p| p.1 == "card").map(|p| p.0.to_string()) { Some(id) => if let Some(twice) = cards.insert(id, r) { rest.push(twice); }, None => rest.push(r) } }
@@ -185,7 +185,7 @@ fn one(row: read::Row, half: Option<read::Row>, places: &Places, papers: &HashSe
     let was = &row.info.was;
     let (dir, name) = was.rsplit_once('\\').unwrap_or(("", was));
     let shut = places.private(was) || !row.folder && rules::like_a_paper(name, row.info.size, papers);
-    // The name of a paper is sealed, so all of them have the same one.
+    // The name of a paper is in its card, so all of them have the same one here.
     let paper = places.paper(was).is_some();
     let thing = Thing {
         key: row.key.clone(), name: if paper { "A document".into() } else { name.into() }, from: if paper { "Documents".into() } else { places.shown(if dir.ends_with(':') { &was[..3] } else { dir }) },
@@ -259,7 +259,7 @@ pub fn bin_private() -> R<Vec<Thing>> {
 pub fn bin_peek(key: String) -> R<look::Peek> {
     let one = find(&key).ok_or(GONE)?;
     if let Lies::Life { kept } = &one.lies && !one.thing.text.is_empty() { return Ok(look::Peek { kind: "text", text: crate::recycle::lines_of(kept).ok_or(GONE)?, ..Default::default() }); }
-    // The name of a paper of Documents is sealed, and so is what is in it.
+    // A paper of Documents shows only in its album: put it back to see it.
     if one.thing.name == "A document" && one.shut { return Ok(look::Peek::default()); }
     let mut papers = crate::documents::sizes();
     if one.shut { papers.clear(); }
@@ -315,9 +315,32 @@ fn put_windows(d: &Disk, row: &read::Row, half: Option<&read::Row>, places: &Pla
     back::put(d, row, &row.info.was, true)
 }
 
-/// Opens the bin of Windows in Explorer. To empty it is done there.
+/// What stays after `bin_empty`: another program holds it.
+#[derive(Serialize)]
+pub struct Emptied { pub left: usize, pub failed: Vec<String> }
+
+/// Empties the bin of Life OS and that of Windows on every disk of the page, the private things too. Nothing of it comes back.
 #[tauri::command(async)]
-pub fn bin_open_windows() -> R<()> { crate::apps::win::launch("explorer.exe", "shell:RecycleBinFolder", "") }
+pub fn bin_empty() -> Emptied {
+    crate::review::remember();
+    crate::recycle::empty(); // first: a day that goes to Windows meanwhile is in the second one
+    let user = user();
+    for d in disks() { empty_windows(&d, &user); }
+    let mut s = store();
+    let s = s.get_or_insert_default();
+    let (odd, failed) = look_again(s);
+    Emptied { left: s.windows.len() + s.life.len() + odd, failed }
+}
+/// Windows empties its own bin, without a window. Its answer is an error for an empty one too, so the caller looks what is left.
+fn empty_windows(d: &Disk, user: &str) {
+    use windows::{core::HSTRING, Win32::UI::Shell::{SHEmptyRecycleBinW, SHERB_NOCONFIRMATION, SHERB_NOPROGRESSUI, SHERB_NOSOUND}};
+    if user.is_empty() { return; }
+    if d.made_up() {
+        for e in std::fs::read_dir(d.on(&format!(r"{}\$Recycle.Bin\{user}", d.id))).into_iter().flatten().flatten() { crate::recycle::wipe(&e.path()); }
+    } else if !crate::apps::pretend() && !cfg!(test) { // a test never comes near a real bin
+        crate::apps::win::shell(|| unsafe { let _ = SHEmptyRecycleBinW(None, &HSTRING::from(format!(r"{}\", d.id)), SHERB_NOCONFIRMATION | SHERB_NOPROGRESSUI | SHERB_NOSOUND); });
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -340,7 +363,7 @@ mod tests {
         fill(&bin, "BBBBBB.jpg", r"T:\Users\test\OneDrive\02_Files\Pictures\Photos\_private\2026\secret.jpg", b"secret", DAY);
         fill(&bin, "CCCCCC.jpg", r"T:\Users\test\Downloads\Passport scan.jpg", b"the paper", DAY); // what a paper came from
         fill(&bin, "DDDDDD.card", &format!(r"{PAPERS}\0123456789abcdef.card"), b"sealed card", DAY);
-        fill(&bin, "EEEEEE.file", &format!(r"{PAPERS}\0123456789abcdef.file"), &[1; 28 + 40], DAY);
+        fill(&bin, "EEEEEE.file", &format!(r"{PAPERS}\0123456789abcdef.file"), &[1; 40], DAY);
         fill(&bin, "FFFFFF.pdf", r"T:\Users\test\Downloads\Visa.pdf", &[2; 40], DAY); // what the paper in the bin came from
         fill(&bin, "GGGGGG.txt", r"T:\Users\test\Desktop\Life OS documents code.txt", b"code", DAY);
         let v = all(&t, &HashSet::from([9]));
@@ -350,6 +373,23 @@ mod tests {
         for o in &v { assert_eq!((may(o, false), may(o, true)), (!o.shut, true)); }
         // The name of a kept picture says nothing either.
         assert!(v.iter().all(|o| { let p = o.picture(); p.len() == 20 && p.ends_with(".jpg") && p[..16].bytes().all(|b| b.is_ascii_hexdigit()) }));
+        fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn an_emptied_bin_has_nothing_of_this_user_and_all_of_another() {
+        let (d, t, bin) = disk("empty");
+        fill(&bin, "AAAAAA.png", r"T:\Users\test\Downloads\cat.png", b"cat", DAY);
+        fs::create_dir_all(bin.join("$RBBBBBB/deep")).unwrap();
+        fs::write(bin.join("$RBBBBBB/deep/a.txt"), "a").unwrap();
+        fs::write(bin.join("$IBBBBBB"), "no note").unwrap();
+        let other = d.join(r"$Recycle.Bin\other");
+        fs::create_dir_all(&other).unwrap();
+        fill(&other, "CCCCCC.png", r"T:\Users\other\a.png", b"1", DAY);
+        empty_windows(&t, "");
+        assert_eq!(fs::read_dir(&bin).unwrap().count(), 4, "nobody signed in: nothing goes");
+        empty_windows(&t, "me");
+        assert_eq!((fs::read_dir(&bin).unwrap().count(), fs::read_dir(&other).unwrap().count()), (0, 2));
         fs::remove_dir_all(d).unwrap();
     }
 

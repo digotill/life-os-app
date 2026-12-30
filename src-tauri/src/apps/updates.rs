@@ -49,6 +49,9 @@ pub struct State {
     auto_at: u64,
     /// This computer has no winget.
     missing: bool,
+    /// winget's id of the app that updates now, "" for none, and since when. The background writes it too, so the page can say so.
+    doing: String,
+    doing_at: u64,
     items: Vec<Item>,
     /// Every installed app, from the last check.
     apps: Vec<Checked>,
@@ -164,14 +167,16 @@ fn update(id: &str, by_itself: bool) -> Result<State, String> {
     look(std::slice::from_mut(&mut item));
     // Left alone is not a result: the page says that it runs or is on hold.
     if skip(&item).is_none() && (!by_itself || alone(&item)) {
-        let (ok, result) = match winget::run(&winget::update_args(id, by_itself)?, INSTALL) {
+        let args = winget::update_args(id, by_itself)?;
+        let _ = save(&State { doing: id.into(), doing_at: super::now_ms(), ..read() }); // only a word on the page
+        let (ok, result) = match winget::run(&args, INSTALL) {
             Ok((code, text)) => winget::outcome(code, &text, &item.available),
             Err(e) => (false, if e == winget::MISSING { "Windows' install tool is missing on this PC.".into() } else { e }),
         };
         (item.ok, item.result, item.tried) = (Some(ok), result, super::now_ms());
     }
     // Read again: the other process may have written in the meantime.
-    let mut state = read();
+    let mut state = State { doing: String::new(), doing_at: 0, ..read() };
     if let Some(i) = state.items.iter_mut().find(|i| i.id == id) { *i = item; }
     save(&state)?;
     Ok(state)
@@ -181,6 +186,7 @@ fn update(id: &str, by_itself: bool) -> Result<State, String> {
 #[tauri::command(async)]
 pub fn updates_last() -> State {
     let mut s = read();
+    if super::now_ms().abs_diff(s.doing_at) > INSTALL.as_millis() as u64 { s.doing.clear(); } // it was cut off
     look(&mut s.items);
     s
 }
@@ -210,29 +216,35 @@ pub fn updates_hold(id: String, on: bool) -> Result<State, String> {
 
 const DAY: u64 = 24 * 3600 * 1000;
 
-/// Once a day, and only when nobody is there: 10 minutes without a touch, on the charger, no full-screen window.
-/// A last time in the future, from a clock that was set back, does not stop it.
-fn due(on: bool, last: u64, now: u64, idle: Duration, battery: bool, full: bool) -> bool {
-    on && now.abs_diff(last) >= DAY && idle >= Duration::from_secs(600) && !battery && !full
-}
+const ASK_AGAIN: u64 = DAY / 4;
 
-/// The time to keep for a try by itself. Without an answer, so with no internet, it counts as 23 hours ago: the next try is in an hour.
-fn tried(now: u64, answered: bool) -> u64 { if answered { now } else { now.saturating_sub(DAY - 3600 * 1000) } }
+/// A minute without a touch, on the charger, no full-screen window. An app that runs is left alone anyway, so it need not wait for the night.
+fn free(on: bool, idle: Duration, battery: bool, full: bool) -> bool { on && idle >= Duration::from_secs(60) && !battery && !full }
 
-fn free_now(last: u64) -> bool {
-    let on = super::on("updates_auto") && crate::settings::page_on("/pc/apps");
-    on && due(on, last, super::now_ms(), win::idle(), win::on_battery(), crate::dictation::paste::fullscreen())
+/// Four times a day it asks for new versions. A last time in the future, from a clock that was set back, does not stop it.
+fn due(last: u64, now: u64) -> bool { now.abs_diff(last) >= ASK_AGAIN }
+
+/// The time to keep for a try by itself. Without an answer, so with no internet, the next try is in an hour.
+fn tried(now: u64, answered: bool) -> u64 { if answered { now } else { now.saturating_sub(ASK_AGAIN - 3600 * 1000) } }
+
+fn free_now() -> bool {
+    super::on("updates_auto") && crate::settings::page_on("/pc/apps") && free(true, win::idle(), win::on_battery(), crate::dictation::paste::fullscreen())
 }
 
 pub fn start() {
     std::thread::spawn(|| loop {
-        std::thread::sleep(Duration::from_secs(300));
-        if !free_now(read().auto_at) { continue; }
-        let asked = { let _one = ONE.lock().unwrap_or_else(|e| e.into_inner()); check() };
-        let state = State { auto_at: tried(super::now_ms(), asked.is_ok()), ..asked.clone().unwrap_or_else(|_| read()) };
-        if save(&state).is_err() || asked.is_err() { continue; }
-        // the user may come back in the middle: the next app waits for tomorrow.
-        for i in state.items.iter().filter(|i| alone(i)) { if !free_now(0) { break; } let _ = update(&i.id, true); }
+        std::thread::sleep(Duration::from_secs(120));
+        if !free_now() { continue; }
+        if due(read().auto_at, super::now_ms()) {
+            let asked = { let _one = ONE.lock().unwrap_or_else(|e| e.into_inner()); check() };
+            let state = State { auto_at: tried(super::now_ms(), asked.is_ok()), ..asked.clone().unwrap_or_else(|_| read()) };
+            if save(&state).is_err() || asked.is_err() { continue; }
+        }
+        // One that ran at the check may be closed by now. The user may come back in the middle: the next app waits for the next quiet minute.
+        let mut state = read();
+        if !state.items.iter().any(|i| i.ok.is_none() && !i.held) { continue; }
+        look(&mut state.items);
+        for i in state.items.iter().filter(|i| alone(i)) { if !free_now() { break; } let _ = update(&i.id, true); }
     });
 }
 
@@ -307,9 +319,8 @@ mod tests {
         assert_eq!(held(Err("slow".into()), &before).iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), ["A.Chat"]);
         assert_eq!(held(Ok((1, String::new())), &before).len(), 1);
         assert!(held(Ok((0, "There are no pins configured.".into())), &before).is_empty());
-        let rest = Duration::from_secs(601);
         let last = tried(9 * DAY, false);
-        assert!(!due(true, last, 9 * DAY + 3500 * 1000, rest, false, false) && due(true, last, 9 * DAY + 3600 * 1000, rest, false, false));
+        assert!(!due(last, 9 * DAY + 3500 * 1000) && due(last, 9 * DAY + 3600 * 1000));
         assert_eq!(tried(9 * DAY, true), 9 * DAY);
     }
 
@@ -320,15 +331,12 @@ mod tests {
     }
 
     #[test]
-    fn updates_by_themselves_wait_for_the_switch_a_day_rest_and_power() {
-        let rest = Duration::from_secs(601);
-        assert!(due(true, 0, DAY, rest, false, false));
-        assert!(!due(false, 0, DAY, rest, false, false));
-        assert!(!due(true, 1, DAY, rest, false, false));
-        assert!(due(true, 9 * DAY, DAY, rest, false, false)); // the clock was set back
-        assert!(!due(true, 0, DAY, Duration::from_secs(599), false, false));
-        assert!(!due(true, 0, DAY, rest, true, false));
-        assert!(!due(true, 0, DAY, rest, false, true));
+    fn updates_by_themselves_wait_for_the_switch_a_quiet_minute_and_power() {
+        let rest = Duration::from_secs(60);
+        assert!(free(true, rest, false, false) && !free(false, rest, false, false));
+        assert!(!free(true, Duration::from_secs(59), false, false) && !free(true, rest, true, false) && !free(true, rest, false, true));
+        assert!(due(0, ASK_AGAIN) && !due(1, ASK_AGAIN));
+        assert!(due(9 * DAY, DAY)); // the clock was set back
     }
 
     /// Asks the real winget for its list and changes nothing: `cargo test the_real_updates_read -- --ignored --nocapture`.

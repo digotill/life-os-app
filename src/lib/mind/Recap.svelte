@@ -8,10 +8,9 @@
   import { withBirthdays } from "$lib/life/life-logic";
   import { remember } from "$lib/remember";
   import Skeleton from "$lib/ui/Skeleton.svelte";
-  import { dayLook, todos, goals, habitTicks, focusLog } from "$lib/plan";
+  import { dayLook, todos, habitTicks, focusLog } from "$lib/plan";
   import { readDay } from "$lib/today";
   import { readSessions } from "$lib/gym/gym";
-  import { journalList } from "$lib/mind/mind";
   import { all as moneyAll } from "$lib/money/money";
   import { list as history } from "$lib/media/history-api";
   import { people } from "$lib/life/life";
@@ -34,11 +33,11 @@
     let failed = false;
     const or = <T,>(p: Promise<T>, d: T) => p.catch(() => ((failed = true), d));
     const mon = plus(s, -6);
-    const [sessions, ticks, todoList, days, looks, goalList, focus, journal, txs, watched, read, played, who, photos] = await Promise.all([
+    const [sessions, ticks, todoList, days, looks, focus, txs, watched, read, played, who, photos] = await Promise.all([
       or(readSessions(), []), or(habitTicks(plus(mon, -7), s), {}), or(todos(), []),
       or(Promise.all(Array.from({ length: 7 }, (_, i) => readDay(plus(mon, i)))), []),
       or(Promise.all(Array.from({ length: 7 }, (_, i) => dayLook(plus(mon, i)))), []),
-      or(goals(), []), or(focusLog(), []), or(journalList(mon), []), or(moneyAll(), []),
+      or(focusLog(), []), or(moneyAll(), []),
       or(history("watched"), []), or(history("read"), []), or(history("played"), []), or(people(), []),
       // The saved scan only: hiding a photo takes it out of this file, so a Private one can not show.
       // shortcut: photos newer than the last visit to Photos are not in it; scan here if that bites.
@@ -46,7 +45,7 @@
     ]);
     if (s !== sunday) return;
     const photo = weekPhoto(photos?.library ?? [], s);
-    got = { week: s, photo: photo ? url(photo.thumb) : "", data: { sessions, ticks, todos: todoList, tops: days.flatMap((d, i) => d.top.map((t) => ({ ...t, date: plus(mon, i) }))), logs: looks.flatMap((l, i) => (l.done ? [{ date: plus(mon, i), done: l.done }] : [])), steps: goalList.flatMap((g) => g.steps), focus, journal, txs, watched, read, played, people: who } };
+    got = { week: s, photo: photo ? url(photo.thumb) : "", data: { sessions, ticks, todos: todoList, tops: days.flatMap((d, i) => d.top.map((t) => ({ ...t, date: plus(mon, i) }))), logs: looks.flatMap((l, i) => (l.done ? [{ date: plus(mon, i), done: l.done }] : [])), focus, txs, watched, read, played, people: who } };
     partial = failed;
   }
   /** The calendar can be slow, so it has its own place and comes when it comes. */
@@ -75,7 +74,7 @@
   const coming = $derived(sunday >= recapSunday(new Date()) ? "Next week" : "The week after");
 </script>
 
-<section class="recap rise" style="--d: 90ms" data-tell="Your week in numbers." aria-label="Your week, {span}">
+<section class="recap rise" style="--d: 90ms" aria-label="Your week, {span}">
   <h2>The week <span class="when">{span}</span></h2>
   {#if !shown || shown.big.length}
     <div class="big pane bare">
@@ -97,10 +96,10 @@
       </div>
     {/if}
     <!-- Always here, so the calendar's late answer moves nothing. -->
-    <div class="coming" data-tell="What the next week brings.">
+    <div class="coming">
       <h3>{coming}</h3>
       {#if next}
-        {#each next.events as e (e.start + e.title)}
+        {#each next.events as e, i (e.start + e.title + i)}
           {@const m = mark(e.title)}
           <p><span>{day(e.day, { weekday: "short" })}{e.all_day ? "" : ` ${fmtTime(new Date(e.start), { hour: "2-digit", minute: "2-digit" })}`}</span><b>{m.name}{m.kind === "birthday" ? "'s birthday" : ""}</b></p>
         {:else}

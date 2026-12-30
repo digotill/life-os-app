@@ -16,6 +16,16 @@ type Game = { name: string; shop: string | null; played: string };
 /** The rows of the Games page, in their order. */
 export const SHOPS = [...Object.entries(LAUNCHERS).map(([v, title]) => ({ v, title })), { v: "", title: "Other games" }];
 
+/** The time played, with what the list of apps knows of a game, such as Steam's hours: the larger one holds. Seconds; by `app`, its row there. */
+export function withUsed(times: Time[], games: { app: string; played: string }[], used: Record<string, { secs: number; week: number; last: string }>): Time[] {
+  const by = new Map(times.map((t) => [t.game, t]));
+  for (const g of games) {
+    const u = used[g.app], t = by.get(g.played);
+    if (u && u.secs >= 60 && u.last && u.secs > (t?.total ?? 0)) by.set(g.played, { ...t, game: g.played, total: u.secs, week: Math.max(t?.week ?? 0, u.week), last: u.last > (t?.last ?? "") ? u.last : t!.last });
+  }
+  return [...by.values()].sort((a, b) => b.week - a.week || b.total - a.total);
+}
+
 /** The games with the time played beside each, the one played last on top. Those with no time come after, in their own order.
     A game of a shop that is not on this computer is left out: nothing here can start it. */
 export function gamesWithTime<G extends Game>(games: G[], times: Time[]) {

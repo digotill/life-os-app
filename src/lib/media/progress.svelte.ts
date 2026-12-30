@@ -1,5 +1,5 @@
 // Where the user stopped in each file, shared by the watch and read pages. Writes go to media\progress.md.
-import { progress, setProgress } from "./library";
+import { progress, see, setProgress, unsee } from "./library";
 import { openedLast, type Prog } from "./lib-logic";
 import { ratios } from "./ratios.svelte";
 import { sameOr } from "$lib/remember";
@@ -14,11 +14,10 @@ class Store {
   async load() {
     try { this.map = sameOr(this.map, Object.fromEntries((await progress()).map((p) => [p.rel, p]))); this.problem = ""; } catch (e) { this.problem = String(e); }
   }
-  /** A film, or a whole series, that he says he has seen. One after another, so the file keeps their order. */
+  /** A film, or a whole series, that he says he has seen: on the page at once, then in the file. It gives the way back. */
   async done(rels: string[]) {
-    const left = rels.filter((rel) => !this.map[rel]?.done);
-    for (const rel of left) this.map = openedLast(this.map, { rel, pos: 0, done: true });
-    for (const rel of left) await setProgress(rel, 0, true);
+    for (const rel of rels) if (!this.map[rel]?.done) this.map = openedLast(this.map, { rel, pos: 0, done: true });
+    try { const was = await see(rels); return async () => { await unsee(was); await this.load(); }; } catch (e) { await this.load(); throw e; }
   }
   /** Updates the page at once, then the file. */
   set(rel: string, pos: number, done: boolean) {

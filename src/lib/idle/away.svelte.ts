@@ -8,8 +8,6 @@ import { focus, music } from "$lib/focus.svelte";
 import { player } from "$lib/media/own.svelte";
 import { busy } from "$lib/mind/jarvis.svelte";
 import { unsaved } from "$lib/shell/typed";
-import { morning } from "$lib/overview/morning-state.svelte";
-import { tutorial } from "$lib/tutorial/tutorial.svelte";
 import { dialogs } from "./dialogs";
 import { onPhone } from "$lib/phone";
 import type { CaptureState } from "$lib/pc/capture-logic";
@@ -30,23 +28,24 @@ const waits = () => Number(read("idle.ms")) || prefs.idleMinutes * 60_000;
 
 /** What can be seen without asking the background process. */
 const look = () => heldBy({
-  on: prefs.idle && !tutorial.on,
-  seen: document.visibilityState === "visible" && !idle.left,
+  on: prefs.idle,
+  seen: document.visibilityState === "visible" && !idle.left && document.hasFocus(),
   playing: [...document.querySelectorAll<HTMLMediaElement>("video, audio")].some((v) => !v.paused && !v.ended),
   trailer: !!document.querySelector("iframe:not([aria-hidden])"),
-  picture: !!document.querySelector(":is(body, .layers) > :is(.reader, .view, .pf, .cook)"), // a manga, a photo, a clip or a recipe over the whole window
+  picture: !!document.querySelector(":is(body, .layers) > :is(.reader, .view, .pf), [data-watched]"), // a manga, a photo or a clip over the whole window, a recipe that is being cooked
   dialog: dialogs.open > 0 || file || !!document.querySelector("dialog[open]"),
   form: !!unsaved(FORMS),
   jarvis: busy(),
   music: music.playing || player.playing, focus: focus.running,
-  morning: morning.open,
   talking: false, recording: false,
 });
+/** Some of the window shows. The web view does not know when another window covers it, Windows does (away.rs). */
+const shows = () => invoke<boolean>("window_seen").catch(() => true);
 /** The microphone of Jarvis is in this window, dictation and screen recording live in the background process. What the laptop records does not keep a phone awake. */
 const elsewhere = async () => {
   if (onPhone()) return false;
-  const [talking, capture] = await Promise.all([invoke<boolean>("dictation_recording").catch(() => false), invoke<CaptureState>("capture_state").catch(() => null)]);
-  return !!talking || !!capture?.state?.recording;
+  const [shown, talking, capture] = await Promise.all([shows(), invoke<boolean>("dictation_recording").catch(() => false), invoke<CaptureState>("capture_state").catch(() => null)]);
+  return !shown || !!talking || !!capture?.state?.recording;
 };
 
 /** Every form with typed words: the page's own, one in a panel over it, and the to-do line in the bar. Notes and the journal save themselves. */
@@ -68,11 +67,13 @@ export function open(first = "") {
   idle.screens.push(++idle.times);
   idle.open = true;
   if (!onPhone()) invoke("private_shut").catch(() => {}); // what is behind the PIN locks with it (private.rs)
+  if (!onPhone()) invoke("pet_scene", { on: true }).catch(() => {}); // the cat rests, so the scene runs smoothly
 }
 export function close(at?: { x: number; y: number }) {
   if (!idle.open) return;
   spotted.at = at;
   idle.open = false;
+  if (!onPhone()) invoke("pet_scene", { on: false }).catch(() => {});
   gone = performance.now();
   use();
 }
@@ -113,11 +114,14 @@ if (typeof window !== "undefined") {
   window.addEventListener("click", (e) => { if ((e.target as Element | null)?.matches?.("input[type=file]")) file = true; }, true);
   for (const t of ["change", "cancel"]) window.addEventListener(t, (e) => { if ((e.target as Element | null)?.matches?.("input[type=file]")) { file = false; use(); } }, true);
   document.addEventListener("visibilitychange", use);
+  for (const t of ["focus", "blur"]) window.addEventListener(t, (e) => { if (e.target === window) use(); }); // back in the app the wait begins anew
   // The screen goes dark or on, the laptop is locked or not, or it sleeps.
   if (!onPhone()) getCurrentWindow().listen<boolean>("left", (e) => { idle.left = e.payload; }).catch(() => {});
 
   let asking = false;
   setInterval(async () => {
+    // Covered by another window it goes, so he comes back to the page he left. A dark or locked screen covers nothing: then it waits (away.rs).
+    if (idle.open && !asking && !onPhone() && !idle.left && !(await shows()) && !idle.left) { close(); rest(); }
     if (idle.open || asking || !wait.due(performance.now(), waits(), !!look())) return;
     asking = true;
     const held = await elsewhere();

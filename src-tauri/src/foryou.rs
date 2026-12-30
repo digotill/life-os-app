@@ -1,6 +1,6 @@
 //! For you: shelves of things the user may like, on Media > Games, Watch and Read. Two sources fill `media\for-you.md`:
-//!   Releases, once a day, no Claude: Steam's store search (games), AniList (anime, manga) and TVmaze (series). None needs a key.
-//!   Claude's own lists, on Mondays and Thursdays or with "Fresh picks": one question with web search and nothing else.
+//!   Releases, once a day, no Claude: Steam's store list (games), AniList (anime, manga) and TVmaze (series). None needs a key.
+//!   Claude's own lists, on Mondays and Thursdays or with "Show others": one question with web search and nothing else.
 //! `media\not-for-me.md` holds the titles he refused; they never come back. Both files read and edit well by hand.
 //!   `## Games · Out this week · new · 2026-12-22` then `- Hades II · game · 2025-09-25 · Very positive · https://store.steampowered.com/app/1145350/`
 //! Everything from the web and from Claude is data: parsed here, cut to size, and each title is looked up before it shows.
@@ -126,7 +126,7 @@ fn search_link(title: &str, kind: &str) -> String {
 fn dir() -> PathBuf { root().join("media") }
 fn file() -> PathBuf { dir().join("for-you.md") }
 fn refused_file() -> PathBuf { dir().join("not-for-me.md") }
-fn ymd(s: &str) -> Option<NaiveDate> { NaiveDate::parse_from_str(s.trim(), "%Y-%m-%d").ok() }
+fn ymd(s: &str) -> Option<NaiveDate> { NaiveDate::parse_from_str(s.trim(), "%Y-%m-%d").ok().filter(crate::notes::real) }
 
 pub fn parse(text: &str) -> Book {
     let mut b = Book::default();
@@ -260,6 +260,29 @@ fn add_owned(known: &mut [Known; 3], lib: &Path) {
     }
 }
 
+/// Whether an anime is one he plans, watched or has here (Watch > Airing today). It stays on this PC.
+pub(crate) fn his_anime() -> impl Fn(&str) -> bool {
+    let mut known = taste(&dir()).map(|t| t.1).unwrap_or_default();
+    add_owned(&mut known, &media_dir());
+    let [_, watch, _] = known;
+    move |name| watch.has(name)
+}
+
+/// For the rows without an end (endless.rs): the titles of a page he gave 4 or 5 stars, with their kind, and whether he knows, plans, has or refused one.
+pub(crate) fn his(page: &str) -> R<(Vec<(String, String)>, impl Fn(&str) -> bool + use<>)> {
+    let (t, mut known) = taste(&dir())?;
+    add_owned(&mut known, &media_dir());
+    let k = std::mem::take(&mut known[page_index(page)]);
+    Ok((t.done.into_iter().filter(|x| x.stars >= 4 && page_of(&x.kind) == PAGES.iter().find(|p| **p == page).copied()).map(|x| (x.title, x.kind)).collect(), move |name: &str| k.has(name)))
+}
+
+/// For Discover (discover.rs), which stays on this PC with it: the games he played with his stars, what he planned, and all names to leave out.
+pub(crate) fn his_games() -> R<(Vec<(String, u8)>, Vec<String>, HashSet<String>)> {
+    let (t, [known, ..]) = taste(&dir())?;
+    let game = |l: Vec<Told>| l.into_iter().filter(|x| x.kind == "game").map(|x| (x.title, x.stars)).collect::<Vec<_>>();
+    Ok((game(t.done), game(t.planned).into_iter().map(|x| x.0).collect(), known.names))
+}
+
 fn page_index(page: &str) -> usize { PAGES.iter().position(|p| *p == page).unwrap_or(0) }
 
 /// A shelf from candidates (each with the other names of its title): no known title, none twice, at most 12. None under 6.
@@ -328,36 +351,59 @@ fn web(name: &str, gap: u64, go: impl FnOnce() -> Result<ureq::http::Response<ur
     res.body_mut().with_config().limit(20 << 20).read_to_string().map_err(|e| format!("{name}: {e}"))
 }
 
-// Steam's store search, as its own search page asks it. It has no written limit for this address, so: 2 requests a day, and one in 2 s while Claude's titles are checked.
-fn steam(name: &str, ask: &[(&str, &str)]) -> R<Vec<Game>> {
-    let t = web(name, 2000, || AGENT.get("https://store.steampowered.com/search/results/").query_pairs(ask.iter().copied()).query("infinite", "1").query("start", "0")
-        .query("category1", "998").query("cc", "gb").query("l", "english").header("User-Agent", UA).call())?;
-    steam_rows(&t)
+// Steam's store list for programs, no key. It names no limit for this address, so: a few questions a day, and one in 2 s while Claude's titles are checked.
+/// The orders of Steam's lists. Their numbers stand nowhere: found by laying each beside the list of the shop itself (29 Dec 2026).
+pub(crate) const SOLD: u32 = 10;
+pub(crate) const TALKED: u32 = 20;
+pub(crate) const LIKED: u32 = 21;
+pub(crate) const WISHED: u32 = 23;
+pub(crate) const STEAM_LIST: &str = "https://api.steampowered.com/IStoreQueryService/Query/v1/";
+
+/// The question for 100 games in this order. `only` is what they must be, as `{"released_only":true}`.
+pub(crate) fn steam_ask(sort: u32, only: Value, start: u32, cc: &str) -> String {
+    let mut filters = json!({ "type_filters": { "include_games": true } });
+    if let (Some(f), Value::Object(o)) = (filters.as_object_mut(), only) { f.extend(o); }
+    json!({ "query": { "start": start, "count": 100, "sort": sort, "filters": filters }, "context": steam_here(cc), "data_request": steam_facts() }).to_string()
+}
+fn steam_here(cc: &str) -> Value { json!({ "language": "english", "country_code": cc.to_uppercase() }) }
+fn steam_facts() -> Value { json!({ "include_release": true, "include_reviews": true, "include_tag_count": 20 }) }
+
+fn steam(name: &str, url: &str, ask: &str) -> R<Vec<Game>> { steam_rows(&web(name, 2000, || AGENT.get(url).query("input_json", ask).header("User-Agent", UA).call())?) }
+/// The games people talk about now that came out in the last `days`, the newest first. Three pages, as old games stand among them.
+pub(crate) fn steam_new(today: NaiveDate, days: i64, mut page: impl FnMut(&str) -> R<Vec<Game>>, cc: &str) -> R<Vec<Game>> {
+    let (mut all, mut had) = (vec![], HashSet::new());
+    for start in [0, 100, 200] {
+        match page(&steam_ask(TALKED, json!({ "released_only": true }), start, cc)) {
+            Ok(l) => all.extend(l.into_iter().filter(|g| g.date.is_some_and(|d| d <= today && (today - d).num_days() <= days) && had.insert(g.id.clone()))),
+            Err(e) if start == 0 => return Err(e),
+            Err(_) => break,
+        }
+    }
+    all.sort_by_key(|g| std::cmp::Reverse(g.date));
+    Ok(all)
+}
+fn steam_find(title: &str) -> R<Vec<Game>> {
+    let ask = json!({ "search_term": title, "max_results": 25, "filters": { "type_filters": { "include_games": true } }, "context": steam_here("gb"), "data_request": steam_facts() });
+    steam("steam-find.json", "https://api.steampowered.com/IStoreQueryService/SearchSuggestions/v1/", &ask.to_string())
 }
 
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) struct Game { pub id: String, pub name: String, pub date: Option<NaiveDate>, review: String, pub adult: bool, /** how many people wrote a review: a big game has many */ pub reviews: u64, /** the per cent off, 0 at the full price */ pub off: u32, pub price: String, pub was: String }
+pub(crate) struct Game { pub id: String, pub name: String, pub date: Option<NaiveDate>, review: String, pub adult: bool }
 
-fn between<'a>(s: &'a str, a: &str, b: &str) -> &'a str { s.split_once(a).and_then(|(_, r)| r.split_once(b)).map_or("", |(m, _)| m.trim()) }
-
-pub(crate) fn steam_rows(json: &str) -> R<Vec<Game>> {
-    let v: Value = serde_json::from_str(json).map_err(|_| "Steam gave no list")?;
-    let html = v["results_html"].as_str().ok_or("Steam gave no list")?;
-    let has = |list: &str, ids: &[&str]| list.split(',').any(|x| ids.contains(&x.trim()));
-    if !html.contains("data-ds-appid") { return Err("Steam gave an empty list".into()); } // or the shelves of last time would go
-    Ok(html.split("<a href=\"").skip(1).filter_map(|r| {
-        let id = between(r, "data-ds-appid=\"", "\"").to_string();
-        let name = clean(&covers::unescape(between(r, "<span class=\"title\">", "</span>")), NAME);
-        if name.is_empty() || id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) { return None; }
+pub(crate) fn steam_rows(text: &str) -> R<Vec<Game>> {
+    let v: Value = serde_json::from_str(text).map_err(|_| "Steam gave no list")?;
+    let list = v["response"]["store_items"].as_array().ok_or("Steam gave an empty list")?; // or the shelves of last time would go
+    let has = |l: &Value, ids: &[u64]| l.as_array().is_some_and(|l| l.iter().filter_map(Value::as_u64).any(|n| ids.contains(&n)));
+    Ok(list.iter().filter_map(|g| {
+        let (id, name, r) = (g["appid"].as_u64().filter(|n| *n > 0)?, clean(g["name"].as_str()?, NAME), &g["release"]);
+        if name.is_empty() { return None; }
+        // a game to come can have only a month or a year: then the day that stands there is made up
+        let real = g["is_coming_soon"] != true && r["is_coming_soon"] != true || r["coming_soon_display"] == "date_full";
         Some(Game {
-            date: NaiveDate::parse_from_str(between(r, "search_released responsive_secondrow\">", "</div>"), "%d %b, %Y").ok(),
-            review: between(r, "data-tooltip-html=\"", "&lt;br").to_string(),
+            id: id.to_string(), name, date: crate::discover::day(&r["steam_release_date"]).filter(|_| real),
+            review: g["reviews"]["summary_filtered"]["review_score_label"].as_str().unwrap_or("").into(),
             // Steam's own marks: adult only or frequent sexual content; then its tags NSFW and Hentai
-            reviews: between(r, "% of the ", " user reviews").replace(',', "").parse().unwrap_or(0),
-            off: between(r, "data-discount=\"", "\"").parse().ok().filter(|o| *o <= 100).unwrap_or(0),
-            price: clean(&covers::unescape(between(r, "discount_final_price\">", "</div>")), 20), was: clean(&covers::unescape(between(r, "discount_original_price\">", "</div>")), 20),
-            adult: has(between(r, "data-ds-descids=\"[", "]"), &["3", "4"]) || has(between(r, "data-ds-tagids=\"[", "]"), &["24904", "9130"]),
-            id, name,
+            adult: has(&g["content_descriptorids"], &[3, 4]) || has(&g["tagids"], &[24904, 9130]),
         })
     }).collect())
 }
@@ -418,7 +464,7 @@ fn releases(book: &Book, known: &[Known; 3], today: NaiveDate) -> R<Vec<List>> {
     let mut used: HashSet<String> = book.lists.iter().filter(|l| l.from == "claude").flat_map(|l| l.picks.iter().map(|p| format!("{}/{}", l.page, norm(&p.title)))).collect();
     let mut add = |page: &str, title: &str, all| out.extend(shelf(page, title, "new", today, all, known, &mut used));
     let clean_games = |v: Vec<Game>| v.iter().filter(|g| !g.adult).map(game_pick).collect::<Vec<_>>();
-    match steam("steam-new.json", &[("filter", "popularnew"), ("sort_by", "Released_DESC"), ("count", "50")]).and_then(|a| Ok((a, steam("steam-soon.json", &[("filter", "popularcomingsoon"), ("count", "100")])?))) {
+    match steam_new(today, 31, |ask| steam("steam-new.json", STEAM_LIST, ask), "gb").and_then(|a| Ok((a, steam("steam-soon.json", STEAM_LIST, &steam_ask(TALKED, json!({ "coming_soon_only": true }), 0, "gb"))?))) {
         Ok((new, soon)) => {
             let new = clean_games(new);
             let week = recent(new.clone(), today, 7);
@@ -534,7 +580,7 @@ fn check(lists: Vec<List>, known: &[Known; 3]) -> Vec<List> {
         l.picks = l.picks.into_iter().filter(|p| !k.has(&p.title)).filter_map(|p| {
             let want = norm(&p.title);
             let (mut found, names) = match p.kind.as_str() {
-                "game" => steam("steam-find.json", &[("term", p.title.as_str()), ("count", "25")]).ok()?.iter().find(|g| norm(&g.name) == want && !g.adult).map(game_pick)?,
+                "game" => steam_find(&p.title).ok()?.iter().find(|g| norm(&g.name) == want && !g.adult).map(game_pick)?,
                 "anime" | "manga" => {
                     let hits: Vec<_> = ani.iter().filter(|((kind, t), _)| *kind == p.kind && *t == p.title).flat_map(|(_, v)| ani_list(v, &p.kind)).collect();
                     // its own name first: an advert can carry a famous film's name as a synonym
@@ -657,7 +703,7 @@ fn told(mut s: Status, now: i64, running: bool) -> Status {
     let age = now - s.at;
     // the button writes "Starting" before a process takes the question up, which may take a moment
     if s.busy && (age > 720 || (!running && (s.step != "Starting" || age > 180))) {
-        s = Status { problem: "Picking stopped before the end. Press Fresh picks to try again.".into(), at: s.at, ..Status::default() };
+        s = Status { problem: "Picking stopped before the end. Press Show others to try again.".into(), at: s.at, ..Status::default() };
     }
     if age > 3600 { s.new = None; }
     s
@@ -673,7 +719,7 @@ fn added(old: &HashSet<(usize, String)>, b: &Book) -> [usize; 3] {
 
 fn claude_on() -> bool { crate::settings::sends("foryou_claude") }
 
-/// Fetches what is due and saves it; the new titles per page, or None when nothing was due. `asked` is the Fresh picks button, which does not wait for Monday or Thursday.
+/// Fetches what is due and saves it; the new titles per page, or None when nothing was due. `asked` is the Show others button, which does not wait for Monday or Thursday.
 fn run(asked: bool) -> R<Option<[usize; 3]>> {
     let today = Local::now().date_naive();
     let mut book = parse(&read(&file())?);
@@ -737,15 +783,18 @@ const ASK: &str = "Local\\LifeOSDesktop.ForYou\0"; // set by the page's button
 const PLAYING: &str = "Local\\LifeOSDesktop.Playing\0"; // there while a video plays in the window
 const PICKING: &str = "Local\\LifeOSDesktop.Picking\0"; // there while a run goes on; it goes with its process, also after a crash
 
+/// The name of an event in this process. A test copy has names of its own: a scene in its window sent the cat of the real one away.
+fn named(name: &str, test: bool) -> String { if test { format!("{}.Test\0", name.trim_end_matches('\0')) } else { name.into() } }
+
 /// A named Windows event: made here, or None when `make` is false and no process has it.
 pub(crate) fn event(name: &str, make: bool) -> Option<windows_sys::Win32::Foundation::HANDLE> {
     use windows_sys::Win32::System::Threading::{CreateEventW, OpenEventW};
-    let n: Vec<u16> = name.encode_utf16().collect();
+    let n: Vec<u16> = named(name, crate::apps::PRETEND.load(Relaxed)).encode_utf16().collect();
     // 0x0010_0002: SYNCHRONIZE and EVENT_MODIFY_STATE
     let h = unsafe { if make { CreateEventW(std::ptr::null(), 0, 0, n.as_ptr()) } else { OpenEventW(0x0010_0002, 0, n.as_ptr()) } };
     (!h.is_null()).then_some(h)
 }
-fn there(name: &str) -> bool { event(name, false).is_some_and(|h| unsafe { windows_sys::Win32::Foundation::CloseHandle(h) != 0 }) }
+pub(crate) fn there(name: &str) -> bool { event(name, false).is_some_and(|h| unsafe { windows_sys::Win32::Foundation::CloseHandle(h) != 0 }) }
 
 /// A video plays in the window.
 pub(crate) fn playing() -> bool { there(PLAYING) }
@@ -785,7 +834,7 @@ pub(crate) fn steam_slugs() -> HashSet<String> {
 }
 
 /// The page's slug of a title (cover-logic.ts).
-fn slug(title: &str) -> String {
+pub(crate) fn slug(title: &str) -> String {
     let s = title.trim().to_lowercase().chars().map(|c| if c.is_alphanumeric() { c } else { ' ' }).collect::<String>().split_whitespace().collect::<Vec<_>>().join("-");
     s.chars().take(80).collect::<String>().trim_end_matches('-').to_string()
 }
@@ -833,7 +882,7 @@ pub fn foryou_refuse(title: String, kind: String, back: bool) -> R<()> {
     write_atomic(&refused_file(), &if back { allow_again(&old, &title, &kind) } else { refuse(&old, &title, &kind)? })
 }
 
-/// Fresh picks. The background process does it; with none, this window does.
+/// Show others. The background process does it; with none, this window does.
 #[tauri::command(async)]
 pub fn foryou_fresh() -> R<()> {
     if foryou_status().busy { return Ok(()); }
@@ -865,6 +914,11 @@ pub fn foryou_playing(on: bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_test_copy_never_speaks_to_the_real_one() {
+        assert!(named(PLAYING, false) == PLAYING && named(PLAYING, true) == "Local\\LifeOSDesktop.Playing.Test\0");
+    }
 
     fn d(s: &str) -> NaiveDate { ymd(s).unwrap() }
     fn p(title: &str, date: &str) -> (Pick, Vec<String>) { (Pick { title: title.into(), kind: "game".into(), date: ymd(date), ..Pick::default() }, vec![]) }
@@ -1054,15 +1108,22 @@ mod tests {
 
     #[test]
     fn public_answers_are_read_without_adult_titles() {
-        let row = |id: &str, name: &str, day: &str, desc: &str, tags: &str| format!("<a href=\"x\" data-ds-appid=\"{id}\" data-ds-tagids=\"[{tags}]\" data-ds-descids=\"[{desc}]\"><span class=\"title\">{name}</span><div class=\"search_released responsive_secondrow\">\n {day}  </div><span data-tooltip-html=\"Very Positive&lt;br&gt;9%\">");
-        let html = [row("10", "Blood &amp; Bourbon\u{2122}", "8 Dec, 2026", "2,5", "1"), row("11", "Bad", "8 Dec, 2026", "3,5", "1"), row("12", "Worse", "", "", "19,9130"), row("1,2", "A bundle", "", "", ""), row("13", "Later", "2027", "", "")].concat();
-        let g = steam_rows(&json!({ "results_html": html }).to_string()).unwrap();
-        assert_eq!(g.iter().map(|g| (g.name.as_str(), g.adult, g.date)).collect::<Vec<_>>(), [("Blood & Bourbon", false, Some(d("2026-12-08"))), ("Bad", true, Some(d("2026-12-08"))), ("Worse", true, None), ("Later", false, None)]);
+        let row = |id: u64, name: &str, at: i64, desc: &[u64], tags: &[u64], soon: &str| json!({ "appid": id, "name": name, "tagids": tags, "content_descriptorids": desc, "is_coming_soon": !soon.is_empty(), "release": { "steam_release_date": at, "coming_soon_display": soon },
+            "reviews": { "summary_filtered": { "review_score_label": "Very Positive" } } });
+        let noon = |s: &str| d(s).and_hms_opt(12, 0, 0).unwrap().and_utc().timestamp();
+        let list = |l: Vec<Value>| json!({ "response": { "store_items": l } }).to_string();
+        let g = steam_rows(&list(vec![row(10, "Blood & Bourbon\u{2122}", noon("2026-12-08"), &[2, 5], &[1], ""), row(11, "Bad", noon("2026-12-08"), &[3, 5], &[1], ""), row(12, "Worse", 0, &[], &[19, 9130], ""), row(0, "No number", 0, &[], &[], ""),
+            row(13, "Later", noon("2027-12-31"), &[], &[], "date_year"), row(14, "On a day", noon("2027-01-12"), &[], &[], "date_full")])).unwrap();
+        assert_eq!(g.iter().map(|g| (g.name.as_str(), g.adult, g.date)).collect::<Vec<_>>(), [("Blood & Bourbon", false, Some(d("2026-12-08"))), ("Bad", true, Some(d("2026-12-08"))), ("Worse", true, None), ("Later", false, None), ("On a day", false, Some(d("2027-01-12")))]);
         assert_eq!((game_pick(&g[0]).0.why.as_str(), game_pick(&g[0]).0.link.as_str()), ("Very positive", "https://store.steampowered.com/app/10/"));
-        let sale = row("14", "Cheap", "", "", "").replace("9%\">", "94% of the 1,204,331 user reviews\"></span><div data-price-final=\"1499\" data-discount=\"75\"><div class=\"discount_original_price\">£59.99</div><div class=\"discount_final_price\">£14.99</div></div>");
-        let c = &steam_rows(&json!({ "results_html": sale }).to_string()).unwrap()[0];
-        assert_eq!((c.reviews, c.off, c.price.as_str(), c.was.as_str(), g[0].reviews, g[0].off), (1_204_331, 75, "£14.99", "£59.99", 0, 0));
-        assert!(steam_rows("<html>busy").is_err() && steam_rows(r#"{"results_html":"\n"}"#).is_err());
+        assert!(steam_rows("<html>busy").is_err() && steam_rows(r#"{"response":{}}"#).is_err());
+        let ask: Value = serde_json::from_str(&steam_ask(SOLD, json!({ "released_only": true }), 100, "gb")).unwrap();
+        assert_eq!((&ask["query"]["filters"], &ask["query"]["start"], &ask["context"]["country_code"]), (&json!({ "type_filters": { "include_games": true }, "released_only": true }), &json!(100), &json!("GB")));
+        // the newest first, no old ones, and a later page that fails takes nothing away
+        let page = |n: usize| if n == 1 { steam_rows(&list(vec![row(1, "Old", noon("2019-01-01"), &[], &[], ""), row(2, "Week", noon("2026-12-15"), &[], &[], ""), row(3, "Day", noon("2026-12-21"), &[], &[], "")])) } else { Err("busy".into()) };
+        let mut n = 0;
+        assert_eq!(steam_new(d("2026-12-22"), 31, |_| { n += 1; page(n) }, "gb").unwrap().iter().map(|g| g.name.as_str()).collect::<Vec<_>>(), ["Day", "Week"]);
+        assert!(steam_new(d("2026-12-22"), 31, |_| Err("busy".into()), "gb").is_err());
         let m = |adult: bool, yt: &str| json!({ "title": { "english": null, "romaji": "Dandadan" }, "synonyms": ["DAN DA DAN"], "startDate": { "year": 2027, "month": 1, "day": null }, "genres": ["Action", "Comedy", "Drama"], "isAdult": adult, "siteUrl": "https://anilist.co/anime/1", "trailer": { "id": yt, "site": "youtube" } });
         let (p, names) = ani_pick(&m(false, "p15JWZsi3Ao"), "anime").unwrap();
         assert_eq!((p.title.as_str(), p.why.as_str(), p.date, p.link.as_str(), names.len()), ("Dandadan", "Action, Comedy", None, "https://www.youtube.com/watch?v=p15JWZsi3Ao", 2));

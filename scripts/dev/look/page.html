@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Are these right?</title>
+<style>
+  :root { color-scheme: light dark; --bg: light-dark(#fcf2e4, #14100c); --card: light-dark(#fff8ee, #221b14); --ink: light-dark(#2b1116, #f7ece0); --soft: light-dark(#75565b, #bfa99a); --hot: light-dark(#5c1a2b, #f4a3b1); --on: light-dark(#fff, #2b1116); --bad: light-dark(#b3261e, #ff8a80); }
+  * { box-sizing: border-box; } body { margin: 0; padding: 32px 32px 120px; background: var(--bg); color: var(--ink); font: 17px/1.45 system-ui, sans-serif; }
+  main { max-width: 1240px; margin: auto; } h1 { margin: 0; font-size: 32px; } h2 { margin: 44px 0 4px; font-size: 24px; } p { margin: 6px 0 0; color: var(--soft); }
+  section { margin-top: 16px; padding: 18px 20px 20px; border-radius: 22px; background: var(--card); } section.seen { opacity: .62; }
+  .head { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; } h3 { flex: 1; margin: 0; font-size: 19px; }
+  .pics { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; } .things .pics { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+  button { border: 0; font: inherit; color: inherit; cursor: pointer; } button:focus-visible { outline: 3px solid var(--hot); outline-offset: 2px; }
+  .pic { position: relative; padding: 0; aspect-ratio: 1; border-radius: 14px; overflow: hidden; background: color-mix(in srgb, var(--ink) 10%, transparent); }
+  .pic img, .two img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .pic.wrong { box-shadow: 0 0 0 4px var(--bad); } .pic.wrong img { opacity: .35; } .pic.wrong::after { content: "Wrong"; position: absolute; inset: 0; display: grid; place-items: center; font-weight: 700; color: var(--bad); }
+  .btn { min-height: 44px; padding: 6px 18px; border-radius: 999px; font-weight: 650; background: color-mix(in srgb, var(--ink) 9%, transparent); } .btn.on { background: var(--hot); color: var(--on); }
+  .two { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; } .two img { width: 96px; height: 96px; border-radius: 14px; } .two i { width: 28px; text-align: center; font-style: normal; color: var(--soft); } .two .ask { display: flex; gap: 8px; margin-left: auto; }
+  footer { position: fixed; inset: auto 0 0; padding: 14px 32px; display: flex; gap: 18px; align-items: center; justify-content: center; background: var(--card); box-shadow: 0 -4px 24px rgb(0 0 0 / .14); }
+</style>
+<main><h1>Are these right?</h1><p>Press a picture that is wrong. Press it again if it was right. Then press "Looked at it" and go on.</p><div id="all"></div></main>
+<footer><span id="far" role="status"></span></footer>
+<script type="module">
+  const el = (t, c, ...x) => { const e = document.createElement(t); if (c) e.className = c; e.append(...x); return e; };
+  const pic = (f, alt) => Object.assign(el("img"), { src: "/pic/" + f.split(/[\\/]/).map(encodeURIComponent).join("/"), alt, loading: "lazy", draggable: false });
+  const { sets, marks } = await (await fetch("/groups")).json(), far = document.getElementById("far");
+  let turn = Promise.resolve();
+  const all = sets.flatMap((s) => [...s.groups.map((g) => () => marks[s.kind]?.[g.id]?.seen), ...(s.pairs ?? []).map((p) => () => marks[s.kind]?.pairs?.[p.id])]);
+  const say = () => { const n = all.filter((f) => f()).length; far.textContent = n === all.length ? "All done. Everything is saved, you can close this page." : `${n} of ${all.length} looked at. It saves by itself.`; };
+  // One after the other, so an older mark never lands on a newer one.
+  const save = () => { const body = JSON.stringify(marks); turn = turn.then(() => fetch("/marks", { method: "POST", body })).then((r) => { if (!r.ok) throw 0; say(); }).catch(() => { far.textContent = "This was not saved. Is the small program still running?"; }); };
+  for (const s of sets) {
+    const m = (marks[s.kind] ??= {}), faces = s.kind === "faces", box = el("div", s.kind);
+    box.append(el("h2", "", faces ? "Faces" : "Photo groups"), el("p", "", faces ? "Each box should be one person." : "Each box should show what its name says."));
+    s.groups.forEach((g, i) => {
+      const at = (m[g.id] ??= { seen: false, wrong: [] }), done = el("button", "btn"), card = el("section", "", el("div", "head", el("h3", "", faces ? `Person ${i + 1}` : g.title), done), el("div", "pics", ...g.photos.map((p) => {
+        const b = el("button", "pic", pic(p.file, "")), show = () => { const w = at.wrong.includes(p.id); b.classList.toggle("wrong", w); b.setAttribute("aria-pressed", w); b.setAttribute("aria-label", "Picture, wrong"); };
+        b.onclick = () => { at.wrong = at.wrong.includes(p.id) ? at.wrong.filter((x) => x !== p.id) : [...at.wrong, p.id]; show(); save(); }; show(); return b; })));
+      const show = () => { card.classList.toggle("seen", at.seen); done.classList.toggle("on", !at.seen); done.textContent = at.seen ? "Look again" : "Looked at it"; };
+      done.onclick = () => { at.seen = !at.seen; show(); save(); if (at.seen) card.nextElementSibling?.scrollIntoView({ behavior: "smooth", block: "center" }); }; show(); box.append(card);
+    });
+    if (s.pairs?.length) {
+      const told = (m.pairs ??= {});
+      box.append(el("h2", "", "Left and right: the same person?"));
+      for (const p of s.pairs) {
+        const bs = [["same", "Same person"], ["other", "Two people"], ["unsure", "Not sure"]].map(([v, t]) => { const b = el("button", "btn", t); b.onclick = () => { told[p.id] = v; show(); save(); }; return [v, b]; });
+        const card = el("section", "", el("div", "two", ...p.a.map((f) => pic(f, "")), el("i", "", "and"), ...p.b.map((f) => pic(f, "")), el("span", "ask", ...bs.map((b) => b[1]))));
+        const show = () => { for (const [v, b] of bs) b.classList.toggle("on", told[p.id] === v); }; show(); box.append(card);
+      }
+    }
+    document.getElementById("all").append(box);
+  }
+  say();
+</script>
+</html>

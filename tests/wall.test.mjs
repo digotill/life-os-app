@@ -9,14 +9,15 @@ const flat = (v, n = 400) => ({ px: Array(n * 3).fill(v), mid: v / 255 }), PLAIN
 test("every wallpaper has its picture in light and dark, and the lit ones their light", () => {
   for (const id of w.SMALL) for (const s of ["d", "l"]) assert.ok(existsSync(`static/wall/${id}-${s}.webp`), id + s);
   for (const x of w.WALLS.filter((x) => "lit" in x)) assert.ok(existsSync(`static/wall/${x.id}-m.webp`), x.id);
-  assert.equal(w.SMALL.length, 12);
+  assert.equal(w.SMALL.length, 6);
 });
 
 test("what a settings file says of the look is held in its bounds, and an old file gets the calm start", () => {
   assert.deepEqual(w.tuneOf(undefined), w.FRESH);
   assert.deepEqual(w.tuneOf({ bright: 99, contrast: -99, shine: "x" }), { bright: 20, contrast: -20, shine: 100 });
-  assert.deepEqual(Object.keys(w.tunesOf({ "dry-earth": { bright: 3 }, gone: {} })), ["dry-earth"]);
-  assert.deepEqual([w.edgesOf(undefined), w.clearOf(undefined), w.glassOf("mica"), w.backgroundOf("animals")], [0, 50, "frosted", "tint"]);
+  assert.deepEqual(Object.keys(w.tunesOf({ "red-and-gold": { bright: 3 }, "dry-earth": {} })), ["red-and-gold"]);
+  assert.deepEqual(["rain-window", "own", "nothing"].map(w.backgroundOf), ["black-cliff", "own", "plain"], "a picture that went leads to the favourite");
+  assert.deepEqual([w.edgesOf(undefined).dark, w.clearOf(undefined), w.glassOf("mica"), w.backgroundOf("animals")], [30, 50, "frosted", "tint"]);
 });
 
 test("the veil is thin on a calm picture, thick on a harsh one, and never leaves words on a bright spot at night", () => {
@@ -39,4 +40,12 @@ test("contrast turns around the middle of the picture, and the filters say the s
 test("the light of a picture is taken as it is: its two looks are two files, and app.html knows the flat names", () => {
   const html = readFileSync("src/app.html", "utf8");
   for (const x of w.WALLS.filter((x) => "flat" in x && x.id !== "plain")) assert.ok(html.includes(x.id), x.id);
+});
+
+test("the dark edges have a number for each look, and an old single one goes on in the dark", () => {
+  const start = { dark: 30, light: 0 };
+  for (const v of [undefined, null, 0, "40", {}]) assert.deepEqual(w.edgesOf(v), start, JSON.stringify(v));
+  assert.deepEqual(w.edgesOf(45), { dark: 45, light: 0 });
+  assert.deepEqual(w.edgesOf({ dark: 0, light: 12 }), { dark: 0, light: 12 }, "a 0 that was chosen stays");
+  assert.deepEqual(w.edgesOf({ light: 12 }), { dark: 30, light: 12 });
 });

@@ -4,7 +4,7 @@
 //!   [spelling]    words that get no red line
 //!   [words], [prioritise], [commands]   his own lines for speech, as in the start list
 //!   [removed]     `section: line`, what he took out. It keeps a line of the start list, or of the old list on another computer, from coming back
-//!   [taken over]  the computers whose old list was read. Before 2026-12-26 his lines stood in `dictation/words.txt` of the code.
+//!   [taken over]  the computers whose old list was read. Before that the lines stood in `dictation/words.txt` of the code.
 //! The old list is only read. When one of the files cannot be read right now nothing is written, and the next look tries again.
 
 use super::text::{self, TYPING};

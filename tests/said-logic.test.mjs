@@ -56,4 +56,6 @@ test("seasons are a choice from two on, and a long list builds what is in view",
   assert.deepEqual(rowsIn(1000, -500, 900, 50), [0, 14]);
   assert.deepEqual(rowsIn(1000, 20000, 900, 50), [394, 424]);
   assert.deepEqual(rowsIn(1000, 90000, 900, 50), [999, 1000]);
+  assert.deepEqual(rowsIn(25, 0, 200, 50, 4), [0, 25]); // 100 in rows of four: all of them
+  assert.deepEqual(rowsIn(250, 5000, 200, 50, 4), [94, 110]);
 });

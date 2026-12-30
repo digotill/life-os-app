@@ -5,7 +5,7 @@
   let { label, title, side, children }: { label: string; title: string; side?: Snippet; children?: Snippet } = $props();
 </script>
 
-<section class="card lead fill rise" data-tell="What comes now; start it or tick it here." data-real="A tick is saved in your real file.">
+<section class="card lead fill rise">
   <div class="say">
     <p class="label">{label}</p>
     <h2 class="serif-i">{title}</h2>

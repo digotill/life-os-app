@@ -1,4 +1,4 @@
-//! Settings > Data: a backup of the Life OS folder as one zip in a folder you pick, and a health check that
+//! Settings > General: a backup of the Life OS folder as one zip in a folder you pick, made once a day by itself, and a health check that
 //! finds OneDrive conflict copies, files that can't be read and leftover temp files. Fixes go through the bin.
 
 use crate::library::{text, trash_move};
@@ -71,12 +71,14 @@ pub fn backup_in(root: &Path, dir: &Path, stamp: &str) -> R<Backup> {
 }
 
 /// The newest backup in `dir`, if any.
-pub fn last_in(dir: &Path) -> Option<Backup> {
-    fs::read_dir(dir).ok()?.flatten().filter_map(|e| {
+pub fn last_in(dir: &Path) -> Option<Backup> { made_in(dir).max_by_key(|b| b.at) }
+
+fn made_in(dir: &Path) -> impl Iterator<Item = Backup> {
+    fs::read_dir(dir).into_iter().flatten().flatten().filter_map(|e| {
         let n = e.file_name().to_string_lossy().into_owned();
         let md = e.metadata().ok().filter(|m| m.is_file())?;
         (n.starts_with(NAME) && n.ends_with(".zip")).then(|| Backup { path: text(&e.path()), size: md.len(), at: md.modified().map_or(0, ms), files: 0 })
-    }).max_by_key(|b| b.at)
+    })
 }
 
 /// Where backups go until you pick a folder: next to OneDrive, not in it, so one sync slip can't take both.
@@ -85,17 +87,26 @@ fn default_dir() -> PathBuf { PathBuf::from(std::env::var("USERPROFILE").unwrap_
 fn dir_or_default(dir: Option<String>) -> PathBuf { dir.filter(|d| !d.trim().is_empty()).map(PathBuf::from).unwrap_or_else(default_dir) }
 
 #[derive(Serialize)]
-pub struct BackupInfo { pub dir: String, pub last: Option<Backup> }
+pub struct BackupInfo {
+    pub dir: String,
+    pub last: Option<Backup>,
+    /// Since when the one of the day does not work, 0 while it does, and why.
+    pub failed: u64,
+    pub why: String,
+}
 
 #[tauri::command(async)]
 pub fn backup_info(dir: Option<String>) -> BackupInfo {
     let d = dir_or_default(dir);
-    BackupInfo { last: last_in(&d), dir: d.to_string_lossy().into_owned() }
+    let day = Daily::read(&daily_path());
+    BackupInfo { last: last_in(&d), dir: d.to_string_lossy().into_owned(), failed: day.failed, why: day.why }
 }
 
 #[tauri::command(async)]
 pub fn backup_now(dir: Option<String>) -> R<Backup> {
-    backup_in(&root(), &dir_or_default(dir), &chrono::Local::now().format("%Y-%m-%d %H%M").to_string())
+    let b = backup_in(&root(), &dir_or_default(dir), &chrono::Local::now().format("%Y-%m-%d %H%M").to_string())?;
+    Daily { failed: 0, why: String::new(), ..Daily::read(&daily_path()) }.write(&daily_path());
+    Ok(b)
 }
 
 /// The Windows folder picker, over the window. None when you cancel.
@@ -103,6 +114,134 @@ pub fn backup_now(dir: Option<String>) -> R<Backup> {
 pub fn backup_pick(window: tauri::WebviewWindow) -> R<Option<String>> {
     let got = crate::picker::pick(&window, crate::picker::Pick { folders: true, many: false, title: "Where should backups go?", types: &[] })?;
     Ok(got.into_iter().next().map(|p| p.to_string_lossy().into_owned()))
+}
+
+// ---- The backup of the day, in the background process ----
+
+/// The end of a name that Life OS gave by itself. Only such a file is ever deleted: one made by hand has another end and stays.
+const AUTO: &str = " auto.zip";
+/// Under this much free room there is none.
+const ROOM: u64 = 5 << 30;
+/// Nobody saves for this long: no half of two changes gets in.
+const QUIET: Duration = Duration::from_secs(600);
+
+/// What the last days brought, in `LifeOSDesktop\backup.json` on this PC.
+#[derive(Serialize, serde::Deserialize, Default, Clone, Debug, PartialEq)]
+#[serde(default)]
+struct Daily {
+    /// The day of the last try that is done with: a backup, or nothing new to keep.
+    done: String,
+    /// The first try in a row that did not work, 0 when the last one did, and why.
+    failed: u64,
+    why: String,
+    /// It was said that the disk is full, and there was no room since.
+    said_full: bool,
+}
+
+fn daily_path() -> PathBuf { PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join(r"LifeOSDesktop\backup.json") }
+
+impl Daily {
+    fn read(p: &Path) -> Daily { fs::read(p).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default() }
+    fn write(&self, p: &Path) { let _ = crate::notes::write_atomic(p, &serde_json::to_string_pretty(self).unwrap_or_default()); }
+    fn fail(&mut self, now: SystemTime, why: String) {
+        if self.failed == 0 { self.failed = ms(now) as u64; }
+        self.why = why;
+    }
+}
+
+/// How much there is, and when something was last saved, moved or deleted: a folder changes too when a file in it goes.
+fn state_of(root: &Path) -> R<(u64, SystemTime)> {
+    fn look(dir: &Path, size: &mut u64, last: &mut SystemTime) -> std::io::Result<()> {
+        *last = (*last).max(fs::metadata(dir)?.modified()?);
+        for e in fs::read_dir(dir)? {
+            let e = e?;
+            let md = e.metadata()?;
+            if md.is_dir() { look(&e.path(), size, last)?; } else { *size += md.len(); *last = (*last).max(md.modified()?); }
+        }
+        Ok(())
+    }
+    let (mut size, mut last) = (0, SystemTime::UNIX_EPOCH);
+    look(root, &mut size, &mut last).map_err(|e| format!("Could not read the folder {}: {e}", root.display()))?;
+    Ok((size, last))
+}
+
+/// The files in `dir` that Life OS made by itself, newest first, with their day.
+fn own_in(dir: &Path) -> Vec<(chrono::NaiveDateTime, PathBuf)> {
+    let mut all: Vec<_> = fs::read_dir(dir).into_iter().flatten().flatten().filter_map(|e| {
+        let n = e.file_name().to_string_lossy().into_owned();
+        let at = chrono::NaiveDateTime::parse_from_str(n.strip_prefix(NAME)?.strip_suffix(AUTO)?, "%Y-%m-%d %H%M").ok()?;
+        e.file_type().ok()?.is_file().then(|| (at, e.path()))
+    }).collect();
+    all.sort_by(|a, b| b.cmp(a));
+    all
+}
+
+/// Which of them go: the newest of each of 7 days stay, then the newest of each of the 4 weeks before.
+fn too_many(own: &[(chrono::NaiveDateTime, PathBuf)]) -> Vec<PathBuf> {
+    use chrono::Datelike;
+    let (mut days, mut weeks, mut out) = (vec![], vec![], vec![]);
+    for (at, p) in own {
+        let (day, week) = (at.date(), at.date().iso_week());
+        if days.contains(&day) { out.push(p.clone()); }
+        else if days.len() < 7 { days.push(day); }
+        else if weeks.len() < 4 && !weeks.contains(&week) { weeks.push(week); }
+        else { out.push(p.clone()); }
+    }
+    out
+}
+
+/// One look: makes the backup of the day when it is time. `free`: the room on the disk of `dir`. True when the disk is full and that is news.
+fn daily_in(root: &Path, dir: &Path, at: chrono::NaiveDateTime, now: SystemTime, free: Option<u64>, d: &mut Daily) -> bool {
+    let day = at.format("%Y-%m-%d").to_string();
+    if d.done == day { return false; }
+    let (size, last) = match there(root).and_then(|()| state_of(root)) { Ok(s) => s, Err(e) => { d.fail(now, e); return false; } };
+    // A clock that was set back must not stop it for good.
+    if now.duration_since(last).is_ok_and(|q| q < QUIET) { return false; }
+    let before = made_in(dir).map(|b| b.at).filter(|at| *at <= ms(now)).max(); // one from a clock that ran ahead says nothing
+    if before.is_some_and(|b| b >= ms(last)) { *d = Daily { done: day, ..Daily::default() }; return false; }
+    if free.is_some_and(|f| f < ROOM + size) {
+        d.fail(now, "The disk has too little room, so there is no new backup.".into());
+        return !std::mem::replace(&mut d.said_full, true);
+    }
+    match backup_in(root, dir, &format!("{} auto", at.format("%Y-%m-%d %H%M"))) {
+        Ok(_) => {
+            *d = Daily { done: day, ..Daily::default() };
+            let mut own = own_in(dir);
+            own.retain(|o| o.0 <= at); // a clock that was set back finds later ones: they stay, and so does the one just made
+            for p in too_many(&own) { let _ = fs::remove_file(p); }
+        }
+        Err(e) => d.fail(now, e),
+    }
+    false
+}
+
+/// The laptop has the charger, or it is a PC without a battery.
+fn powered() -> bool {
+    use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+    let mut s: SYSTEM_POWER_STATUS = unsafe { std::mem::zeroed() };
+    unsafe { GetSystemPowerStatus(&mut s) == 0 || s.ACLineStatus != 0 }
+}
+
+/// Looks every ten minutes, on a thread that lets everything else go first.
+pub fn start() {
+    std::thread::spawn(|| {
+        crate::review::calm();
+        loop {
+            std::thread::sleep(QUIET);
+            if !powered() || crate::dictation::talking() { continue; }
+            let at = chrono::Local::now().naive_local();
+            let was = Daily::read(&daily_path());
+            if was.done == at.format("%Y-%m-%d").to_string() { continue; }
+            let dir = dir_or_default(crate::settings::read()["backup_dir"].as_str().map(String::from));
+            // The disk of a folder that is not made yet is the one of the folder above it.
+            let free = dir.ancestors().find(|d| d.is_dir()).and_then(crate::pc::files::free);
+            let mut d = was.clone();
+            if daily_in(&root(), &dir, at, SystemTime::now(), free, &mut d) {
+                crate::pill::note(crate::pill::Note { line: "Make some room on the disk".into(), open: crate::pill::Open::Page("/settings".into()), ..crate::pill::Note::new(crate::pill::Kind::Script, "backup", "No backup today") });
+            }
+            if d != was { d.write(&daily_path()); }
+        }
+    });
 }
 
 // ---- Health check ----
@@ -261,6 +400,63 @@ mod tests {
         assert!(last_in(&d.join("Backups")).is_none(), "and nothing that looks like one is left");
     }
 
+    fn at(day: &str) -> chrono::NaiveDateTime { chrono::NaiveDateTime::parse_from_str(&format!("{day} 0300"), "%Y-%m-%d %H%M").unwrap() }
+
+    /// A backup by itself: once a day, not while he works, not without news, not on a full disk. One made by hand never goes.
+    #[test]
+    fn the_backup_of_the_day() {
+        let d = tmp("daily");
+        let (root, dir) = (d.join("Life OS"), d.join("Backups"));
+        fs::create_dir_all(root.join("notes")).unwrap();
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(root.join("notes/a.md"), "hi").unwrap();
+        let (mut s, later, lots) = (Daily::default(), SystemTime::now() + Duration::from_secs(700), Some(100 << 30));
+        assert!(!daily_in(&root, &dir, at("2026-12-01"), SystemTime::now(), lots, &mut s) && own_in(&dir).is_empty(), "he works");
+        assert!(daily_in(&root, &dir, at("2026-12-01"), later, Some(1 << 30), &mut s), "a full disk is said");
+        assert!(!daily_in(&root, &dir, at("2026-12-01"), later, Some(1 << 30), &mut s) && s.failed == ms(later) as u64, "once, and since then");
+        daily_in(&root, &dir, at("2026-12-02"), later + QUIET, Some(1 << 30), &mut s);
+        assert!(s.failed == ms(later) as u64 && own_in(&dir).is_empty());
+        daily_in(&root, &dir, at("2026-12-03"), later, lots, &mut s);
+        assert!(own_in(&dir).len() == 1 && s == Daily { done: "2026-12-03".into(), ..Daily::default() });
+        daily_in(&root, &dir, at("2026-12-04"), later, lots, &mut s);
+        assert!(own_in(&dir).len() == 1 && s.done == "2026-12-04", "nothing is new");
+        daily_in(&d.join("Gone"), &dir, at("2026-12-05"), later, lots, &mut s);
+        assert_eq!(s.failed, ms(later) as u64);
+        assert_eq!(Daily::read(&d.join("none.json")), Daily::default());
+    }
+
+    /// A year back or ahead by mistake: no backup goes for it, and the next one still comes.
+    #[test]
+    fn a_wrong_clock_costs_no_backup() {
+        let d = tmp("clock");
+        let (root, dir) = (d.join("Life OS"), d.join("Backups"));
+        fs::create_dir_all(&root).unwrap();
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(root.join("a.md"), "hi").unwrap();
+        for n in 0..60 { fs::write(dir.join(format!("{NAME}{} auto.zip", (at("2026-10-01") + chrono::Duration::days(n)).format("%Y-%m-%d %H%M"))), "x").unwrap(); }
+        for f in fs::read_dir(&dir).unwrap().flatten() { fs::File::options().write(true).open(f.path()).unwrap().set_modified(SystemTime::now() + Duration::from_secs(400 * 86400)).unwrap(); }
+        let (mut s, later, lots) = (Daily::default(), SystemTime::now() + Duration::from_secs(700), Some(100 << 30));
+        daily_in(&root, &dir, at("2025-10-05"), later, lots, &mut s);
+        assert_eq!((own_in(&dir).len(), own_in(&dir)[60].0), (61, at("2025-10-05")), "the new one is made, none goes");
+    }
+
+    #[test]
+    fn seven_days_and_four_weeks_stay_and_all_that_he_made_himself() {
+        let d = tmp("keep");
+        let first = at("2026-10-01");
+        for n in 0..60 {
+            let day = first + chrono::Duration::days(n);
+            fs::write(d.join(format!("{NAME}{} auto.zip", day.format("%Y-%m-%d %H%M"))), "x").unwrap();
+            for p in too_many(&own_in(&d)) { fs::remove_file(p).unwrap(); } // as it goes day by day
+            let own = own_in(&d);
+            assert!(own.len() <= 11 && own[0].0 == day, "{n}");
+        }
+        for by_hand in ["Life OS backup 2026-10-02 0300.zip", "Life OS backup 2026-10-02 0300 (2).zip", "Life OS backup before auto.zip", "auto.zip"] { fs::write(d.join(by_hand), "x").unwrap(); }
+        let own = own_in(&d);
+        assert_eq!((own.len(), too_many(&own).len()), (11, 0));
+        assert!((own[0].0 - own[10].0).num_days() >= 27, "{:?}", own.iter().map(|o| o.0.date()).collect::<Vec<_>>());
+    }
+
     /// A program that has the copy open stops its rename. The main file is back in its place then, not only in the bin.
     #[test]
     fn a_copy_that_is_held_leaves_the_main_file() {
@@ -327,3 +523,7 @@ mod tests {
         for f in all { assert!(root.join("_documents").join(f).is_file(), "{f}"); }
     }
 }
+
+/// For fuzz.rs: the check of a whole folder.
+#[cfg(test)]
+pub(crate) fn shake(od: &Path) { check_in(&od.join("01_Personal").join("Life OS"), SystemTime::now()); }

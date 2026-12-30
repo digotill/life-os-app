@@ -1,7 +1,7 @@
 // Run: npm test.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { inSection, parseProgress, place, hoursLabel } from "../src/lib/media/logic.ts";
+import { idsOf, inSection, parseProgress, place, hoursLabel } from "../src/lib/media/logic.ts";
 
 const e = (o) => ({ section: "Watching", line: 0, raw: "", title: "t", tag: "show", progress: null, hours: null, rating: 0, date: null, extra: [], ...o });
 
@@ -39,4 +39,11 @@ test("only an old small preview that is on screen gets sharper", () => {
   const small = new Map([["a", { key: "a" }], ["b", { key: "b" }]]);
   assert.equal(nextToSharpen(small, new Set(["x", "b"])).key, "b");
   assert.equal(nextToSharpen(small, new Set(["x"])), undefined);
+});
+
+test("a line keeps its name when one above it goes", () => {
+  const all = [e({ title: "A", line: 3 }), e({ title: "B", line: 4 }), e({ title: "B", line: 5 }), e({ title: "B", line: 6, tag: "movie" })], was = idsOf(all);
+  assert.equal(new Set(all.map(was)).size, 4);
+  const less = all.slice(1).map((x) => ({ ...x, line: x.line - 1 })), now = idsOf(less);
+  assert.deepEqual(less.map(now), all.slice(1).map(was));
 });

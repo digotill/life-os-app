@@ -19,7 +19,7 @@ const COOKIE: &str = "__Host-lifeos";
 const BODY_MAX: usize = 1 << 20;
 /// These carry a picture of up to 8 MB as text.
 const PICTURE_MAX: usize = 12 << 20;
-const PICTURES: &[&str] = &["vision_add_photo", "home_closet_photo_add", "shopping_photo_add"];
+const PICTURES: &[&str] = &["shopping_photo_add"];
 /// A body over this is read into a command one at a time: as values it takes many times the memory.
 const LARGE: usize = 64 << 10;
 /// Bodies over BODY_MAX on their way at once.
@@ -27,8 +27,8 @@ const BIG: usize = 6;
 const STREAMS: usize = 6;
 /// Settings a phone may change: how things look and what shows. Never one that sends data out or moves backups.
 const SETTINGS: &[&str] = &[
-    "hidden_pages", "today_order", "today_hidden", "cards", "calendars_hidden", "calendar_kinds_hidden", "calendar_colors", "user_name", "countdown", "weather_town", "morning_page",
-    "glass", "delight", "sounds", "daylight", "daylight_sun", "background", "anim_speed", "text_size", "idle", "idle_minutes", "idle_off", "idle_every", "idle_out", "glass_kind", "font", "word_glow", "glass_clear", "wall_edges", "wall_tune", "tab_icons", "tab_icons_phone", "shopping_wait",
+    "hidden_pages", "today_order", "today_hidden", "cards", "calendars_hidden", "calendar_kinds_hidden", "calendar_colors", "user_name", "countdown", "weather_town",
+    "glass", "alarm_loud", "alarm_awake", "delight", "sounds", "music_lately", "calendar_scroll", "daylight", "daylight_sun", "background", "anim_speed", "text_size", "idle", "idle_minutes", "idle_off", "idle_every", "idle_out", "evening_at", "evening_done", "glass_kind", "font", "word_glow", "glass_clear", "wall_edges", "wall_tune", "tab_icons", "tab_icons_phone", "shopping_wait",
 ];
 /// What a change may be checked against before it is done (`expect`).
 const EXPECT: &[&str] = &["read_day", "gym_sessions"];
@@ -94,7 +94,7 @@ pub fn public_file(p: &str) -> Option<PathBuf> {
     if !drive || p[2..].contains(':') || Path::new(p).components().any(|c| matches!(c, Component::ParentDir)) { return None; }
     let real = std::fs::canonicalize(p).ok()?;
     // Nor does a photo that waits for a look go out: it is on this computer only.
-    let private = real.components().any(|c| { let n = c.as_os_str().to_string_lossy(); n.eq_ignore_ascii_case("_private") || n.eq_ignore_ascii_case(crate::review::FOLDER) && !crate::review::trial() });
+    let private = real.components().any(|c| { let n = c.as_os_str().to_string_lossy(); n.eq_ignore_ascii_case("_private") || n.eq_ignore_ascii_case("_documents") || n.eq_ignore_ascii_case(crate::review::FOLDER) && !crate::review::trial() });
     (real.is_file() && !private).then_some(real)
 }
 
@@ -218,9 +218,15 @@ impl Phones {
 
     fn run(&self, cmd: &str, args: &Value) -> Option<Said> {
         if self.refused(cmd, args) { return None; }
-        if cmd == "bin_restore" {
+        let asked = match cmd {
+            "bin_restore" => vec![args.get("kept")],
+            "shopping_album_back" => vec![args.pointer("/away/key"), args.pointer("/away/groceries").filter(|g| **g != "")],
+            _ => vec![],
+        };
+        if !asked.is_empty() {
             let listed = self.run("bin_list", &json!({}))?.ok()?;
-            if !listed.as_array()?.iter().any(|b| b.get("kept").is_some_and(Value::is_string) && b.get("kept") == args.get("kept")) { return None; }
+            let known = |k: &Value| k.is_string() && listed.as_array().is_some_and(|l| l.iter().any(|b| b.get("kept") == Some(k)));
+            if asked[0].is_none() || !asked.into_iter().flatten().all(known) { return None; }
         }
         let mut said = (self.ways.call)(cmd, args)?;
         if cmd == "bin_list" && let Ok(Value::Array(l)) = &mut said { l.retain(own_bin); }

@@ -1,7 +1,7 @@
 // Run: npm test.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { flow, breakdown, sources, normal, running, usualRun, besideText, rows, targets, byMonth, refundFor, listTx, incomeText, billText, catText, paydays, summary, spentBy, billTx, addMonth, money, most, readAmount, readDayOfMonth, stepOf, catList, reais, untilDay } from "../src/lib/money/money-logic.ts";
+import { flow, breakdown, sources, normal, running, usualRun, besideText, rows, targets, byMonth, refundFor, listTx, incomeText, billText, catText, paydays, summary, spentBy, billTx, addMonth, money, once, readAmount, readDayOfMonth, stepOf, catList, reais, rowKey, untilDay, perYear, TERMS } from "../src/lib/money/money-logic.ts";
 
 const pay = { name: "My pay", amount: 2850, every: "every 2 weeks", next: "2026-12-23" };
 const tx = (date, amount, desc, cat = "") => ({ line: 0, raw: "", date, amount, desc, cat });
@@ -35,9 +35,14 @@ test("bills are paid by name in description or category and are not spending", (
 test("what is left to spend leaves out bills and savings, from the plan or from the sheet", () => {
   const p = { income: [pay], bills: [{ name: "Rent", amount: 1650, day: 1, group: "" }], plan: [{ name: "Groceries", amount: 300 }], savings: 600, back: [] };
   const txs = [tx("2026-12-01", -1650, "Rent"), tx("2026-12-03", -30, "Basketto", "Groceries"), tx("2026-12-03", 10, "Refund"), tx("2026-12-04", 5, "Basketto", "Refund: Groceries"), tx("2026-12-05", -400, "Pot", "Savings")];
-  assert.deepEqual(summary(p, txs), { bills: 1650, paid: 1650, plan: 300, spent: 25, left: 275 });
+  assert.deepEqual(summary(p, txs), { bills: 1650, paid: 1650, plan: 300, kinds: 300, spent: 25, left: 275 });
   const sheet = { kinds: [{ name: "Groceries", target: 200, months: [] }, { name: "Rent", target: 1650, months: [] }, { name: "Savings", target: 90, months: [] }, { name: "Fun", target: null, months: [] }], sources: [], months: [] };
-  assert.equal(summary(p, txs, sheet).left, 175);
+  assert.equal(summary({ ...p, plan: [] }, txs, sheet).left, 175);
+  assert.equal(summary(p, txs, sheet).left, 275, "what is typed stands above the sheet");
+  // A month may cost a twelfth of the year's income. The rent comes off it, a twelfth of what comes once a year, and what went into savings.
+  const club = { name: "Club", amount: 120, day: 28, group: "", every: "every year", next: "2027-09-28" }, year = { ...p, bills: [...p.bills, club] };
+  assert.deepEqual([summary(year, txs, sheet, 2000, "2026-12"), summary(year, txs, sheet, 2000, "2026-09").bills], [{ bills: 1650, paid: 1650, plan: -60, kinds: 300, spent: 25, left: -85 }, 1770]);
+  assert.equal(summary(p, txs, null, 1000).left, -1075);
   assert.deepEqual(targets(p, { ...sheet, kinds: [sheet.kinds[3]] }), [{ name: "Groceries", amount: 300 }], "a sheet with no target leaves the plan");
 });
 
@@ -52,6 +57,7 @@ test("plan line text", () => {
   assert.equal(incomeText("Gift", 50, "", ""), "Gift · £50");
   assert.equal(billText("Rent", 1650, 40, ""), "Rent · £1650 · day 31");
   assert.equal(billText("Phone", 20, 0, "Home"), "Phone · £20 · day 1 · Home");
+  assert.equal(billText("Gym", 300, 1, "", { every: "every year", next: "2027-09-28", words: "CLUB 9" }), "Gym · £300 · every year, next 2027-09-28 · as CLUB 9");
   assert.equal(catText("Fun ", 0), "Fun · £0");
   assert.equal(catText("A · B", 5), "A - B · £5");
   assert.equal(billText("A · B", 5, 2, ""), "A - B · £5 · day 2");
@@ -123,7 +129,7 @@ test("a row for each kind: target, normal month, and the sheet only for a month 
   const p = { income: [], bills: [], plan: [{ name: "Fun", amount: 20 }], savings: 0, back: [] }, txs = [tx("2026-09-02", -30, "Shop", "groceries"), tx("2026-09-03", -4, "Kiosk")];
   const sheet = { kinds: [{ name: "Groceries", target: 300, months: [28, 31] }, { name: "Bus", target: null, months: [null, null] }], sources: [], months: ["2026-08", "09"] };
   assert.deepEqual(rows(txs, "2026-09", p, sheet, new Map([["groceries", 25]])), [
-    { name: "groceries", amount: 30, target: 300, normal: 25, sheet: 31 }, { name: "Uncategorised", amount: 4, target: null, normal: null, sheet: null }, { name: "Bus", amount: 0, target: null, normal: 0, sheet: null }]);
+    { name: "groceries", amount: 30, target: 300, normal: 25, sheet: 31 }, { name: "Uncategorised", amount: 4, target: null, normal: null, sheet: null }, { name: "Bus", amount: 0, target: null, normal: 0, sheet: null }, { name: "Fun", amount: 0, target: 20, normal: 0, sheet: null }], "a kind typed in the plan is there beside those of the sheet");
   assert.equal(rows(txs, "2026-09", p, { ...sheet, months: ["", ""] }, null)[0].sheet, null);
   assert.deepEqual(rows(txs, "2026-09", p, null, null).at(-1), { name: "Fun", amount: 0, target: 20, normal: null, sheet: null });
 });
@@ -186,17 +192,8 @@ test("a category's lines have its refunds, and capitals do not split it", () => 
   assert.deepEqual(catList(txs), ["Refund: Transport", "savings", "Transport", "Uncategorised"]);
 });
 
-test("the kinds that took most of the money are named, and only called most when they are", () => {
-  const k = (...a) => a.map((amount, i) => ({ name: "ABCDE"[i], amount }));
-  assert.equal(most(k(60, 30, 10)), "Most of it went on A.");
-  assert.equal(most(k(30, 40, 20, 10)), "Most of it went on B and A.");
-  assert.equal(most(k(10, 10, 10, 10, 10)), "Most of it went on A, B and C.");
-  assert.equal(most([...k(10, 10, 10), { name: "Uncategorised", amount: 90 }]), "The largest part went on A, B and C.");
-  assert.deepEqual([most([]), most(k(5)), most(k(5, 0))], ["", "", ""]);
-});
-
 test("money that is passed on is neither in nor out nor saved, and the interest of the savings stands alone", () => {
-  const m = [tx("2026-12-01", 500, "JOB", "Income"), tx("2026-12-02", 300, "AUNT", "Passed on"), tx("2026-12-03", -300, "NORTH FUND", "passed on"), tx("2026-12-04", -20, "BUS", "Transport"), tx("2026-12-05", -50, "POT", "Savings"), tx("2026-12-31", 3.21, "INTEREST SAVER", "Savings interest")];
+  const m = [tx("2026-12-01", 500, "JOB", "Income"), tx("2026-12-02", 300, "PAYER", "Passed on"), tx("2026-12-03", -300, "NORTH FUND", "passed on"), tx("2026-12-04", -20, "BUS", "Transport"), tx("2026-12-05", -50, "POT", "Savings"), tx("2026-12-31", 3.21, "INTEREST SAVER", "Savings interest")];
   assert.deepEqual(flow(m), { moneyIn: 500, out: 20, refunds: 0, saved: 50, fromSaved: 0, transfersIn: 0, transfersOut: 0, passedIn: 300, passedOut: 300, interest: 3.21, left: 430 });
   assert.deepEqual([sources(m).map((c) => c.cat), breakdown(m).map((c) => c.cat)], [["Income"], ["Transport"]]);
   const p = { income: [], bills: [], plan: [{ line: 0, raw: "", name: "Transport", amount: 50 }, { line: 1, raw: "", name: "Passed on", amount: 300 }], savings: 0, back: [] };
@@ -222,7 +219,40 @@ test("what stands under a kind: its plan first, then a normal month", () => {
   assert.deepEqual([k(70.1, 60, 20), k(60, 60, null), k(30, 60, 50), k(30, null, 31), k(9, null, null, "Uncategorised")], ["£10.10 over your plan", "As planned", "£30 left, £20 less than normal so far", "", "Say what it is"]);
 });
 
+test("bills in the sum of a kind are said, and the sums add up", () => {
+  const k = (amount, bills, target) => besideText({ name: "Eating out", amount, target, normal: 20, sheet: null, bills }, false);
+  assert.equal(k(70.1, 46, 120), "£46 of it is for bills, £95.90 left of £120"); // 70.10 - 46 + 95.90 = 120
+  assert.equal(k(70.1, 46, 20), "£46 of it is for bills, £4.10 over your plan of £20");
+  assert.equal(k(66, 46, 20), "£46 of it is for bills, the rest is as planned");
+  assert.equal(k(10, -5, 20), "£5 came back from a bill, £5 left of £20");
+  assert.equal(k(46, 46, 20), "All of it is for bills, £20 left of £20");
+  assert.equal(k(70, 46, null), "£50 more than normal");
+});
+
 test("a kind that is just at its target is not over it", () => {
   const t = (amount) => ({ line: 0, raw: "", date: "2026-12-02", amount, desc: "SHOP", cat: "Fun" });
   assert.equal(spentBy([t(-0.1), t(-0.2)], []).get("Fun"), 0.3);
+});
+
+test("an open form keeps its own line when others move, also with two equal lines", () => {
+  const l = (line, raw) => ({ line, raw }), was = [l(8, "- Rent"), l(9, "- Phone"), l(10, "- Phone")], now = was.map((r) => l(r.line - 1, r.raw)), k = (all) => all.map((r) => rowKey("bills", r, all));
+  assert.deepEqual(k(was), k(now));
+  assert.equal(new Set(k(was)).size, 3);
+});
+
+test("a kind that stands twice in the plan is one card with both sums", () => {
+  const plan = { income: [], bills: [], savings: 0, back: [], plan: [["Books", 20], ["books", 30.1]].map(([name, amount]) => ({ name, amount })) };
+  assert.deepEqual(rows([], "2026-12", plan, null, null).map((k) => [k.name, k.target]), [["Books", 50.1]]);
+  assert.deepEqual(once(["Savings", "Fun", "savings"]), ["Savings", "Fun"]);
+});
+
+test("how many times a year, and a payment of each term has only its next day", () => {
+  assert.deepEqual(["every month", "every 2 weeks", "every year", "every 3 months", TERMS, "once", ""].map(perYear), [12, 26, 1, 4, 3, 0, 0]);
+  const i = { every: TERMS, next: "2027-01-11" };
+  assert.deepEqual([paydays(i, "2027-01"), paydays(i, "2027-05")], [["2027-01-11"], []]);
+});
+
+test("what goes into savings makes the limit of the month smaller, and nothing makes it larger", () => {
+  const p = { income: [], bills: [], plan: [], savings: 0, back: [] }, t = (amount) => ({ line: 0, raw: "", date: "2026-12-02", amount, desc: "Pot", cat: "Savings" });
+  assert.deepEqual([[t(-100)], [t(-100), t(30)], [t(500)]].map((l) => summary(p, l, null, 1000).left), [900, 930, 1000]);
 });

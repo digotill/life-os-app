@@ -49,7 +49,7 @@
     <span class="pill" class:gone={!pill.size} aria-hidden="true" use:ink={pill}></span>
   {/if}
   {#each tabs as t, n (t.href)}
-    <a href={t.href} class="tab" class:on={at === t.href} data-sub={t.href} style:--i={n} tabindex={at === t.href || (!at && !n) ? 0 : -1} aria-current={at === t.href ? "page" : undefined}><TabIcon of={t.href} on={at === t.href} />{t.label}{#if t.n}{" "}<span class="n">{t.n.toLocaleString("en-GB")}</span>{/if}</a>
+    <a href={t.href} class="tab" class:on={at === t.href} data-sub={t.href} style:--i={n} tabindex={at === t.href || (!at && !n) ? 0 : -1} aria-current={at === t.href ? "page" : undefined}><TabIcon of={t.href} on={at === t.href} />{t.label}</a>
   {/each}
 </nav>
 
@@ -73,7 +73,6 @@
     animation: tab-in 220ms var(--ease-out) calc(30ms + var(--i, 0) * 25ms) backwards;
   }
   .still > .tab, .still > .pill { animation: none; }
-  .n { margin-left: 2px; font-size: 12.5px; font-variant-numeric: tabular-nums; opacity: 0.8; }
   .tab.on { color: var(--accent-ink); --ic-lit: var(--fill-label); }
   .tab:active { transform: scale(0.95); }
   .tab:not(.on):active { color: var(--accent); background: color-mix(in oklab, var(--accent) 12%, transparent); }

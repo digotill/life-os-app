@@ -13,7 +13,7 @@ const stubs = {
   "$lib/idle/away.svelte": "export const close = () => { globalThis.woke = true; };",
   "$lib/shell/keep.svelte": KEEP,
 };
-const real = { "$lib/mind/autosave": "lib/mind/autosave.ts", "$lib/run": "lib/run.ts", "./typed": "lib/shell/typed.ts", "./loose": "lib/shell/loose.ts" };
+const real = { "$lib/shell/typed": "lib/shell/typed.ts", "$lib/mind/autosave": "lib/mind/autosave.ts", "$lib/run": "lib/run.ts", "./typed": "lib/shell/typed.ts", "./loose": "lib/shell/loose.ts" };
 registerHooks({ resolve: (s, c, next) => {
   const id = s === "./keep.svelte" ? "$lib/shell/keep.svelte" : s;
   return stubs[id] ? { url: `data:text/javascript,${encodeURIComponent(stubs[id])}`, shortCircuit: true } : next(real[s] ? new URL(real[s], src).href : s, c);
@@ -29,7 +29,7 @@ const typing = () => window.dispatchEvent(new Event("input"));
 
 const { typed } = await import("../src/lib/shell/typed.ts");
 const { autosave, hold } = await import("../src/lib/mind/autosave.ts");
-const { attempt, saving } = await import("../src/lib/run.ts");
+const { attempt, onSaved, saving } = await import("../src/lib/run.ts");
 const { loose, runs } = await import("../src/lib/shell/loose.ts");
 const { mayClose, typedAnywhere } = await import("../src/lib/shell/closing.ts");
 const later = (v, ms = 10) => new Promise((r) => setTimeout(() => r(v), ms));
@@ -125,7 +125,7 @@ test("every way out of the window asks the page first", () => {
   assert.match(lib, /closing::watch\(&w\);/, "Windows signs out");
   assert.match(lib, /fn quit_all[\s\S]{0,200}if !closing::close_windows\(\) \{ return; \}/, "Quit near the clock");
   assert.match(closing, /WM_QUERYENDSESSION if !may_end\(h\)/);
-  assert.match(read("../src/routes/+layout.svelte"), /win\.listen<number>\("closing", async \(\{ payload: turn \}\) => invoke\("window_closing", \{ turn, go: await mayClose\(\) \}\)\)/);
+  assert.match(read("../src/routes/+layout.svelte"), /win\.listen<number>\("closing", async \(\{ payload: turn \}\) => \{ const go = await mayClose\(\); if \(go\) await letGo\(\); invoke\("window_closing", \{ turn, go \}\); \}\)/);
 });
 
 test("a program in the terminal of Jarvis keeps the window open once, by its name", async () => {
@@ -139,4 +139,15 @@ test("a program in the terminal of Jarvis keeps the window open once, by its nam
   name = "";
   assert.equal(await mayClose(), true, "nothing runs");
   runs.delete(it);
+});
+
+test("a write that reached its file is told, one that failed is not", async () => {
+  let n = 0;
+  const off = onSaved(() => n++);
+  await saving(Promise.resolve()); await attempt(async () => {}, () => {}, () => {}); await new Promise((r) => setTimeout(r));
+  assert.equal(n, 2);
+  await saving(Promise.reject(new Error("held"))).catch(() => {}); await saving(Promise.resolve(false)); await new Promise((r) => setTimeout(r));
+  assert.equal(n, 2);
+  off(); await saving(Promise.resolve()); await new Promise((r) => setTimeout(r));
+  assert.equal(n, 2);
 });

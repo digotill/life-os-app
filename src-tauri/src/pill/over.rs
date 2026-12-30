@@ -1,121 +1,184 @@
-//! The pill above Start. Windows keeps Start, Search and the message panel above every normal program. Only a program with "UI access" may lie
-//! over them, and Windows gives that to a file that asks for it in its manifest, is signed by someone this PC trusts, and lies in Program Files.
-//! So a press in Settings asks for administrator rights once, and puts a copy of Life OS there, with such a manifest and a signature made on
-//! this PC. The key of that signature is thrown away at once, so nothing else can ever be signed with it.
-//! The copy runs beside Life OS (`--pill-over`), shows a level while Start is open, and nothing else. It takes no notes and opens nothing.
+//! The cat and the pill above Start. Windows keeps Start, Search and the message panel above every normal program. Only a program with "UI
+//! access" may lie over them, and Windows gives that to a file that asks for it in its manifest, is signed by someone this PC trusts, and lies
+//! in Program Files. Life OS itself never gets it. A press in Settings asks for administrator rights once, and puts a small helper there
+//! (over/main.rs, 200 lines that only show pictures), with such a manifest and a signature made on this PC. The key of that signature is
+//! thrown away at once, so nothing else can ever be signed with it. The same press off takes all of it away: helper, folder and certificate.
+//! Life OS draws, and the helper shows it: the cat as pixels in shared memory, the pill as a surface of the graphics chip. When the helper
+//! does not run, both show in windows of Life OS itself, as before.
 
-use super::{PillEvent, levels, window};
+#[path = "../../over/words.rs"]
+mod words;
+use crate::apps::win::{Hive, Key};
 use serde_json::{Value, json};
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
-use std::time::{Duration, Instant};
+use std::sync::{Mutex, OnceLock};
+use std::sync::atomic::{AtomicIsize, AtomicU32, Ordering::Relaxed};
+use std::time::Duration;
 use windows::Win32::Foundation::*;
-use windows::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows::Win32::System::LibraryLoader::{BeginUpdateResourceW, EndUpdateResourceW, UpdateResourceW};
-use windows::Win32::System::Threading::{INFINITE, OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject};
-use windows::Win32::UI::Shell::ShellExecuteW;
+use windows::Win32::System::Memory::{CreateFileMappingW, FILE_MAP_ALL_ACCESS, MapViewOfFile, PAGE_READWRITE};
+use windows::Win32::System::Threading::{CreateEventW, GetExitCodeProcess, SetEvent, WaitForSingleObject};
+use windows::Win32::UI::Shell::{SEE_MASK_NO_CONSOLE, SEE_MASK_NOASYNC, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW, ShellExecuteExW};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, PCWSTR, w};
+use words::Words;
 
-/// This program is the copy.
-pub static OVER: AtomicBool = AtomicBool::new(false);
-pub const CLASS: PCWSTR = w!("LifeOSDesktop.PillOver");
-/// Marks a level, and how old the words are that the two programs speak: a copy of another age is not asked.
-const MARK: usize = 0x4c69_0001;
-/// The copy keeps the pill this long after its last level, so Start closing does not put a second one in its place.
-const HOLDS: Duration = Duration::from_millis(1700);
-static LAST: Mutex<Option<Instant>> = Mutex::new(None);
-
-const SUBJECT: &str = "CN=Life OS Desktop pill on this PC";
+const HELPER: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/life-os-over.exe"));
+const SUBJECT: &str = "CN=Life OS Desktop above Start on this PC";
+/// Before, a copy of Life OS itself lay there for the pill alone. It goes with the first press of the new switch.
+const BEFORE: (&str, &str) = ("Life OS Desktop Pill", "CN=Life OS Desktop pill on this PC");
 const MANIFEST: &str = r#"<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
 <dependency><dependentAssembly><assemblyIdentity type="win32" name="Microsoft.Windows.Common-Controls" version="6.0.0.0" processorArchitecture="*" publicKeyToken="6595b64144ccf1df" language="*"/></dependentAssembly></dependency>
 <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3"><security><requestedPrivileges><requestedExecutionLevel level="asInvoker" uiAccess="true"/></requestedPrivileges></security></trustInfo>
 </assembly>"#;
 
-fn dir() -> PathBuf { PathBuf::from(std::env::var("ProgramFiles").unwrap_or_else(|_| r"C:\Program Files".into())).join("Life OS Desktop Pill") }
-fn exe() -> PathBuf { dir().join("life-os-pill.exe") }
+fn programs() -> PathBuf { PathBuf::from(std::env::var("ProgramFiles").unwrap_or_else(|_| r"C:\Program Files".into())) }
+fn dir() -> PathBuf { programs().join("Life OS Desktop above Start") }
+fn exe() -> PathBuf { dir().join("life-os-over.exe") }
 
-fn copy() -> Option<HWND> { unsafe { FindWindowW(CLASS, None) }.ok() }
+// ---- What Life OS tells the helper ----
 
-/// The copy runs, and can lie over what is in front.
-pub fn reaches() -> bool { !OVER.load(Relaxed) && copy().is_some() }
+/// The memory that both see, and the bell that wakes the helper.
+struct Link { words: &'static Words, pictures: *mut u8, bell: HANDLE }
+// SAFETY: the memory stays until Life OS ends. Its numbers are atomic, and only the thread of the cat writes the pictures.
+unsafe impl Send for Link {}
+unsafe impl Sync for Link {}
+static LINK: OnceLock<Option<Link>> = OnceLock::new();
+/// The window of the helper, 0 before it is ready.
+static HELPS: AtomicIsize = AtomicIsize::new(0);
 
-/// Gives a level to the copy while Start is open. True when the copy shows it.
-pub fn takes(e: &PillEvent) -> bool {
-    if OVER.load(Relaxed) || cfg!(test) { return false; }
-    let words = match e { PillEvent::Volume { percent, muted } => [1, *percent, u8::from(*muted)], PillEvent::Brightness { percent } => [2, *percent, 0], _ => return false };
-    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
-    if !levels::under() && last.is_none_or(|t| t.elapsed() > HOLDS) { return false; }
-    let Some(w) = copy() else { return false };
-    let data = COPYDATASTRUCT { dwData: MARK, cbData: 3, lpData: words.as_ptr() as _ };
-    let mut took = 0;
-    let sent = unsafe { SendMessageTimeoutW(w, WM_COPYDATA, WPARAM(0), LPARAM(&raw const data as isize), SMTO_ABORTIFHUNG, 100, Some(&mut took)) };
-    let took = sent.0 != 0 && took == 1;
-    *last = took.then(Instant::now);
-    took
-}
-
-/// What came to the window of the copy. Nothing but a level gets through.
-fn read(mark: usize, bytes: &[u8]) -> Option<PillEvent> {
-    match bytes {
-        _ if mark != MARK => None,
-        [1, percent @ 0..=100, muted @ 0..=1] => Some(PillEvent::Volume { percent: *percent, muted: *muted == 1 }),
-        [2, percent @ 0..=100, 0] => Some(PillEvent::Brightness { percent: *percent }),
-        _ => None,
+impl Link {
+    fn new() -> Option<Link> {
+        let [memory, bell] = words::names(std::process::id()).map(HSTRING::from);
+        unsafe {
+            let map = CreateFileMappingW(INVALID_HANDLE_VALUE, None, PAGE_READWRITE, 0, words::ALL as u32, &memory).ok()?;
+            let at = MapViewOfFile(map, FILE_MAP_ALL_ACCESS, 0, 0, words::ALL).Value;
+            if at.is_null() { return None; }
+            let bell = CreateEventW(None, false, false, &bell).ok()?;
+            // New memory is all zeros, which is "nothing said yet".
+            Some(Link { words: &*(at as *const Words), pictures: at as *mut u8, bell })
+        }
     }
-}
-pub fn receive(mark: usize, bytes: &[u8]) -> bool { read(mark, bytes).map(super::send).is_some() }
-
-/// `--pill-over <process>`: the copy itself. It ends with the Life OS that it serves, and when a newer one starts.
-pub fn run(serves: Option<String>) {
-    let Some(pid) = serves.and_then(|p| p.parse().ok()) else { return };
-    let Ok(life) = (unsafe { OpenProcess(PROCESS_SYNCHRONIZE, false, pid) }) else { return };
-    if let Some(old) = copy() {
-        let _ = unsafe { PostMessageW(Some(old), WM_CLOSE, WPARAM(0), LPARAM(0)) };
-        std::thread::sleep(Duration::from_millis(500));
-    }
-    OVER.store(true, Relaxed);
-    super::start();
-    // The program that sends the levels has fewer rights than this one, and Windows would keep its message out.
-    if let Some(w) = copy() { let _ = unsafe { ChangeWindowMessageFilterEx(w, WM_COPYDATA, MSGFLT_ALLOW, None) }; }
-    unsafe { WaitForSingleObject(life, INFINITE) };
+    fn ring(&self) { let _ = unsafe { SetEvent(self.bell) }; }
 }
 
-/// Starts the copy, when there is one, for the Life OS with this process number.
-pub fn begin(pid: u32) {
-    let exe = exe();
+/// The helper, while it runs.
+fn helper() -> Option<&'static Link> {
+    let w = HELPS.load(Relaxed);
+    if w == 0 { return None; }
+    if !unsafe { IsWindow(Some(HWND(w as _))) }.as_bool() { HELPS.store(0, Relaxed); return None; }
+    LINK.get()?.as_ref()
+}
+
+/// The helper runs.
+pub fn runs() -> bool { helper().is_some() }
+/// The pill can lie over what is in front.
+pub fn reaches() -> bool { helper().is_some_and(|l| pill_of(l).is_some()) }
+/// Some when the helper can show a pill: true when Windows leaves it out of screen copies.
+fn pill_of(l: &Link) -> Option<bool> { l.words.ready.hear(&mut 0).filter(|r| r[2] == 1).map(|r| r[1] == 1) }
+pub fn pill_hidden() -> Option<bool> { pill_of(helper()?) }
+
+/// Shows a picture of the cat there. False: the helper does not run, or the picture is too big for it.
+pub fn cat(px: &[u8], (w, h): (usize, usize), at: POINT) -> bool {
+    static WHICH: AtomicU32 = AtomicU32::new(0);
+    let Some(l) = helper().filter(|_| px.len() == w * h * 4 && px.len() <= words::PICTURE) else { return false };
+    let which = WHICH.fetch_xor(1, Relaxed) ^ 1;
+    // SAFETY: both pictures lie inside the memory, and only the thread of the cat comes here.
+    unsafe { std::ptr::copy_nonoverlapping(px.as_ptr(), l.pictures.add(words::HEAD + which as usize * words::PICTURE), px.len()) };
+    l.words.cat.say([1, at.x, at.y, w as i32, h as i32, which as i32]);
+    l.ring();
+    true
+}
+pub fn cat_gone() { if let Some(l) = helper() { l.words.cat.say([0; 6]); l.ring(); } }
+
+/// Shows the pill there: its place and size, and the surface it is drawn on. `made` is another number for each new surface.
+pub fn pill(r: RECT, surface: HANDLE, made: i32) -> bool {
+    let Some(l) = helper() else { return false };
+    l.words.pill.say([1, r.left, r.top, r.right - r.left, r.bottom - r.top, surface.0 as usize as i32, made]);
+    l.ring();
+    true
+}
+pub fn pill_gone() { if let Some(l) = helper() { l.words.pill.say([0; 7]); l.ring(); } }
+/// Where the pill takes clicks: see `Words::click`.
+pub fn click(n: [i32; 7]) { if let Some(l) = helper() { l.words.click.say(n); l.ring(); } }
+
+/// Starts the helper, when there is one. Called by the background process at its start, and after the switch.
+pub fn begin() {
     // A test build leaves the one of the installed app alone.
-    if !exe.is_file() || crate::apps::PRETEND.load(Relaxed) { return; }
-    // Only the shell may start a program with UI access.
-    let (file, words) = (HSTRING::from(exe.as_os_str()), HSTRING::from(format!("--pill-over {pid}")));
-    unsafe { ShellExecuteW(None, w!("open"), &file, &words, None, SW_HIDE) };
+    if exe().is_file() && !crate::apps::PRETEND.load(Relaxed) { serve(&exe()); }
+}
+fn serve(exe: &Path) -> bool {
+    static ONE: Mutex<()> = Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    if helper().is_some() { return true; }
+    let Some(l) = LINK.get_or_init(Link::new) else { return false };
+    // What an earlier one was told counts no more.
+    l.words.ready.say([0; 3]);
+    l.words.cat.say([0; 6]);
+    l.words.pill.say([0; 7]);
+    l.words.click.say([0; 7]);
+    if shell(exe, &std::process::id().to_string()).is_err() { return false; }
+    for _ in 0..50 {
+        if let Some([w, ..]) = l.words.ready.hear(&mut 0).filter(|r| r[0] != 0) {
+            HELPS.store(w as isize, Relaxed);
+            super::send(super::PillEvent::Settings); // the pill makes itself ready for its new place
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    false
 }
 
-/// Run as administrator: makes the copy.
+/// Only the shell may start a program with UI access.
+fn shell(exe: &Path, words: &str) -> Result<HANDLE, String> {
+    let (file, words) = (HSTRING::from(exe.as_os_str()), HSTRING::from(words));
+    let mut info = SHELLEXECUTEINFOW {
+        cbSize: size_of::<SHELLEXECUTEINFOW>() as u32, fMask: SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NO_CONSOLE | SEE_MASK_NOASYNC | 0x400, // no message box of Windows when it can't
+        lpVerb: w!("open"), lpFile: PCWSTR(file.as_ptr()), lpParameters: PCWSTR(words.as_ptr()), nShow: SW_HIDE.0, ..Default::default()
+    };
+    unsafe { ShellExecuteExW(&mut info) }.map_err(|e| e.message())?;
+    Ok(info.hProcess)
+}
+
+// ---- Putting it on this PC and taking it away ----
+
+/// Run as administrator: puts the helper there and asks it whether Windows gave it the right. If not, nothing of it stays.
 pub fn install() -> Result<(), String> {
+    let done = put();
+    if done.is_err() { let _ = remove(); }
+    done
+}
+fn put() -> Result<(), String> {
+    close();
     let (dir, exe) = (dir(), exe());
-    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    // Windows lets the file of a running program be moved, not overwritten.
-    let old = dir.join("old.exe");
-    let _ = std::fs::remove_file(&old);
-    if exe.exists() { std::fs::rename(&exe, &old).map_err(|e| format!("Could not replace the copy: {e}"))?; }
-    let new = dir.join("new.exe");
-    let made = std::env::current_exe().and_then(|me| std::fs::copy(me, &new)).map_err(|e| e.to_string())
-        .and_then(|_| ask_in_manifest(&new)).and_then(|_| powershell(&sign(&new)))
-        .and_then(|_| std::fs::rename(&new, &exe).map_err(|e| e.to_string()));
-    if made.is_err() { let _ = (std::fs::remove_file(&new), std::fs::rename(&old, &exe)); }
-    made
+    std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&exe, HELPER)).map_err(|e| e.to_string())?;
+    ask_in_manifest(&exe)?;
+    powershell(&sign(&exe))?;
+    let asked = shell(&exe, "--check")?;
+    let mut code = 1;
+    unsafe { WaitForSingleObject(asked, 10_000); let _ = GetExitCodeProcess(asked, &mut code); let _ = CloseHandle(asked); }
+    if code == 0 { let _ = std::fs::remove_dir_all(programs().join(BEFORE.0)); Ok(()) } else { Err("Windows did not give it the right.".into()) }
 }
 
-/// Run as administrator: takes the copy and its signature off this PC.
+/// Run as administrator: takes the helper and its certificate off this PC, and what was there before it.
 pub fn remove() -> Result<(), String> {
-    if let Some(w) = copy() { let _ = unsafe { PostMessageW(Some(w), WM_CLOSE, WPARAM(0), LPARAM(0)) }; std::thread::sleep(Duration::from_millis(500)); }
+    close();
     powershell(&forget(""))?;
-    let dir = dir();
-    if dir.exists() { std::fs::remove_dir_all(dir).map_err(|e| e.to_string())?; }
+    for dir in [dir(), programs().join(BEFORE.0)] { if dir.exists() { std::fs::remove_dir_all(dir).map_err(|e| e.to_string())?; } }
     Ok(())
+}
+
+/// Asks the helper to end, and waits until its file is free. Windows lets only an administrator do this.
+fn close() {
+    for class in [words::CAT, "LifeOSDesktop.PillOver"].map(HSTRING::from) {
+        for _ in 0..30 {
+            let Ok(w) = (unsafe { FindWindowW(&class, None) }) else { break };
+            let _ = unsafe { PostMessageW(Some(w), WM_CLOSE, WPARAM(0), LPARAM(0)) };
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+    std::thread::sleep(Duration::from_millis(200));
 }
 
 /// Puts the manifest that asks for UI access in the place of everything else the file carries with it.
@@ -128,8 +191,8 @@ fn ask_in_manifest(exe: &Path) -> Result<(), String> {
     }
 }
 
-/// Takes older signatures of ours out of the list this PC trusts, but not the one with the mark `keep`.
-fn forget(keep: &str) -> String { format!("Get-ChildItem Cert:\\LocalMachine\\Root, Cert:\\LocalMachine\\My | Where-Object {{ $_.Subject -eq '{SUBJECT}' -and $_.Thumbprint -ne '{keep}' }} | Remove-Item -Force\n") }
+/// Takes older certificates of ours out of the list this PC trusts, but not the one with the mark `keep`.
+fn forget(keep: &str) -> String { format!("Get-ChildItem Cert:\\LocalMachine\\Root, Cert:\\LocalMachine\\My, Cert:\\LocalMachine\\CA | Where-Object {{ $_.Subject -in '{SUBJECT}', '{}' -and $_.Thumbprint -ne '{keep}' }} | Remove-Item -Force\n", BEFORE.1) }
 
 fn sign(exe: &Path) -> String {
     let file = exe.display().to_string().replace('\'', "''");
@@ -150,41 +213,35 @@ fn powershell(script: &str) -> Result<(), String> {
     if o.status.success() { Ok(()) } else { Err(String::from_utf8_lossy(&o.stderr).trim().to_string()) }
 }
 
-/// For Settings: `set`, the copy is there. `runs`: it runs and speaks with us.
+/// The switch in Settings. `set`: the helper is on this PC. `runs`: it runs and speaks with us.
 #[tauri::command(async)]
-pub fn pill_over() -> Value { json!({ "set": exe().is_file(), "runs": copy().is_some() }) }
+pub fn pill_over() -> Value { json!({ "set": exe().is_file(), "runs": unsafe { FindWindowW(&HSTRING::from(words::CAT), None) }.is_ok() }) }
 
-/// Turns the pill above Start on or off. Windows asks him for administrator rights.
+/// Turns it on or off. Windows asks him for administrator rights.
 #[tauri::command(async)]
 pub fn pill_over_set(on: bool) -> Result<Value, String> {
+    if on && smart() { return Err("Smart App Control in Windows Security is on, and it lets no such helper run. Nothing changed.".into()); }
     match crate::tasks::elevated(if on { "--pill-over-set" } else { "--pill-over-drop" })? {
         0 => {}
-        c => return Err(format!("Windows did not finish it (code {c}). Nothing else changed. Try again.")),
+        _ if on => return Err("Windows did not let the helper lie over Start. All of it is taken away again.".into()),
+        c => return Err(format!("Windows did not finish it (code {c}). Try again.")),
     }
-    if on && let Some(pid) = super::post::background() {
-        begin(pid);
-        for _ in 0..30 { if copy().is_some() { break; } std::thread::sleep(Duration::from_millis(100)); }
+    super::post::post(&json!({ "over": true })); // the background process starts it, or shows the pill in its own window again
+    if on {
+        for _ in 0..50 { if pill_over()["runs"] == true { break; } std::thread::sleep(Duration::from_millis(100)); }
     }
     Ok(pill_over())
 }
 
-/// The window of the copy closed: so does the program.
-pub fn closed() { if OVER.load(Relaxed) { std::process::exit(0); } }
-
-/// The class of this program's own pill.
-pub fn class() -> PCWSTR { if OVER.load(Relaxed) { CLASS } else { window::CLASS } }
+/// Smart App Control starts only programs that Microsoft knows.
+fn smart() -> bool {
+    // 1: on, 2: it only watches, 0: off.
+    Key::open(Hive::Machine64, r"SYSTEM\CurrentControlSet\Control\CI\Policy").and_then(|k| k.number("VerifiedAndReputablePolicyState")) == Some(1)
+}
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_copy_takes_levels_and_nothing_else() {
-        assert!(matches!(read(MARK, &[1, 40, 1]), Some(PillEvent::Volume { percent: 40, muted: true })));
-        assert!(matches!(read(MARK, &[2, 100, 0]), Some(PillEvent::Brightness { percent: 100 })));
-        for bad in [&[1, 101, 0][..], &[1, 40, 2], &[3, 40, 0], &[1, 40], b"{\"kind\":\"timer\"}", &[]] { assert!(read(MARK, bad).is_none(), "{bad:?}"); }
-        assert!(read(MARK + 1, &[1, 40, 0]).is_none(), "of another age");
-    }
 
     #[test]
     fn the_manifest_of_a_copy_asks_for_ui_access() {
@@ -198,8 +255,8 @@ mod tests {
 
     #[test]
     fn the_key_of_the_signature_is_thrown_away_and_only_ours_is_taken_out() {
-        let s = sign(Path::new(r"C:\Program Files\Life OS Desktop Pill\it's.exe"));
+        let s = sign(Path::new(r"C:\Program Files\Life OS Desktop above Start\it's.exe"));
         assert!(s.contains("finally { Remove-Item -LiteralPath \"Cert:\\LocalMachine\\My\\$($c.Thumbprint)\" -DeleteKey") && s.contains("it''s.exe"));
-        assert!(s.contains("$_.Subject -eq 'CN=Life OS Desktop pill on this PC' -and $_.Thumbprint -ne $c.Thumbprint }"), "{s}");
+        assert!(s.contains("-in 'CN=Life OS Desktop above Start on this PC', 'CN=Life OS Desktop pill on this PC' -and $_.Thumbprint -ne $c.Thumbprint }"), "{s}");
     }
 }

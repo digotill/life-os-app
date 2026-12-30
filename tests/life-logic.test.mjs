@@ -43,6 +43,7 @@ test("seen says how long ago, from two weeks on", () => {
   assert.equal(sinceSeen("2026-12-05", t), ", 2 weeks ago");
   assert.equal(sinceSeen("2026-09-19", t), ", 3 months ago");
   assert.equal(sinceSeen("2023-01-01", t), ", 3 years ago");
+  assert.equal(sinceSeen("2025-03-01", "2027-03-01"), ", 2 years ago", "no 29 February between them");
   assert.equal(sinceSeen("", t), "");
 });
 
@@ -98,4 +99,9 @@ test("a new packing list starts from the last trip before it, else from the firs
   assert.equal(from("rome"), "cornwall", "without dates it starts today");
   assert.equal(from("old"), "cornwall", "nothing before it");
   assert.equal(from("old", [trips[1]]), undefined);
+});
+
+test("two people with one name have a birthday each", () => {
+  const all = withBirthdays([], [{ name: "Sam", born: "1990-05-01" }, { name: "Sam", born: "1990-05-01" }], 2026, 2026);
+  assert.deepEqual([all.length, new Set(all.map((e) => e.id)).size], [2, 2]);
 });

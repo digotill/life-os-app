@@ -77,6 +77,28 @@ impl Program {
 /// The exe of the window in front; empty when Windows will not say.
 pub fn front_exe() -> String { Program::front().map(|p| p.exe()).unwrap_or_default() }
 
+/// The exe of the app in front. The window of an older Store app belongs to a program of Windows, and the app sits inside it.
+pub fn front_app() -> String {
+    use windows_sys::Win32::{Foundation::HWND, UI::WindowsAndMessaging::{EnumChildWindows, GetForegroundWindow}};
+    const HOST: &str = r"\applicationframehost.exe";
+    unsafe extern "system" fn look(w: HWND, found: isize) -> i32 {
+        let exe = Program::of(w).map(|p| p.exe()).unwrap_or_default();
+        if exe.is_empty() || exe.to_lowercase().ends_with(HOST) { return 1; }
+        // SAFETY: the address of `inside` below, which lives until EnumChildWindows is back.
+        unsafe { *(found as *mut String) = exe };
+        0
+    }
+    // SAFETY: Windows answers for a window that is gone too, and calls `look` only during this call.
+    unsafe {
+        let w = GetForegroundWindow();
+        let exe = Program::of(w).map(|p| p.exe()).unwrap_or_default();
+        if !exe.to_lowercase().ends_with(HOST) { return exe; }
+        let mut inside = String::new();
+        EnumChildWindows(w, Some(look), &raw mut inside as isize);
+        inside
+    }
+}
+
 /// The program in front, when it is a game.
 pub fn front_game() -> Option<Program> { Program::front().filter(|p| game_of(&p.exe()) != DESKTOP) }
 

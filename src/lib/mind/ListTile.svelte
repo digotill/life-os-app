@@ -7,7 +7,7 @@
   import Tile from "./Tile.svelte";
   import { linesFor } from "./notes-logic";
 
-  let { l, words, open, rise, delay, onopen, onpin, onturn, ontick }: { l: List; words: string[]; open: boolean; rise: boolean; delay: number; onopen: () => void; onpin: () => void; onturn: () => void; ontick: (it: Item) => void } = $props();
+  let { l, words, tall, open, rise, delay, onopen, onpin, onturn, ontick }: { l: List; words: string[]; tall: number; open: boolean; rise: boolean; delay: number; onopen: () => void; onpin?: () => void; onturn: () => void; ontick: (it: Item) => void } = $props();
 
   // Chosen again only for other words or another number of lines: a line that is ticked stays where it is, and can be unticked.
   const set = $derived(`${l.items.length}|${words.join(" ")}`);
@@ -16,7 +16,7 @@
   const FEW = 5;
 </script>
 
-<Tile file={l.file} title={l.name} pinned={l.pinned} {open} more={lines.length > FEW} text={l} {rise} {delay} {onopen} {onpin} {onturn} tell="One list; tick a line, or press it to see all.">
+<Tile file={l.file} title={l.name} pinned={l.pinned} {tall} {open} more={lines.length > FEW} text={l} {rise} {delay} {onopen} {onpin} {onturn}>
   {#snippet children(full)}
     <h2 data-cut="2"><Marked text={l.name} {words} /></h2>
     {#if lines.length}

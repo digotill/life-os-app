@@ -16,6 +16,7 @@ use std::{fs, thread};
 /// So many of the 64 places may be another one in the same picture.
 pub const NEAR: u32 = 4;
 /// Shots of one moment differ more, because something moves.
+#[cfg(test)]
 pub const ALIKE: u32 = 12;
 /// The longer side of what is looked at. Sharpness needs more than the fingerprint.
 const SIDE: u32 = 1024;
@@ -103,12 +104,15 @@ fn read(p: &Path, side: u32, colour: bool) -> windows::core::Result<(Vec<u8>, u3
     }
 }
 
-/// A small copy as a JPEG, `side` at most, made in here: many times quicker than a start of ffmpeg. None for a picture that a phone turned.
+/// A small copy as a JPEG, `side` at most, made in here: many times quicker than a start of ffmpeg. One that a phone held on its side stands up in it.
 pub fn small(p: &Path, side: u32) -> Option<Vec<u8>> {
     let mut head = vec![];
     fs::File::open(p).ok()?.take(256 << 10).read_to_end(&mut head).ok()?;
-    if crate::cut::turned(&head) > 1 { return None; }
-    with_com(|| { let (b, w, h, ..) = read(p, side, true).ok()?; crate::pc::bin::jpeg(&b, w as usize, h as usize).ok() })
+    with_com(|| {
+        let (b, w, h, ..) = read(p, side, true).ok()?;
+        let (b, w, h) = crate::cut::upright(b, (w as usize, h as usize), crate::cut::turned(&head));
+        crate::pc::bin::jpeg(&b, w, h).ok()
+    })
 }
 
 /// Whether two small copies show the very same picture, only sharper or not: the same shape, and each of 32 x 32 places has nearly the same
@@ -132,6 +136,9 @@ pub fn same(a: &Path, b: &Path) -> bool {
     let apart = || a.iter().zip(&b).map(|(a, b)| (a - b).abs());
     (x / y - 1.0).abs() < 0.015 && apart().sum::<f32>() / (a.len() as f32) < 4.0 && apart().fold(0.0, f32::max) < 28.0
 }
+
+/// A small copy as blue, green and red for each place, with its width and height. It stands upright already.
+pub fn colours(p: &Path, side: u32) -> Option<(Vec<u8>, usize, usize)> { read(p, side, true).ok().map(|(b, w, h, ..)| (b, w as usize, h as usize)) }
 
 /// Runs `f` on a thread that has COM.
 pub fn with_com<T>(f: impl FnOnce() -> T) -> T {

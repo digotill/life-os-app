@@ -51,6 +51,13 @@ pub fn get_as(name: &str, file: &str, url: &str, max: u64) -> R<String> {
     res.body_mut().with_config().limit(max << 20).lossy_utf8(true).read_to_string().map_err(|e| e.to_string())
 }
 
+/// The same for what is no text.
+pub fn raw(file: &str, url: &str, max: u64) -> R<Vec<u8>> {
+    if let Some(d) = fake() { return fs::read(d.join(file)).map_err(|_| format!("404: no {file}")); }
+    let mut res = AGENT.get(url).header("User-Agent", UA).call().map_err(|e| e.to_string())?;
+    res.body_mut().with_config().limit(max << 20).read_to_vec().map_err(|e| e.to_string())
+}
+
 /// The same for a source that takes its question as JSON.
 pub fn ask(file: &str, url: &str, question: &str, max: u64) -> R<String> {
     if let Some(d) = fake() { return fs::read_to_string(d.join(file)).map_err(|_| format!("404: no {file}")); }
@@ -70,7 +77,7 @@ pub fn with(base: &str, words: &[(&str, &str)]) -> String { url::Url::parse_with
 
 /// A web address that may stand on the page: https, a normal host name, no name or port in it. Anything else is None.
 pub fn link(s: &str) -> Option<String> { link_with_port(s).filter(|u| url::Url::parse(u).is_ok_and(|u| u.port().is_none())) }
-/// The same, but a port is fine: many radio stations send from one.
+/// The same, but a port is fine.
 pub fn link_with_port(s: &str) -> Option<String> {
     let s = s.trim();
     if s.is_empty() || s.len() > 600 || s.chars().any(|c| c.is_whitespace() || c.is_control()) { return None; }
@@ -193,15 +200,55 @@ pub fn norm(s: &str) -> String { crate::foryou::norm(s) }
 
 // ---- Pictures ----
 
+/// The picture that a page gives to who tells of it (`og:image`). A sign of the newsroom, or a card with a model's name on it, is none.
+pub fn front(url: &str) -> Option<String> {
+    if ["wikipedia.org", "huggingface.co", "github.com"].iter().any(|h| host(url).ends_with(h)) { return None; }
+    shown(&page("front.html", url)?, url)
+}
+/// The first part of a web page: its head is enough.
+pub fn page(file: &str, url: &str) -> Option<String> {
+    use std::io::Read;
+    let mut page = vec![];
+    match fake() {
+        Some(d) => page = fs::read(d.join(file)).ok()?,
+        None => { let res = AGENT.get(link(url)?).header("User-Agent", UA).call().ok()?; res.into_body().into_reader().take(600 << 10).read_to_end(&mut page).ok()?; }
+    }
+    Some(String::from_utf8_lossy(&page).into_owned())
+}
+pub fn shown(page: &str, at: &str) -> Option<String> {
+    if ["huggingface.co", "github.com"].contains(&host(at).as_str()) { return None; }
+    let url = super::feed::heads(page, "meta").into_iter().filter(|h| ["\"og:image\"", "'og:image'", "\"og:image:url\""].iter().any(|n| h.contains(n))).find_map(|h| super::feed::attr(h, "meta", "content")).filter(|u| !u.trim().is_empty()).and_then(|u| link(url::Url::parse(at).ok()?.join(&u).ok()?.as_str()))?;
+    let small = url.to_lowercase();
+    (!["logo", "default", "placeholder", "fallback", "favicon", "maskable", ".svg", ".gif"].iter().any(|w| small.contains(w))).then_some(url)
+}
+
 /// Saves a picture beside the edition and says where. A web page or another file under that address is refused by its first bytes.
 pub fn picture(dir: &Path, name: &str, url: &str) -> Option<String> {
     let url = link(url)?;
     if let Some(p) = ["jpg", "png", "webp"].iter().map(|x| dir.join(format!("{name}.{x}"))).find(|p| p.is_file()) { return Some(text(&p)); }
     let bytes = match fake() {
         Some(d) => fs::read(d.join("picture.jpg")).ok()?,
-        None => AGENT.get(&url).header("User-Agent", UA).call().ok()?.body_mut().with_config().limit(PICTURE_MAX).read_to_vec().ok()?,
+        None => AGENT.get(&url).header("User-Agent", UA).call().ok()?.body_mut().with_config().limit(PICTURE_MAX).read_to_vec().ok().filter(|b| b.len() > 4_000)?, // a smaller one is a sign or an empty frame
     };
     keep(dir, name, &bytes)
+}
+
+/// The bytes of a picture that is kept somewhere else. None when they say that they have none.
+pub fn bytes(file: &str, url: &str) -> R<Option<Vec<u8>>> {
+    if let Some(d) = fake() { return Ok(fs::read(d.join(file)).ok()); }
+    let mut res = match AGENT.get(link(url).ok_or("Not a link")?).header("User-Agent", UA).call() { Ok(r) => r, Err(ureq::Error::StatusCode(404)) => return Ok(None), Err(e) => return Err(e.to_string()) };
+    let b = res.body_mut().with_config().limit(PICTURE_MAX).read_to_vec().map_err(|e| e.to_string())?;
+    Ok(Some(b).filter(|b| covers::kind(b).is_some()))
+}
+
+/// A picture for a small tile: saved at 480 wide, so that a row of thirty scrolls well. Without ffmpeg it stays as it came.
+pub fn small(dir: &Path, name: &str, url: &str) -> Option<String> {
+    let there = dir.join(format!("{name}-s.jpg"));
+    if there.is_file() { return Some(text(&there)); }
+    let full = picture(dir, name, url)?;
+    if !covers::shrink_to(Path::new(&full), &there, 480) { return Some(full); }
+    let _ = fs::remove_file(&full);
+    Some(text(&there))
 }
 
 fn keep(dir: &Path, name: &str, bytes: &[u8]) -> Option<String> {
@@ -222,6 +269,16 @@ pub fn wide(url: &str, px: u32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_page_tells_its_picture_but_not_its_sign() {
+        let page = |u: &str| format!("<html><head><meta name=\"x\" content=\"y\"><meta property=\"og:image\" content=\"{u}\"/></head>");
+        let shown = |p: &str| super::shown(p, "https://a.example/x/y");
+        assert_eq!(shown(&page("https://a.example/p.jpg?w=1200&amp;h=630")).as_deref(), Some("https://a.example/p.jpg?w=1200&h=630"));
+        assert_eq!(shown(&page("/p.jpg")).as_deref(), Some("https://a.example/p.jpg"), "an address without its site");
+        for bad in ["https://a.example/site-logo.png", "http://a.example/p.jpg", "/logo.jpg", ""] { assert_eq!(shown(&page(bad)), None, "{bad}"); }
+        assert_eq!(shown("<meta property=\"og:title\" content=\"https://a.example/p.jpg\">"), None);
+    }
 
     #[test]
     fn only_a_plain_https_address_is_a_link() {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { albumPhotos, countSays, filesOf, joinLive, kindOfFile, learnFolders, pressed, relOf, showOf, stills, together } from "../src/lib/media/album-logic.ts";
+import { albumPhotos, countSays, filesOf, joinLive, kindOfFile, learnFolders, monthOf, pressed, relOf, showOf, stills, together } from "../src/lib/media/album-logic.ts";
 
 const c = (path, cloud = false) => ({ path, cloud });
 const lib = [c("C:/P/2024/2024-03/b.jpg"), c("C:/P/2024/2024-03/clip.mp4"), c("C:/P/2023/2023-12/a.heic"), c("C:/P/2023/2023-12/on-line.jpg", true)];
@@ -67,4 +67,10 @@ test("any mix of kinds shows, and never none", () => {
   assert.deepEqual(pressed(["photo", "video", "live"], "video"), ["photo", "live"]);
   assert.deepEqual(pressed(["live"], "photo"), ["photo", "live"]);
   assert.deepEqual(pressed(["live"], "live"), ["photo", "video", "live"]);
+});
+
+test("a photo in a folder that is no month stands under the month of its date", () => {
+  const at = new Date(2024, 4, 9).getTime();
+  assert.equal(monthOf({ path: "C:\\Photos\\2023\\2023-08\\a.jpg", game: "2023-08", mtime: at }), "2023-08");
+  for (const game of ["Camera", "", "2024"]) assert.equal(monthOf({ path: "C:\\Photos\\x\\a.jpg", game, mtime: at }), "2024-05", game);
 });

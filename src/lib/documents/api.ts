@@ -2,14 +2,11 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { Doc } from "./logic";
 
-/** `kept`: the code is written down, so papers can go in. */
-export type Lock = { has_pin: boolean; open: boolean; needs_code: boolean; kept: boolean };
 /** A deleted paper that can still come back, for `left` days. */
 export type Gone = { id: string; name: string; left: number };
-/** `shut` papers do not open with a key of this PC, `lost` ones miss a piece. */
+/** `shut` cards cannot be read: encrypted by an older Life OS, or damaged. `lost` ones miss a piece. */
 export type Papers = { list: Doc[]; shut: number; lost: number; gone: Gone[] };
 
-export const lockState = () => invoke<Lock>("documents_state");
 export const listDocs = () => invoke<Papers>("documents_list");
 /** Opens the file picker. Gives the ids of the new ones. */
 export const addDocs = () => invoke<string[]>("documents_add");
@@ -20,12 +17,6 @@ export const pagesOf = (id: string) => invoke<number>("documents_pages", { id })
 export const copyOut = (id: string) => invoke<void>("documents_copy_out", { id });
 export const deleteDoc = (id: string) => invoke<void>("documents_delete", { id });
 export const undeleteDoc = (id: string) => invoke<void>("documents_undelete", { id });
-export const theCode = () => invoke<string>("documents_code");
-/** The last four signs, read from your paper. */
-export const codeKept = (last: string) => invoke<void>("documents_code_kept", { last });
-/** Saves the code as a text file in a folder you pick. null when you cancel, true when the folder is in OneDrive. */
-export const saveCode = () => invoke<boolean | null>("documents_code_save");
-export const useCode = (code: string) => invoke<void>("documents_code_use", { code });
 /** While the papers are on the screen, a screenshot shows a black window. */
 export const blackOut = (on: boolean) => invoke<void>("documents_screen", { on }).catch(() => {});
 

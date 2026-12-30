@@ -71,7 +71,7 @@
     {#if editing}<input class="field" data-prose maxlength="60" aria-label="Name of this tool" bind:value={words} use:begin onkeydown={key} onblur={() => { if (editing) keep(); }} />
     {:else}<h1>{name}</h1>{/if}
     {#if tool}
-      <div class="steps" data-tell="One step back to the version before, and forward again.">
+      <div class="steps">
         <button class="round" aria-label="One step back" disabled={!old || busy()} onclick={() => go(old)}><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 4.5L3.5 8 7 11.5M4 8h8a4 4 0 0 1 0 8H8" /></svg></button>
         <button class="round" aria-label="One step forward" disabled={!next || busy()} onclick={() => go(next)}><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M13 4.5L16.5 8 13 11.5M16 8H8a4 4 0 0 0 0 8h4" /></svg></button>
       </div>
@@ -81,7 +81,7 @@
   </header>
   {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
   <div class="both" bind:this={both}>
-    <section class="card pane" bind:this={pane} aria-label={name} data-tell="The tool itself, in a frame that reaches nothing else.">
+    <section class="card pane" bind:this={pane} aria-label={name}>
       {#if tool}<Frame name={tool.name} {turn} onkeepfail={(why) => (problem = why)} />
       {:else if gone}<div class="empty"><p>This tool is not there any more.</p><button class="btn" onclick={leave}>Back</button></div>
       {:else}<pre class="written" aria-hidden="true">{here() ? make.job?.tail : ""}</pre>{/if}

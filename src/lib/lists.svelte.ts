@@ -1,6 +1,7 @@
 // The lists of a page and their files (steady.ts). A change shows at once, then goes to its file. One copy lives as long as the
 // app, so a second visit shows full at once and a change goes on when its page is left.
-import { editItem, removeItem, setDone, type Item } from "$lib/plan";
+import { editItem, removeItem, setDone, setTreat, type Item } from "$lib/plan";
+import { ready } from "$lib/treat.svelte";
 import { ymd } from "$lib/plan-logic";
 import { noteDone, noteMove } from "$lib/overview/kept.svelte";
 import { sameOr } from "$lib/remember";
@@ -8,6 +9,7 @@ import { loose } from "$lib/shell/loose";
 import { Steady, typed } from "$lib/steady";
 import { typedDay } from "$lib/typed-day";
 
+export const GONE = "This line changed elsewhere while you typed. Try again adds your words as a new line.";
 /** Typed words that no file took yet, with the way to send them once more. */
 export type Lost = { what: string; again: () => unknown };
 
@@ -44,10 +46,16 @@ export abstract class Lists<T> {
     if (!ok) this.lost = [...this.lost, { what, again }];
     return ok;
   }
+  /** Words typed over a line that is gone meanwhile: the other computer renamed it or took it out. They wait like those no file took. */
+  strand(what: string, again: () => unknown) {
+    this.lost = [...this.lost, { what, again }];
+    this.problem = GONE;
+  }
   /** Sends the lost words once more. */
   again() {
     const list = this.lost;
     this.lost = [];
+    this.problem = "";
     for (const x of list) x.again();
   }
 }
@@ -59,7 +67,8 @@ export type Line = { key: string; file: string; it: Item };
 export const fresh = (text: string, date: string): Item => ({ line: -1, raw: "", done: false, ...typed(text, date) });
 /** Words in a field that no key sent yet. The list keeps them while its page is away. Each lives as long as the app. */
 export class Draft {
-  constructor() { loose.add(() => this.text); }
+  /** `name`: its words come back after a crash. */
+  constructor(name: string) { loose.add(() => this.text, name, () => ({ text: this.text, date: this.date }), (v) => { this.text = String(v.text); this.date = String(v.date); }); }
   text = $state("");
   date = $state("");
   off = $state.raw<string[]>([]); // words that were read as a day or a time, and taken back
@@ -105,12 +114,18 @@ export abstract class Lines<T> extends Lists<T> {
   }
 
   tick(key: string, done: boolean) {
+    ready(this.flat(this.shown).find((x) => x.key === key)?.it, done);
     this.show((v) => this.map(v, (k, it) => (k === key ? { ...it, done } : it)));
     return this.run(() => this.at(key, async (file, it) => { await setDone(file, it, done); noteDone(it.text, done); }));
   }
   remove(key: string) {
     this.show((v) => this.map(v, (k, it) => (k === key ? null : it)));
     return this.run(() => this.at(key, removeItem));
+  }
+  /** What waits behind it, "" for nothing. */
+  treat(key: string, treat: string) {
+    this.show((v) => this.map(v, (k, it) => (k === key ? { ...it, treat: treat.trim() || null } : it)));
+    return this.run(() => this.at(key, (file, it) => setTreat(file, it, treat)));
   }
   /** New words and a new date. */
   edit(key: string, text: string, date: string) {

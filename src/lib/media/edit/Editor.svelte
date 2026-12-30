@@ -1,5 +1,5 @@
-<!-- Edit one photo or screenshot, over the big view: crop and turn, light, looks, drawing, text, hiding, a frame and the size. What is
-     changed is a recipe (edit-logic.ts), so every step can be taken back. Save makes a new picture beside the original, which is only read. -->
+<!-- Edit one photo or screenshot, over the big view: crop and turn, light, looks, drawing, hiding, a frame and the size. What is changed
+     is a recipe (edit-logic.ts), so every step can be taken back. The page saves the finished picture over the photo or beside it. -->
 <script lang="ts">
   import { flushSync, tick, untrack } from "svelte";
   import { onBack } from "$lib/ui/back";
@@ -8,19 +8,18 @@
   import Switch from "$lib/settings/Switch.svelte";
   import { pull, WHOLE, type Grip } from "../crop-logic";
   import Dial from "./Dial.svelte";
-  import { drawMarks, drawMount, BACKS, finish, fontOf, fontsReady, INKS, roundOf, wideOf } from "./draw";
-  import { at, auto, back, boxOf, cut, grips, hits, mirrored, mounted, moved, nextStep, noLight, NONE, plain, pulled, pullShaped, ratioOf, shaped, shapeOf, Steps, times, turned, wholeWay, zoomOf, type Edit, type Font, type Hide, type Kind, type Light, type Mark, type Mat, type Mount, type Point } from "./edit-logic";
+  import { drawMarks, drawMount, BACKS, finish, INKS, roundOf } from "./draw";
+  import { at, auto, back, boxOf, cut, grips, hits, mirrored, mounted, moved, nextStep, noLight, NONE, plain, pulled, pullShaped, ratioOf, shaped, shapeOf, Steps, times, turned, wholeWay, zoomOf, type Edit, type Hide, type Kind, type Light, type Mark, type Mat, type Mount, type Point } from "./edit-logic";
   import { LOOKS, Shade } from "./shade";
 
-  let { src, lossless, onsave, onclose }: { src: string; /** a picture without loss stays one */ lossless: boolean; onsave: (pic: Blob) => Promise<unknown>; onclose: () => void } = $props();
+  let { src, lossless, onsave, onclose }: { src: string; /** a picture without loss stays one */ lossless: boolean; /** `over`: in the place of the photo. `same`: nothing was cut or turned */ onsave: (pic: Blob, over: boolean, same: boolean) => Promise<unknown>; onclose: () => void } = $props();
 
-  type Tool = "crop" | "light" | "looks" | "draw" | "text" | "hide" | "mount" | "size";
+  type Tool = "crop" | "light" | "looks" | "draw" | "hide" | "mount" | "size";
   const TOOLS: [Tool, string, string][] = [
     ["crop", "Crop", "M7 2.8v11.4A2.8 2.8 0 0 0 9.8 17h11.4M2.8 7h11.4A2.8 2.8 0 0 1 17 9.800v11.4"],
     ["light", "Light", "M12 8.200a3.8 3.8 0 1 1 0 7.6 3.8 3.8 0 0 1 0-7.600zM12 2.800v2M12 19.200v2M2.8 12h2M19.2 12h2M5.5 5.500l1.4 1.400M17.1 17.100l1.4 1.400M5.5 18.500l1.4-1.400M17.1 6.900l1.4-1.4"],
     ["looks", "Looks", "M9.2 4.200a5.2 5.2 0 1 1 0 10.4 5.2 5.2 0 0 1 0-10.400zM14.8 9.400a5.2 5.2 0 1 1 0 10.4 5.2 5.2 0 0 1 0-10.400z"],
     ["draw", "Draw", "M4.2 19.800l1-4.600L16.4 4a2.2 2.2 0 0 1 3.1 0l.5.5a2.2 2.2 0 0 1 0 3.100L8.8 18.800zM14 6.400l3.6 3.6"],
-    ["text", "Text", "M5 7V4.800h14V7M12 4.800v14.400M9 19.200h6"],
     ["hide", "Hide", "M4 4h5v5H4zM15 4h5v5h-5zM9.5 9.500h5v5h-5zM4 15h5v5H4zM15 15h5v5h-5z"],
     ["mount", "Frame", "M5.5 3.500h13a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-13a2 2 0 0 1 2-2zM8 8h8v8H8z"],
     ["size", "Size", "M14 4h6v6M20 4l-6.5 6.500M10 20H4v-6M4 20l6.5-6.5"],
@@ -37,35 +36,43 @@
   let room = $state({ w: 0, h: 0 }), dpr = $state(devicePixelRatio);
   let box = $state<HTMLElement>(), img = $state<HTMLImageElement>(), stage = $state<HTMLElement>();
   let glass = $state<HTMLCanvasElement>(), over = $state<HTMLCanvasElement>(), under = $state<HTMLCanvasElement>();
-  let busy = $state(""), problem = $state(""), said = $state("");
+  let most = $state(0); // px of a side that the graphics card can hold, when the picture has more
+  let busy = $state(""), problem = $state("");
   const sure = new Sure();
 
   function change(next: Edit, what = "") {
     if (busy) return;
     steps.note(e, what, performance.now());
-    e = next; before = false; problem = said = "";
+    e = next; before = false; problem = "";
     canBack = true; canNext = false;
   }
+  const apart = () => steps.rest();
   const set = (part: Partial<Edit>, what = "") => change({ ...e, ...part }, what);
   function go(to: "past" | "next") {
-    typed();
+    if (busy) return;
     e = steps.go(e, to);
     canBack = !!steps.past.length; canNext = !!steps.next.length; before = false;
     if (!e.marks.some((k) => k.id === chosen)) chosen = 0;
   }
 
   // ---- The picture: a copy of 3,000 px at most to work on, all of it to save ----
+  let stops = 0, off = $state(false); // how often the graphics card stopped, and whether it stands still now: then the canvas is empty and must never be saved
   let shade: Shade | undefined, tiny = $state.raw<HTMLCanvasElement>();
   const NEAR = 3000;
   const bitmap = (i: HTMLImageElement, most: number) => { const k = Math.min(1, most / Math.max(i.naturalWidth, i.naturalHeight)); return createImageBitmap(i, { premultiplyAlpha: "none", ...(k < 1 ? { resizeWidth: Math.round(i.naturalWidth * k), resizeHeight: Math.round(i.naturalHeight * k), resizeQuality: "high" as const } : {}) }); };
   let gone = false;
-  $effect(() => () => { gone = true; shade?.end(); cancelAnimationFrame(frame); clearTimeout(quiet); });
+  $effect(() => () => { gone = true; shade?.end(); cancelAnimationFrame(frame); });
   async function there(i: HTMLImageElement) {
     try {
-      const [b] = await Promise.all([bitmap(i, NEAR), fontsReady()]);
+      const b = await bitmap(i, NEAR);
       if (gone) return;
       shade = new Shade(glass);
-      glass!.addEventListener("webglcontextlost", () => { if (!gone) problem = "The graphics card stopped. Close the editor and open it again."; });
+      glass!.addEventListener("webglcontextlost", (v) => { stops++; if (gone) return; v.preventDefault(); off = true; }); // so it may come back
+      glass!.addEventListener("webglcontextrestored", async () => {
+        const s = await bitmap(i, NEAR).catch(() => undefined);
+        if (gone || !s) return;
+        try { shade = new Shade(glass); shade.hold(s, i.naturalWidth, i.naturalHeight); off = false; lit = ""; paint(); } catch { /* it stays off, and nothing can be saved */ } finally { s.close(); }
+      });
       shade.hold(b, i.naturalWidth, i.naturalHeight);
       const k = 160 / Math.max(b.width, b.height);
       tiny = document.createElement("canvas");
@@ -74,6 +81,7 @@
       g.imageSmoothingQuality = "high"; g.drawImage(b, 0, 0, tiny.width, tiny.height);
       b.close();
       pic = { w: i.naturalWidth, h: i.naturalHeight };
+      if (Math.max(pic.w, pic.h) > shade.most) most = shade.most;
       await tick();
       paint();
       if (gone || leaves) return;
@@ -96,7 +104,7 @@
   const fine = $derived(Math.min(1, fit * dpr, 5000 / Math.max(face.w, face.h))); // px of the canvas for one of the picture
 
   let frame = 0, lit = "";
-  $effect(() => { void [e, way, face, fine, all, fit, mount, before, draft, typing, tool]; cancelAnimationFrame(frame); frame = requestAnimationFrame(paint); });
+  $effect(() => { void [e, way, face, fine, all, fit, mount, before, draft, tool]; cancelAnimationFrame(frame); frame = requestAnimationFrame(paint); });
   function paint() {
     if (!shade || !over || !pic.w || !fit || busy) return;
     const w = Math.max(1, Math.round(face.w * fine)), h = Math.max(1, Math.round(face.h * fine)), to = times([w / face.w, 0, 0, h / face.h, 0, 0], way);
@@ -106,7 +114,7 @@
     if (over.height !== h) over.height = h;
     const g = over.getContext("2d")!;
     g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, w, h);
-    if (!before) drawMarks(g, draft ? [...e.marks, draft] : e.marks, to, shade.canvas, typing?.id);
+    if (!before) drawMarks(g, draft ? [...e.marks, draft] : e.marks, to, shade.canvas);
     if (under && mount.back !== "none") {
       const k = Math.min(1, 1600 / Math.max(all.w, all.h)), u = under.getContext("2d")!; // soft things only: a small one will do
       under.width = Math.round(all.w * k); under.height = Math.round(all.h * k);
@@ -127,7 +135,6 @@
   /** False: it stays, as there are changes to lose. The second time it goes. */
   function leave() {
     if (leaves || busy) return false;
-    if (typing) { typed(); return false; }
     let ends = plain(e) || !pic.w;
     if (!ends) sure.hit("leave", () => (ends = true));
     if (!ends) return false;
@@ -139,7 +146,7 @@
   /** Another tool: the picture goes from its place to the new one, from the whole of it to its cut or back. */
   function take(t: Tool) {
     if (t === tool || busy) return;
-    typed(); steps.rest();
+    steps.rest();
     const old = tool, a = stage?.getBoundingClientRect(), f = e.frame;
     tool = t; chosen = 0; z = 1; pan = { x: 0, y: 0 };
     save_();
@@ -152,7 +159,7 @@
     if (mount.back !== "none" || (!into && e.mount.back !== "none")) return;
     stage.animate([{ transformOrigin: "0 0", transform: `translate(${p.x - b.left}px, ${p.y - b.top}px) scale(${p.w / b.width})` }, { transformOrigin: "0 0", transform: "none" }], { duration: 220, easing: "cubic-bezier(0.23, 1, 0.32, 1)" });
   }
-  const save_ = () => { try { localStorage.setItem(KEPT, JSON.stringify({ tool, ink, sizes, font })); } catch { /* full: the next one starts as new */ } };
+  const save_ = () => { try { localStorage.setItem(KEPT, JSON.stringify({ tool, ink, sizes })); } catch { /* full: the next one starts as new */ } };
 
   // ---- Crop ----
   const GRIPS: [Grip, string][] = [["nw", "Top left corner"], ["n", "Top side"], ["ne", "Top right corner"], ["e", "Right side"], ["se", "Bottom right corner"], ["s", "Bottom side"], ["sw", "Bottom left corner"], ["w", "Left side"]];
@@ -210,42 +217,28 @@
     } catch { /* the names are enough */ }
   });
 
-  // ---- Marks: drawing, text and hiding ----
+  // ---- Marks: drawing and hiding ----
   let ink = $state<string>(/^#[0-9a-f]{6}$/i.test(was.ink) ? was.ink : INKS[0][0]);
   let kind = $state<Kind | "move">("arrow");
-  let font = $state<Font>(["sans", "hand", "serif"].includes(was.font) ? was.font : "sans"), plate = $state(false), full = $state(false), cover = $state<Hide>("pixel");
-  let sizes = $state<Record<string, number>>({ pen: 22, marker: 45, arrow: 28, line: 22, box: 22, oval: 22, step: 40, text: 45, hide: 40, ...(was.sizes ?? {}) });
-  const PART: Record<string, number> = { step: 0.1, text: 0.2, hide: 0.06 }; // the largest one, as a part of the picture
+  let full = $state(false), cover = $state<Hide>("pixel");
+  let sizes = $state<Record<string, number>>({ pen: 22, marker: 45, arrow: 28, line: 22, box: 22, oval: 22, step: 40, hide: 40, ...(was.sizes ?? {}) });
+  const PART: Record<string, number> = { step: 0.1, hide: 0.06 }; // the largest one, as a part of the picture
   const long = $derived(Math.max(cutting.w, cutting.h));
   const pxOf = (k: string, v: number) => Math.max(1, long * (PART[k] ?? 0.05) * (v / 100) ** 1.6);
   const partOf = (k: Mark) => Math.round(Math.min(1, (k.size * zoomOf(times(cutting.way, k.m))) / (long * (PART[k.kind] ?? 0.05))) ** (1 / 1.6) * 100);
-  const makes = $derived<Kind | "move">(tool === "text" ? "text" : tool === "hide" ? "hide" : tool === "draw" ? kind : "move");
-  const marking = $derived(tool === "draw" || tool === "text" || tool === "hide");
-  let chosen = $state(0), draft = $state.raw<Mark>(), typing = $state.raw<Mark>(), area = $state<HTMLTextAreaElement>();
-  const picked = $derived(typing ?? e.marks.find((k) => k.id === chosen));
+  const makes = $derived<Kind | "move">(tool === "hide" ? "hide" : tool === "draw" ? kind : "move");
+  const marking = $derived(tool === "draw" || tool === "hide");
+  let chosen = $state(0), draft = $state.raw<Mark>();
+  const picked = $derived(e.marks.find((k) => k.id === chosen));
   const now_ = $derived<string>(picked?.kind ?? makes); // whose size and colour the panel shows
   let last = 0;
   const wayOf = (k: Mark) => times(cutting.way, k.m); // from the mark to the cut picture
   const put = (k: Mark, what = "") => set({ marks: e.marks.map((x) => (x.id === k.id ? k : x)) }, what && `${what} ${k.id}`);
   /** Changes the one that is picked, else how the next one will be. */
-  function alter(part: Partial<Mark>, what: string) {
-    if (typing) typing = { ...typing, ...part };
-    else if (picked) put({ ...picked, ...part }, what);
-  }
+  function alter(part: Partial<Mark>, what: string) { if (picked) put({ ...picked, ...part }, what); }
   function inkTo(c: string) { ink = c; alter({ color: c }, "ink"); save_(); }
   function sizeTo(v: number) { sizes[now_] = v; if (picked) alter({ size: pxOf(picked.kind, v) / zoomOf(wayOf(picked)) }, "size"); save_(); }
-  function remove() { if (typing) { typing = undefined; return; } if (!chosen) return; set({ marks: e.marks.filter((k) => k.id !== chosen) }); chosen = 0; }
-  /** The typing is over: the words stand on the picture. An empty text goes. */
-  function typed() {
-    const k = typing;
-    if (!k) return;
-    typing = undefined;
-    const old = e.marks.find((x) => x.id === k.id), words = (k.text ?? "").trimEnd();
-    if (!words) { if (old) set({ marks: e.marks.filter((x) => x.id !== k.id) }); return; }
-    if (JSON.stringify(old) !== JSON.stringify({ ...k, text: words })) set({ marks: old ? e.marks.map((x) => (x.id === k.id ? { ...k, text: words } : x)) : [...e.marks, { ...k, text: words }] });
-    chosen = k.id;
-  }
-  async function type(k: Mark) { chosen = k.id; typing = k; await tick(); area?.focus(); area?.setSelectionRange(area.value.length, area.value.length); }
+  function remove() { if (!chosen) return; set({ marks: e.marks.filter((k) => k.id !== chosen) }); chosen = 0; }
 
   const spot = (v: { clientX: number; clientY: number }): Point => { const r = over!.getBoundingClientRect(); return [((v.clientX - r.left) / r.width) * cutting.w, ((v.clientY - r.top) / r.height) * cutting.h]; };
   type Drag = { id: number; do: "draw" | "shape" | "move" | "grip" | "grow" | "pan"; from: Point; mark?: Mark; n?: number; x: number; y: number; far?: boolean };
@@ -255,18 +248,16 @@
     const el = v.currentTarget as HTMLElement, p = spot(v);
     if (v.button === 1 || (!v.button && spaced)) { el.setPointerCapture(v.pointerId); drag = { id: v.pointerId, do: "pan", from: [pan.x, pan.y], x: v.clientX, y: v.clientY }; v.preventDefault(); return; }
     if (v.button) return;
-    v.preventDefault(); // no text of the page gets picked, and the box to type in keeps the focus
-    const typed_ = !!typing, was_ = chosen; // beside one that is not picked a new one begins
-    typed();
+    v.preventDefault(); // no text of the page gets picked
+    const was_ = chosen; // beside one that is not picked a new one begins
     if (!marking) { if (z > 1) { el.setPointerCapture(v.pointerId); drag = { id: v.pointerId, do: "pan", from: [pan.x, pan.y], x: v.clientX, y: v.clientY }; } return; }
     el.setPointerCapture(v.pointerId); steps.rest();
     const base = { id: v.pointerId, from: p, x: v.clientX, y: v.clientY };
-    const on = makes === "pen" || makes === "marker" ? undefined : e.marks.findLast((k) => { const m = wayOf(k); return hits(k, at(back(m), p), (makes === "move" || k.id === was_ ? 7 : 2) / fit / zoomOf(m), wideOf(k)); });
+    const on = makes === "pen" || makes === "marker" ? undefined : e.marks.findLast((k) => { const m = wayOf(k); return hits(k, at(back(m), p), (makes === "move" || k.id === was_ ? 7 : 2) / fit / zoomOf(m)); });
     if (on) { chosen = on.id; drag = { ...base, do: "move", mark: on }; return; }
     chosen = 0;
-    if (makes === "move" || (typed_ && makes === "text")) { if (z > 1) drag = { ...base, do: "pan", from: [pan.x, pan.y] }; return; }
+    if (makes === "move") { if (z > 1) drag = { ...base, do: "pan", from: [pan.x, pan.y] }; return; }
     const k: Mark = { id: (last = Math.max(last, ...e.marks.map((x) => x.id)) + 1), kind: makes, m: back(cutting.way), pts: [p], size: pxOf(makes, sizes[makes]), color: ink };
-    if (makes === "text") { type({ ...k, pts: [[p[0], p[1] - k.size * 0.6]], text: "", font, full: plate }); return; }
     if (makes === "step") { set({ marks: [...e.marks, { ...k, text: nextStep(e.marks) }] }); chosen = k.id; drag = { ...base, do: "move", mark: e.marks.at(-1) }; return; }
     if (makes === "pen" || makes === "marker") { draft = k; drag = { ...base, do: "draw" }; return; }
     drag = { ...base, do: "shape", mark: { ...k, pts: [p, p], full: full && (makes === "box" || makes === "oval"), ...(makes === "hide" ? { hide: cover } : {}) } };
@@ -290,40 +281,35 @@
       const m = back(wayOf(k)), a = at(m, drag.from), b = at(m, p);
       if (drag.do === "move") put(moved(k, b[0] - a[0], b[1] - a[1]), "move");
       else if (drag.do === "grip") { const g = grips(k), other = k.kind === "line" || k.kind === "arrow" ? g[1 - drag.n!] : g[(drag.n! + 2) % 4]; put(pulled(k, drag.n!, v.shiftKey ? even(k, other, b) : b), "grip"); }
-      else { const o = boxOf(k, wideOf(k)), c: Point = k.kind === "step" ? k.pts[0] : [o.x, o.y], was = Math.hypot(a[0] - c[0], a[1] - c[1]) || 1; put({ ...k, size: Math.max(4, (k.size * Math.hypot(b[0] - c[0], b[1] - c[1])) / was) }, "grow"); }
+      else { const c = k.pts[0], was = Math.hypot(a[0] - c[0], a[1] - c[1]) || 1; put({ ...k, size: Math.max(4, (k.size * Math.hypot(b[0] - c[0], b[1] - c[1])) / was) }, "grow"); }
     }
   }
   function drop(v: PointerEvent, ends = false) {
     if (!drag || drag.id !== v.pointerId) return;
-    const d = drag;
     drag = undefined;
     if (draft && !ends) { const k = draft; set({ marks: [...e.marks, k] }); if (k.kind !== "pen" && k.kind !== "marker") chosen = k.id; }
     draft = undefined;
     steps.rest();
-    if (d.do === "move" && !d.far && d.mark?.kind === "text" && v.type === "pointerup" && (makes === "text" || twice(d.mark.id))) type(d.mark);
   }
-  let hit = { id: 0, at: 0 };
-  const twice = (id: number) => { const t = performance.now(), yes = hit.id === id && t - hit.at < 450; hit = { id, at: t }; return yes; };
   function hold(v: PointerEvent, how: "grip" | "grow", n = 0) {
     if (v.button || drag || !picked || busy) return;
     v.stopPropagation(); v.preventDefault();
     const k = picked;
-    typed();
     (v.currentTarget as HTMLElement).setPointerCapture(v.pointerId); steps.rest();
     drag = { id: v.pointerId, do: how, from: spot(v), mark: k, n, x: v.clientX, y: v.clientY };
   }
   /** The corners and the grips of the picked mark, on the screen. */
   const ring = $derived.by(() => {
     if (!picked || whole || !fit) return;
-    const m = times([fit, 0, 0, fit, 0, 0], times(cutting.way, picked.m)), b = boxOf(picked, wideOf(picked)), p = picked.kind === "pen" || picked.kind === "marker" || picked.kind === "line" || picked.kind === "arrow" ? picked.size / 2 : picked.kind === "text" ? picked.size * 0.12 : 0;
+    const m = times([fit, 0, 0, fit, 0, 0], times(cutting.way, picked.m)), b = boxOf(picked), p = picked.kind === "pen" || picked.kind === "marker" || picked.kind === "line" || picked.kind === "arrow" ? picked.size / 2 : 0;
     const box = ([[b.x - p, b.y - p], [b.x + b.w + p, b.y - p], [b.x + b.w + p, b.y + b.h + p], [b.x - p, b.y + b.h + p]] as Point[]).map((q) => at(m, q));
-    return { m, box, grips: grips(picked).map((q) => at(m, q)), grow: picked.kind === "text" || picked.kind === "step" ? box[2] : undefined, line: picked.kind === "line" || picked.kind === "arrow" };
+    return { m, box, grips: grips(picked).map((q) => at(m, q)), grow: picked.kind === "step" ? box[2] : undefined, line: picked.kind === "line" || picked.kind === "arrow" };
   });
 
   // ---- Closer: the wheel goes to where the mouse is ----
   const held_ = (x: number, y: number) => { const w = Math.max(0, (all.w * fit - room.w) / 2 + 40), h = Math.max(0, (all.h * fit - room.h) / 2 + 40); return z <= 1 ? { x: 0, y: 0 } : { x: Math.max(-w, Math.min(w, x)), y: Math.max(-h, Math.min(h, y)) }; };
   function closer(to: number, v?: { clientX: number; clientY: number }) {
-    if (whole || typing) return;
+    if (whole) return;
     const r = box!.querySelector(".room")!.getBoundingClientRect(), x = v ? v.clientX - r.left - r.width / 2 : 0, y = v ? v.clientY - r.top - r.height / 2 : 0, old = z;
     z = Math.max(1, Math.min(12, to));
     pan = held_(x - ((x - pan.x) * z) / old, y - ((y - pan.y) * z) / old);
@@ -338,12 +324,14 @@
   const out = $derived.by(() => { const s = mounted(cutting.w, cutting.h, e.mount); return { w: Math.max(1, Math.round(s.w * e.scale)), h: Math.max(1, Math.round(s.h * e.scale)), full: s.w }; });
   /** The finished picture in its full quality. */
   async function made(kind: "image/png" | "image/jpeg"): Promise<Blob> {
-    const near = Math.max(pic.w, pic.h) <= NEAR, b = await bitmap(img!, shade!.most);
+    const near = Math.max(pic.w, pic.h) <= NEAR, was = stops, b = await bitmap(img!, shade!.most);
     try {
+      shade!.heard();
       if (!near) shade!.hold(b, pic.w, pic.h);
       const c = cut(pic.w, pic.h, e), k = Math.min(1, shade!.most / Math.max(c.w, c.h)), w = Math.round(c.w * k), h = Math.round(c.h * k), way = times([w / c.w, 0, 0, h / c.h, 0, 0], c.way);
       shade!.edit(w, h, way, e);
       let done = finish(shade!.canvas, w, h, way, e);
+      if (was !== stops || !shade!.drawn(w, h)) throw "The graphics card could not draw this picture. Nothing was saved. Try once more.";
       if (e.scale < 1) {
         for (let left = e.scale; left < 1; ) { // by halves, so that thin lines stay
           const by = Math.max(0.5, left), s = document.createElement("canvas"), end = by === left;
@@ -361,30 +349,25 @@
       if (!near && !gone) { const s = await bitmap(img!, NEAR); shade!.hold(s, pic.w, pic.h); s.close(); }
     }
   }
-  async function work(name: string, job: () => Promise<unknown>, fails: string) {
-    typed();
-    if (busy || !pic.w) return;
-    busy = name; problem = said = "";
+  async function save(over = true) {
+    if (busy || off || !fit || plain(e)) return;
+    busy = over ? "over" : "copy"; problem = "";
     await tick(); await new Promise((r) => setTimeout(r)); // the word shows before the work
-    try { await job(); } catch (x) { problem = typeof x === "string" ? x : fails; }
+    try { await onsave(await made(lossless ? "image/png" : "image/jpeg"), over, plain({ ...e, light: noLight(), look: "", much: 100, marks: [] })); } catch (x) { problem = typeof x === "string" ? x : "This picture was not saved. Press Save once more."; }
     busy = "";
     cancelAnimationFrame(frame); frame = requestAnimationFrame(paint);
   }
-  const save = () => { typed(); if (!plain(e)) return work("save", async () => onsave(await made(lossless ? "image/png" : "image/jpeg")), "This picture was not saved. Press Save once more."); };
-  let quiet: ReturnType<typeof setTimeout>;
-  const copy = () => work("copy", async () => { await navigator.clipboard.write([new ClipboardItem({ "image/png": made("image/png") })]); said = "Copied"; clearTimeout(quiet); quiet = setTimeout(() => (said = ""), 2500); }, "Not copied. Click into Life OS and press Copy once more.");
 
   // The keys stay in here: an arrow must not go on to the next photo, nor Delete take it away.
   function key(v: KeyboardEvent) {
-    const k = v.key.toLowerCase(), writes = v.target === area || (v.target instanceof HTMLInputElement && v.target.type !== "range" && v.target.type !== "color");
+    const k = v.key.toLowerCase(), writes = v.target instanceof HTMLInputElement && v.target.type !== "range" && v.target.type !== "color";
     if (v.key === "Tab") return;
     v.stopPropagation();
-    if (v.key === "Escape") { v.preventDefault(); if (typing) typed(); else if (chosen) chosen = 0; else leave(); return; }
+    if (v.key === "Escape") { v.preventDefault(); if (chosen) chosen = 0; else leave(); return; }
     if (v.ctrlKey || v.metaKey) {
-      if (k === "s") { v.preventDefault(); save(); }
+      if (k === "s") { v.preventDefault(); save(!v.shiftKey); }
       else if (writes) return;
       else if (k === "z" || k === "y") { v.preventDefault(); go(k === "y" || v.shiftKey ? "next" : "past"); }
-      else if (k === "c") { v.preventDefault(); copy(); }
       return;
     }
     if (writes) return;
@@ -397,14 +380,14 @@
     }
   }
   const KINDS: [Kind | "move", string, string][] = [
-    ["move", "Move", "M6 3.500l12 8.7-5.3 1 3 5.6-2.5 1.3-2.9-5.700L6 18z"], ["pen", "Pen", "M4 17c3-9 6-11 7-9s-3 8-1 9 4-6 6-6 1 4 4 4"], ["marker", "Marker", "M4.5 19.500h7M7 16l-1-4 9-8 4.5 4.5-8 9-4 .5z"], ["arrow", "Arrow", "M5 19L19 5M9.5 5H19v9.5"], ["line", "Line", "M5 19L19 5"], ["box", "Box", "M6 5h12a1.5 1.5 0 0 1 1.5 1.500v11A1.5 1.5 0 0 1 18 19H6a1.5 1.5 0 0 1-1.5-1.500v-11A1.5 1.5 0 0 1 6 5z"], ["oval", "Oval", "M12 5c4.7 0 8 3 8 7s-3.3 7-8 7-8-3-8-7 3.3-7 8-7z"], ["step", "Number", "M12 3.500a8.5 8.5 0 1 1 0 17 8.5 8.5 0 0 1 0-17zM10.3 9.200L12.5 8v8"],
+    ["move", "Move", "M6 3.500l12 8.7-5.3 1 3 5.6-2.5 1.3-2.9-5.700L6 18z"], ["pen", "Pen", "M4 17c3-9 6-11 7-9s-3 8-1 9 4-6 6-6 1 4 4 4"], ["marker", "Marker", "M4.5 19.500h7M7 16l-1-4 9-8 4.5 4.5-8 9-4 .5z"], ["arrow", "Arrow", "M5 19L19 5M9.5 5H19v9.5"], ["line", "Line", "M5 19L19 5"], ["box", "Box", "M6 5h12a1.5 1.5 0 0 1 1.5 1.500v11A1.5 1.5 0 0 1 18 19H6a1.5 1.5 0 0 1-1.5-1.500v-11A1.5 1.5 0 0 1 6 5z"], ["oval", "Oval", "M12 5c4.7 0 8 3 8 7s-3.3 7-8 7-8-3-8-7 3.3-7 8-7z"], ["step", "1 2 3", "M12 3.500a8.5 8.5 0 1 1 0 17 8.5 8.5 0 0 1 0-17zM10.3 9.200L12.5 8v8"],
   ];
   const BACKS_: [Mount["back"], string][] = [["none", "None"], ["own", "Its colours"], ["white", "White"], ["black", "Black"], ["dawn", "Dawn"], ["sea", "Sea"], ["leaf", "Leaf"], ["plum", "Plum"]];
   const mountTo = (part: Partial<Mount>, what = "") => set({ mount: { ...e.mount, ...part } }, what);
-  const HINT: Partial<Record<Kind | "move", string>> = { move: "Press a thing on the picture to change it.", text: "Press where the words go.", hide: "Draw a box over what nobody should read.", step: "Each press puts the next number." };
-  const resets = $derived<Record<Tool, Partial<Edit>>>({ crop: { turn: 0, flipX: false, flipY: false, tilt: 0, frame: { ...WHOLE } }, light: { light: noLight() }, looks: { look: "", much: 100 }, draw: { marks: e.marks.filter((k) => k.kind === "text" || k.kind === "hide") }, text: { marks: e.marks.filter((k) => k.kind !== "text") }, hide: { marks: e.marks.filter((k) => k.kind !== "hide") }, mount: { mount: NONE.mount }, size: { scale: 1 } });
+  const HINT: Partial<Record<Kind | "move", string>> = { move: "Press a thing on the picture to change it.", hide: "Draw a box over what nobody should read.", step: "Each press puts the next number." };
+  const resets = $derived<Record<Tool, Partial<Edit>>>({ crop: { turn: 0, flipX: false, flipY: false, tilt: 0, frame: { ...WHOLE } }, light: { light: noLight() }, looks: { look: "", much: 100 }, draw: { marks: e.marks.filter((k) => k.kind === "hide") }, hide: { marks: e.marks.filter((k) => k.kind !== "hide") }, mount: { mount: NONE.mount }, size: { scale: 1 } });
   const fresh = $derived(JSON.stringify({ ...e, ...resets[tool] }) === JSON.stringify(e));
-  function reset() { typing = undefined; set(resets[tool]); chosen = 0; if (tool === "crop") lock = ""; }
+  function reset() { set(resets[tool]); chosen = 0; if (tool === "crop") lock = ""; }
 </script>
 
 <svelte:window onkeydowncapture={(v) => { if (v.target instanceof Node && box?.contains(v.target)) return; key(v); }} onkeyup={(v) => { if (v.key === " ") spaced = false; }} onblur={() => (spaced = false)} onresize={() => (dpr = devicePixelRatio)} />
@@ -426,14 +409,14 @@
     <span class="gap"></span>
     <button class="round" aria-label="Undo" disabled={!canBack || !!busy} onclick={() => go("past")}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.500h10a5.5 5.5 0 0 1 0 11H9M8 5L3.5 9.5 8 14" /></svg></button>
     <button class="round" aria-label="Redo" disabled={!canNext || !!busy} onclick={() => go("next")}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 9.500H10a5.5 5.5 0 0 0 0 11h5M16 5l4.5 4.500L16 14" /></svg></button>
-    <button class="btn" class:lit={before} aria-pressed={before} disabled={plain(e) || !!busy} onclick={() => { typed(); before = !before; }}>Before</button>
+    <button class="btn" class:lit={before} aria-pressed={before} disabled={plain(e) || !!busy} onclick={() => (before = !before)}>Before</button>
     <span class="gap"></span>
-    <button class="btn copy" disabled={!pic.w || !!busy} onclick={copy}>{busy === "copy" ? "Copying…" : "Copy"}</button>
-    <button class="btn pri" disabled={!!busy || !fit || (plain(e) && !typing)} onclick={save}>{busy === "save" ? "Saving…" : "Save a copy"}</button>
+    <button class="btn" disabled={!!busy || off || !fit || plain(e)} onclick={() => save(false)}>{busy === "copy" ? "Saving…" : "Save a copy"}</button>
+    <button class="btn pri" disabled={!!busy || off || !fit || plain(e)} onclick={() => save()}>{busy === "over" ? "Saving…" : "Save"}</button>
   </div>
 
   <div class="room" class:far={z > 1} class:spaced use:wheel bind:clientWidth={room.w} bind:clientHeight={room.h} onpointerdown={press} onpointermove={drags} onpointerup={(v) => drop(v)} onpointercancel={(v) => drop(v, true)} onlostpointercapture={(v) => drop(v)}
-    class:pens={marking && makes !== "move" && makes !== "text"} class:texts={makes === "text"}>
+    class:pens={marking && makes !== "move"}>
     <div class="stage" bind:this={stage} style:width="{all.w * fit}px" style:height="{all.h * fit}px" style:left="{Math.round((room.w - all.w * fit) / 2)}px" style:top="{Math.round((room.h - all.h * fit) / 2)}px" style:translate="{pan.x}px {pan.y}px">
       {#if mount.back !== "none"}<canvas class="under" bind:this={under}></canvas>{/if}
       <div class="face" style:left="{all.x * fit}px" style:top="{all.y * fit}px" style:width="{face.w * fit}px" style:height="{face.h * fit}px" style:border-radius="{roundOf(face.w, face.h, mount) * fit}px">
@@ -450,10 +433,6 @@
       {#if ring && !before}
         <div class="marks" style:left="{all.x * fit}px" style:top="{all.y * fit}px">
           {#if !ring.line}<svg class="ring" aria-hidden="true"><polygon points={ring.box.map((p) => p.join()).join(" ")} /></svg>{/if}
-          {#if typing}
-            <textarea bind:this={area} class:plate={typing.full} aria-label="Words on the picture" spellcheck="false" rows={(typing.text ?? "").split("\n").length} value={typing.text} oninput={(v) => (typing = { ...typing!, text: v.currentTarget.value })} onpointerdown={(v) => v.stopPropagation()}
-              style:font={fontOf(typing.font, typing.size)} style:line-height={1.22} style:color={typing.color} style:width="{wideOf(typing) + typing.size}px" style:transform="matrix({ring.m.join()}) translate({typing.pts[0][0]}px, {typing.pts[0][1]}px)"></textarea>
-          {/if}
           {#each ring.grips as p, n (n)}<button class="hold" aria-label="Corner {n + 1}" tabindex="-1" style:left="{p[0]}px" style:top="{p[1]}px" onpointerdown={(v) => hold(v, "grip", n)}></button>{/each}
           {#if ring.grow}<button class="hold" aria-label="Make it larger or smaller" tabindex="-1" style:left="{ring.grow[0]}px" style:top="{ring.grow[1]}px" onpointerdown={(v) => hold(v, "grow")}></button>{/if}
         </div>
@@ -462,7 +441,7 @@
   </div>
 
   <div class="side">
-    <div class="panel nobar" data-tell="Everything you can change on this picture." role="group" aria-label={TOOLS.find(([t]) => t === tool)?.[1]}>
+    <div class="panel nobar" role="group" aria-label={TOOLS.find(([t]) => t === tool)?.[1]}>
       <div class="head"><h2>{TOOLS.find(([t]) => t === tool)?.[1]}</h2>
         {#if tool === "light"}<button class="btn sm" disabled={!!busy} onclick={byItself}>Auto</button>{/if}
         <button class="btn sm" disabled={fresh || !!busy} onclick={reset}>Reset</button></div>
@@ -473,33 +452,30 @@
           <button class="btn icon" aria-label="Mirror left and right" disabled={!!busy} onclick={() => change(mirrored(e, true))}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M9 7L3.5 17H9zM15 7l5.5 10H15z" /></svg></button>
           <button class="btn icon" aria-label="Mirror top and bottom" disabled={!!busy} onclick={() => change(mirrored(e, false))}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h18M7 9l10-5.500V9zM7 15l10 5.500V15z" /></svg></button>
         </div>
-        <Dial label="Straighten" value={e.tilt * seen || 0} min={-45} max={45} step={0.1} unit="°" oninput={(v) => set({ tilt: v * seen || 0 }, "tilt")} />
+        <Dial {apart} label="Straighten" value={e.tilt * seen || 0} min={-45} max={45} step={0.1} unit="°" oninput={(v) => set({ tilt: v * seen || 0 }, "tilt")} />
         <h3>Shape</h3>
         <div class="chips" role="group" aria-label="Shape of the frame">{#each SHAPES as [s, name] (s)}<button class="chip" class:on={lock === s} aria-pressed={lock === s} onclick={() => lockTo(s)}>{name}</button>{/each}</div>
       {:else if tool === "light"}
-        {#each PARTS as [name, list] (name)}<h3>{name}</h3>{#each list as [k, label] (k)}<Dial {label} value={e.light[k]} min={k === "grain" ? 0 : -100} oninput={(v) => light(k, v)} />{/each}{/each}
+        {#each PARTS as [name, list] (name)}<h3>{name}</h3>{#each list as [k, label] (k)}<Dial {apart} {label} value={e.light[k]} min={k === "grain" ? 0 : -100} oninput={(v) => light(k, v)} />{/each}{/each}
       {:else if tool === "looks"}
         <div class="looks">{#each LOOKS as l (l.id)}<button class="look" class:on={e.look === l.id} aria-pressed={e.look === l.id} onclick={() => set({ look: l.id })}><span class="pic">{#if small[l.id]}<img src={small[l.id]} alt="" />{/if}</span>{l.name}</button>{/each}</div>
-        {#if e.look}<Dial label="How much" value={e.much} min={0} rest={100} unit="%" oninput={(v) => set({ much: v }, "much")} />{/if}
+        {#if e.look}<Dial {apart} label="How much" value={e.much} min={0} rest={100} unit="%" oninput={(v) => set({ much: v }, "much")} />{/if}
       {:else if marking}
         {#if tool === "draw"}
           <div class="kinds" role="group" aria-label="What to draw">{#each KINDS as [k, name, d] (k)}<button class="kind" class:on={kind === k} aria-pressed={kind === k} onclick={() => { kind = k; chosen = 0; }}><svg viewBox="0 0 24 24" aria-hidden="true"><path {d} /></svg>{name}</button>{/each}</div>
-        {:else if tool === "text"}
-          <Segmented label="Letters" options={[{ v: "sans", label: "Plain" }, { v: "hand", label: "Hand" }, { v: "serif", label: "Serif" }]} value={picked?.font ?? font} onchange={(v) => { font = v; alter({ font: v }, "font"); save_(); }} />
         {:else}
           <Segmented label="How to hide" options={[{ v: "pixel", label: "Blocks" }, { v: "blur", label: "Blur" }, { v: "black", label: "Solid" }]} value={picked?.hide ?? cover} onchange={(v) => { cover = v; alter({ hide: v }, "hide"); }} />
         {/if}
         {#if now_ !== "move" && (now_ !== "hide" || (picked?.hide ?? cover) === "black")}{@render colours()}{/if}
-        {#if now_ !== "move" && !(now_ === "hide" && (picked?.hide ?? cover) === "black")}<Dial label={now_ === "hide" ? "Strength" : "Size"} value={picked ? partOf(picked) : sizes[now_]} min={now_ === "hide" ? 20 : 5} rest={now_ === "hide" ? 40 : now_ === "text" ? 45 : 25} oninput={sizeTo} />{/if}
+        {#if now_ !== "move" && !(now_ === "hide" && (picked?.hide ?? cover) === "black")}<Dial {apart} label={now_ === "hide" ? "Strength" : "Size"} value={picked ? partOf(picked) : sizes[now_]} min={now_ === "hide" ? 20 : 5} rest={now_ === "hide" ? 40 : 25} oninput={sizeTo} />{/if}
         {#if now_ === "box" || now_ === "oval"}<div class="row"><span>Filled</span><Switch label="Filled" on={picked?.full ?? full} onchange={(on) => { full = on; alter({ full: on }, "full"); }} /></div>{/if}
-        {#if now_ === "text"}<div class="row"><span>On a plate</span><Switch label="On a plate" on={picked?.full ?? plate} onchange={(on) => { plate = on; alter({ full: on }, "full"); }} /></div>{/if}
         {#if picked}<button class="btn" onclick={remove}>Remove it</button>{:else if HINT[makes]}<p class="hint">{HINT[makes]}</p>{/if}
       {:else if tool === "mount"}
         <div class="backs" role="group" aria-label="Behind the picture">{#each BACKS_ as [b, name] (b)}<button class="back" class:on={e.mount.back === b} aria-pressed={e.mount.back === b} onclick={() => mountTo({ back: b })}><span class="swatch" class:none={b === "none"} style:background={b === "none" ? undefined : b === "own" ? (small[""] ?? tiny?.toDataURL("image/jpeg")) && `center / 180% url(${small[""] ?? tiny?.toDataURL("image/jpeg")})` : BACKS[b].length > 1 ? `linear-gradient(135deg, ${BACKS[b].join()})` : BACKS[b][0]}></span>{name}</button>{/each}</div>
         {#if e.mount.back !== "none"}
-          <Dial label="Room around" value={e.mount.pad} min={0} max={30} rest={6} unit="%" oninput={(v) => mountTo({ pad: v }, "pad")} />
-          <Dial label="Round corners" value={e.mount.round} min={0} rest={20} oninput={(v) => mountTo({ round: v }, "round")} />
-          <Dial label="Shadow" value={e.mount.shade} min={0} rest={50} oninput={(v) => mountTo({ shade: v }, "shade")} />
+          <Dial {apart} label="Room around" value={e.mount.pad} min={0} max={30} rest={6} unit="%" oninput={(v) => mountTo({ pad: v }, "pad")} />
+          <Dial {apart} label="Round corners" value={e.mount.round} min={0} rest={20} oninput={(v) => mountTo({ round: v }, "round")} />
+          <Dial {apart} label="Shadow" value={e.mount.shade} min={0} rest={50} oninput={(v) => mountTo({ shade: v }, "shade")} />
           <h3>Shape</h3>
           <div class="chips" role="group" aria-label="Shape of the whole">{#each [["", "Fits"], ["1:1", "Square"], ["4:5", "4:5"], ["9:16", "9:16"], ["16:9", "16:9"]] as [s, name] (s)}<button class="chip" class:on={e.mount.shape === s} aria-pressed={e.mount.shape === s} onclick={() => mountTo({ shape: s })}>{name}</button>{/each}</div>
         {/if}
@@ -513,7 +489,7 @@
       {#each TOOLS as [t, name, d] (t)}<button class:on={tool === t} aria-pressed={tool === t} disabled={!!busy} onclick={() => take(t)}><svg viewBox="0 0 24 24" aria-hidden="true"><path {d} /></svg>{name}</button>{/each}
     </div>
   </div>
-  <p class="line" role="status" class:bad={!!problem}>{problem || said || "The original stays as it is."}</p>
+  <p class="line" role="status" class:bad={!!problem || off}>{problem || (off ? "The graphics card stopped. Wait a moment, or close the editor and open it again." : most ? `This picture is very large. Save makes it smaller: ${most.toLocaleString("en-GB")} pixels at most.` : "After Save, the old photo waits in the bin for 7 days.")}</p>
 </div>
 
 <style>
@@ -535,7 +511,6 @@
   .room { grid-area: room; min-width: 0; min-height: 0; touch-action: none; user-select: none; }
   .room.far { overflow: clip; }
   .room.pens { cursor: crosshair; }
-  .room.texts { cursor: text; }
   .room.spaced, .room.spaced :global(*) { cursor: grab; }
   .stage { position: absolute; }
   .face { position: absolute; overflow: hidden; }
@@ -556,8 +531,6 @@
   .ring { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; stroke: #fff; stroke-width: 1.5; filter: drop-shadow(0 0 1.5px rgb(0 0 0 / 0.8)); }
   .hold { position: absolute; display: grid; place-items: center; width: 32px; height: 32px; margin: -16px; padding: 0; background: none; cursor: grab; touch-action: none; }
   .hold::before { content: ""; width: 13px; height: 13px; border-radius: 50%; background: #fff; box-shadow: 0 1px 5px rgb(0 0 0 / 0.6); }
-  .marks textarea { position: absolute; left: 0; top: 0; padding: 0; margin: 0; border: 0; border-radius: 0; background: none; box-shadow: none; outline: none; min-height: 0; resize: none; overflow: hidden; white-space: pre; font-size-adjust: none; transform-origin: 0 0; }
-  .marks textarea:focus-visible { outline: none; border: 0; box-shadow: none; }
 
   .side { grid-area: side; align-self: center; display: flex; gap: 10px; min-height: 0; max-height: 100%; z-index: 2; } /* the panel is as high as the tools beside it, so it keeps its place when a line comes in */
   .panel { display: flex; flex-direction: column; gap: 10px; width: 292px; padding: 16px 18px 20px; border-radius: 20px; background: var(--card); color: var(--ink); overflow: hidden auto; overscroll-behavior: contain; }
@@ -609,7 +582,6 @@
     .editor { grid-template: "top" auto "room" minmax(0, 1fr) "line" auto "side" auto / minmax(0, 1fr); gap: 8px; padding: calc(10px + env(safe-area-inset-top)) 12px calc(10px + env(safe-area-inset-bottom)); }
     .top { gap: 2px; }
     .top .btn { padding: 4px 11px; font-size: 14px; }
-    .top .copy { display: none; }
     .side { align-self: stretch; flex-direction: column; min-width: 0; }
     .panel { width: 100%; max-height: 34dvh; padding: 10px 14px 14px; }
     .rail { flex-direction: row; justify-content: normal; width: 100%; overflow: auto hidden; }

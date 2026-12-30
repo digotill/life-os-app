@@ -21,7 +21,7 @@ export type Ask = { name: string; folder: boolean; size: number; files: number; 
 export const BLOCKS: Record<Block, { name: string; color: string }> = {
   apps: { name: "Apps", color: "var(--ring-4)" }, games: { name: "Games", color: "var(--area-money)" }, clips: { name: "Clips", color: "var(--ring-6)" }, photos: { name: "Photos", color: "var(--ring-3)" },
   videos: { name: "Videos", color: "var(--area-media)" }, music: { name: "Music", color: "var(--updates)" }, documents: { name: "Documents", color: "var(--gold)" }, downloads: { name: "Downloads", color: "var(--accent)" },
-  life: { name: "Life OS", color: "var(--area-notes)" }, caches: { name: "Caches and temp", color: "var(--ring-5)" }, windows: { name: "Windows", color: "var(--area-pc)" }, rest: { name: "Everything else", color: "var(--ink-soft)" },
+  life: { name: "Life OS", color: "var(--area-notes)" }, caches: { name: "Leftovers", color: "var(--ring-5)" }, windows: { name: "Windows", color: "var(--area-pc)" }, rest: { name: "Everything else", color: "var(--ink-soft)" },
 };
 export const nameOf = (i: Pick<Item, "name" | "block">) => i.name || BLOCKS[i.block].name;
 export const crumb = (c: Crumb) => (c.block ? c.name || BLOCKS[c.block].name : `Disk ${c.name}`);
@@ -177,22 +177,23 @@ export function made(at: number, now: Date): string {
   const time = `${d.getHours()}:${String(d.getMinutes()).padStart(2, "0")}`;
   return ago <= 0 ? `today at ${time}` : ago === 1 ? `yesterday at ${time}` : `${ago} days ago`;
 }
-/** The line under the title. */
+/** The line under the title. How much is free stands in the card under it. */
 export function sentence(s: State, now: Date): string {
   const d = s.disks.find((d) => d.id === s.disk);
   if (!d) return "";
-  const free = `${room(d.free)} of ${room(d.total)} are free.`;
-  if (s.looking) return `${free} ${s.looking.quiet ? "Looking again" : "Looking"}: ${files(s.looking.files)} so far, ${room(s.looking.bytes)}.`;
-  if (s.part) return `${free} The look was stopped, so this is only a part.`;
-  return s.at ? `${free} Last look ${made(s.at, now)}.` : free;
+  if (s.looking) return `${s.looking.quiet ? "Looking again" : "Looking"}: ${files(s.looking.files)} so far, ${room(s.looking.bytes)}.`;
+  if (s.part) return `The look was stopped, so this is only a part.`;
+  return s.at ? `Last checked ${made(s.at, now)}.` : "";
 }
 /** How far a look is, 0 to 1. What is shut to it is never reached, so it stays under the end. */
 export const far = (s: State) => { const d = s.disks.find((d) => d.id === s.disk); return s.looking && d ? Math.min(0.98, s.looking.bytes / Math.max(1, d.total - d.free)) : 0; };
 /** What the look could not see. */
 export function hidden(s: State): string {
   if (!s.at || s.unseen < 1024 ** 3 / 10) return "";
-  return `${room(s.unseen)} could not be seen${s.shut ? `: ${s.shut === 1 ? "1 folder is" : `${count(s.shut)} folders are`} shut to Life OS` : ""}.`;
+  return `Windows keeps ${room(s.unseen)} to itself.`;
 }
+/** Where an app of the picture stands among all apps. The block of all of them leads to the whole list. */
+export const inApps = (i: Pick<Item, "name" | "app">) => (i.app ? `/pc/apps?app=${encodeURIComponent(i.name)}` : "/pc/apps");
 /** The folder a file is in, without its own name. */
 export const place = (path: string | null) => path?.replace(/\\[^\\]*$/, "") ?? "";
 /** What the question says before something goes to the Recycle Bin. */

@@ -1,5 +1,5 @@
 //! The weather from open-meteo.com, in two forms.
-//! `weather()` is the line on Overview and the morning page: today where the user is, the first city of Updates. No town, no request. The answer is kept
+//! `weather()` is the line on Overview: today where the user is, the first city of Updates. No town, no request. The answer is kept
 //! for an hour in `weather.json` next to the settings. Every failure is silent: no weather line.
 //! `cities()` is the weather of the page Updates: now, 24 hours, 7 days, a sentence on rain and one on sun, air, wind or frost.
 //! Only a place rounded to about 10 km leaves. The town's name is asked once.
@@ -59,6 +59,8 @@ pub fn weather() -> Option<Value> {
     let (town, known) = whereabouts(&crate::settings::read(), &places::windows_zone())?;
     let file = crate::settings::path().with_file_name("weather.json");
     let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?.as_secs();
+    // What stands on Updates is the same here, so the two never say different things.
+    if let Some(w) = crate::updates::fresh::of(&town, now as i64).and_then(|c| short(&c)) { return Some(w); }
     let kept = std::fs::read_to_string(&file).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok());
     if let Some(w) = kept.as_ref().and_then(|c| fresh(c, &town, now)) {
         return Some(w);
@@ -80,7 +82,7 @@ pub fn weather() -> Option<Value> {
 pub struct Hour { /** the city's own time, "2026-12-22T09:00" */ pub at: String, pub t: f64, /** the chance of rain, 0 to 100 */ pub rain: f64 }
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
 #[serde(default)]
-pub struct Day { pub date: String, pub min: f64, pub max: f64, pub icon: String }
+pub struct Day { pub date: String, pub min: f64, pub max: f64, pub icon: String, /** the highest chance of rain in percent */ #[serde(skip_serializing_if = "Option::is_none")] pub rain: Option<f64> }
 
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
 #[serde(default)]
@@ -99,7 +101,7 @@ pub fn questions(places: &[(f64, f64)]) -> [(&'static str, String); 2] {
     [("weather.json", ask("https://api.open-meteo.com/v1/forecast", &[
         ("current", "temperature_2m,apparent_temperature,is_day,weather_code"),
         ("hourly", "temperature_2m,apparent_temperature,precipitation_probability,precipitation,weather_code,is_day,uv_index,wind_gusts_10m"),
-        ("daily", "weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset"), ("forecast_days", "7"), ("forecast_hours", "24"),
+        ("daily", "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset"), ("forecast_days", "7"), ("forecast_hours", "24"),
     ])), ("air.json", ask("https://air-quality-api.open-meteo.com/v1/air-quality", &[("current", "european_aqi")]))]
 }
 
@@ -113,6 +115,13 @@ fn icon(code: u64, night: bool) -> String {
 }
 
 fn time(s: &str) -> Option<NaiveDateTime> { NaiveDateTime::parse_from_str(s, "%Y-%m-%dT%H:%M").ok().filter(crate::updates::sane) }
+
+/// `{temp, max, min, code}` for Overview, from the weather of Updates.
+fn short(c: &CityWeather) -> Option<Value> {
+    let code = match c.icon.trim_end_matches("-night") { "clear" => 0, "some-cloud" => 2, "cloudy" => 3, "fog" => 45, "drizzle" => 51, "rain" => 61, "snow" => 71, "thunder" => 95, _ => return None };
+    let d = c.days.first()?;
+    Some(json!({ "temp": c.now, "code": code, "max": d.max, "min": d.min, "town": c.name }))
+}
 
 /// One hour as the sentences need it.
 #[derive(Clone, Copy)]
@@ -139,7 +148,7 @@ pub fn read(v: &Value, air: Option<f64>, uk: bool) -> Option<CityWeather> {
     if steps.is_empty() { return None; }
     let days = v["daily"]["time"].as_array()?.iter().enumerate().filter_map(|(i, d)| {
         let date: NaiveDate = d.as_str()?.parse().ok()?;
-        Some(Day { date: date.to_string(), min: list("daily", "temperature_2m_min", i).as_f64()?, max: list("daily", "temperature_2m_max", i).as_f64()?, icon: icon(list("daily", "weather_code", i).as_u64().unwrap_or(3), false) })
+        Some(Day { date: date.to_string(), min: list("daily", "temperature_2m_min", i).as_f64()?, max: list("daily", "temperature_2m_max", i).as_f64()?, icon: icon(list("daily", "weather_code", i).as_u64().unwrap_or(3), false), rain: list("daily", "precipitation_probability_max", i).as_f64() })
     }).take(7).collect();
     let sun = |name: &str| list("daily", name, 0).as_str().and_then(time).map(|t| t.format("%Y-%m-%dT%H:%M").to_string()).unwrap_or_default();
     let ahead = &steps[..steps.len().min(AHEAD)];
@@ -147,10 +156,18 @@ pub fn read(v: &Value, air: Option<f64>, uk: bool) -> Option<CityWeather> {
         now: now["temperature_2m"].as_f64()?, feels: now["apparent_temperature"].as_f64().or(now["temperature_2m"].as_f64())?,
         icon: icon(now["weather_code"].as_u64().unwrap_or(3), now["is_day"] == 0),
         zone: v["timezone"].as_str().unwrap_or_default().chars().take(60).collect(),
-        rain: rain(ahead), note: note(ahead, air, uk), days, sunrise: sun("sunrise"), sunset: sun("sunset"),
+        rain: said(now["weather_code"].as_u64().unwrap_or(3), ahead), note: note(ahead, air, uk), days, sunrise: sun("sunrise"), sunset: sun("sunset"),
         hours: steps.iter().map(|s| Hour { at: s.at.format("%Y-%m-%dT%H:%M").to_string(), t: s.t, rain: s.rain }).collect(),
         ..CityWeather::default()
     })
+}
+
+/// The sentence, with what falls right now first: the hours alone called a drizzle dry.
+fn said(code: u64, h: &[Step]) -> String {
+    let (falls, line) = (icon(code, false), rain(h));
+    if !line.starts_with("Dry") || !matches!(falls.as_str(), "drizzle" | "rain" | "snow" | "thunder") { return line; }
+    let (first, rest) = falls.split_at(1);
+    format!("{}{rest} now, then d{}", first.to_uppercase(), &line[1..])
 }
 
 /// When it rains in the hours ahead. One dry hour between two wet ones is no dry time.
@@ -240,6 +257,17 @@ mod tests {
         let mut s = steps(&[0, 60, 60]);
         for x in &mut s { x.code = 73; }
         assert_eq!(rain(&s), "Dry until about 10:00, then snow.");
+        assert_eq!(said(51, &steps(&[20, 0])), "Drizzle now, then dry for the next 2 hours.");
+        assert_eq!(said(61, &steps(&[0, 60, 60])), "Rain now, then dry until about 10:00, then rain.");
+        assert_eq!((said(61, &steps(&[90, 0, 0])), said(3, &steps(&[0, 0]))), ("Rain until about 10:00, then dry.".into(), "Dry for the next 2 hours.".into()));
+    }
+
+    #[test]
+    fn overview_says_what_updates_says() {
+        let c = CityWeather { name: "Leeds".into(), now: 7.4, icon: "drizzle".into(), days: vec![Day { min: 2.0, max: 9.0, ..Day::default() }], ..CityWeather::default() };
+        assert_eq!(short(&c), Some(json!({ "temp": 7.4, "code": 51, "max": 9.0, "min": 2.0, "town": "Leeds" })));
+        for code in [0, 2, 3, 45, 51, 61, 71, 95] { assert_eq!(short(&CityWeather { icon: icon(code, true), ..c.clone() }).unwrap()["code"], code); }
+        assert_eq!(short(&CityWeather { days: vec![], ..c }), None);
     }
 
     #[test]

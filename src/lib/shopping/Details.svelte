@@ -65,7 +65,7 @@
   </div>
 {/snippet}
 
-<section class="details" class:wide aria-label={t.name} data-tell="All about one thing, saved as you type it.">
+<section class="details" class:wide aria-label={t.name}>
   <button class="pic art-host" aria-label="{t.photo ? "Change" : "Add"} the picture of {t.name}" onclick={() => pick?.click()}>
     <Pic name={t.name} photo={t.photo} {role} />
     <span class="chg">{t.photo ? "Change" : "Add a picture"}</span>
@@ -83,8 +83,8 @@
     <div class="acts">
       {#if t.link}<button class="btn" onclick={() => openLink(t.link).catch((e) => (shop.problem = String(e)))}>Open the shop</button>{/if}
       {#if album}
-        <button class="btn" onclick={ongot}>Got it</button>
-        <button class="btn" onclick={onlet}>Let go</button>
+        <button class="btn" onclick={ongot}>Bought</button>
+        <button class="btn" onclick={onlet}>Don't want it any more</button>
         {#if onask}<button class="btn ask" onclick={onask}>Will I regret it?</button>{/if}
       {/if}
       <button class="btn del" onclick={onremove}>Delete</button>

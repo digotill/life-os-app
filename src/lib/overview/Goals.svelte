@@ -1,11 +1,12 @@
-<!-- The daily goals, a row each with a number to reach. Plus adds one, minus takes one back. Edit changes goals.md. -->
+<!-- The daily goals, a row each with a number to reach. Plus adds one, minus takes one back. Edit changes goals.md.
+     `only`: the rows of these goals and nothing else, for the evening. -->
 <script lang="ts">
   import { addGoal, type Goal } from "$lib/today";
   import { saving } from "$lib/run";
   import { dayFile } from "./day.svelte";
   import { Sure } from "$lib/sure.svelte";
 
-  let { goals = $bindable(), onsave }: { goals: Goal[]; onsave: () => void } = $props();
+  let { goals = $bindable(), only, onsave }: { goals: Goal[]; only?: string[]; /** `g`: the one that was counted */ onsave: (g?: Goal) => void } = $props();
 
   // ---- Edit: the list in goals.md. Today's file follows at once through onsave. ----
   let editing = $state(false);
@@ -45,12 +46,12 @@
     const next = Math.max(0, Math.min(g.target, g.done + by));
     if (next === g.done) return;
     g.done = next;
-    onsave();
+    onsave(g);
   }
 </script>
 
-<section class="goals" aria-label="Daily goals" data-tell={goals.length ? "Daily goals with a number to reach." : "Your daily goals will stand here, each with its number."}>
-  <header><h3>Daily goals</h3><button class="ed" aria-pressed={editing} onclick={() => { editing = !editing; problem = ""; }}>{editing ? "Done" : goals.length ? "Edit" : "Add one"}</button></header>
+<section class="goals" class:bare={!!only} aria-label="Daily goals">
+  {#if !only}<header><h3>Daily goals</h3><button class="ed" aria-pressed={editing} onclick={() => { editing = !editing; problem = ""; }}>{editing ? "Done" : goals.length ? "Edit" : "Add one"}</button></header>{/if}
   {#if editing}
     <div class="edit">
       {#each goals as g (g.name)}
@@ -71,7 +72,7 @@
       {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
     </div>
   {:else}
-    {#each goals as g (g.name)}
+    {#each only ? goals.filter((g) => only.includes(g.name)) : goals as g (g.name)}
       <div class="goal" class:met={g.done >= g.target}>
         <span class="name">{g.name}</span>
         <button class="by" onclick={() => step(g, -1)} disabled={g.done === 0} aria-label={`Take one off ${g.name}`}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 8h8" /></svg></button>
@@ -106,8 +107,12 @@
   @media (hover: hover) and (pointer: fine) { .x:hover { background: var(--hover); color: var(--accent); } }
   .hint { margin: 4px 0 0; font-size: 12px; color: var(--ink-faint); }
   .problem { margin: 2px 0 0; font-size: 12px; color: var(--accent); }
+  .bare { margin: 0; padding: 0; border: 0; }
+  .bare .goal { min-height: 46px; padding-left: 38px; border-top: 1px solid var(--card-line); } /* its name under the names of the rows above */
+  .bare .name { font-weight: 400; }
   @media (max-width: 720px) {
     .by { width: 44px; height: 44px; }
+    .bare .goal { min-height: 54px; }
     .er input, .x, .ed { min-height: 44px; min-width: 44px; }
   }
 </style>

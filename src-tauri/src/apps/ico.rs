@@ -205,3 +205,7 @@ pub(super) mod tests {
         std::fs::remove_dir_all(d).unwrap();
     }
 }
+
+/// For fuzz.rs: an icon file. Windows draws the picture itself.
+#[cfg(test)]
+pub(super) fn shake_bytes(g: &mut crate::fuzz::Gen, b: &[u8]) { g.run("icon", || for one in listed(b).into_iter().chain([b]) { measure(one); }); }

@@ -97,6 +97,10 @@ mod tests {
         fn app_link(&self, _: &str) -> Option<Vec<u8>> { None }
         fn shown(&self, _: &str) -> Option<String> { None }
         fn tasks(&self) -> Vec<(String, String)> { vec![] }
+        fn service(&self, _: &str, _: u32, _: bool) -> bool { false }
+        fn task(&self, _: &str, _: bool) -> bool { false }
+        fn task_out(&self, _: &str) -> bool { false }
+        fn task_back(&self, _: &str, _: &str) -> bool { false }
     }
 
     #[test]

@@ -3,18 +3,18 @@
 //! With the volume switch off (Settings, Pill), and while Start or Search lies over the pill, the keys go to Windows and
 //! nothing here touches the level.
 //! The pill answers these keys and nothing else. A change from elsewhere, such as a charger that wakes the sound device, a call or a dictation
-//! of another program that turns the sound down for a while, is only remembered.
+//! of another program that turns the sound down for a while, is only remembered. One exception: when Windows' own bar comes with a small
+//! step, a finger did it (a key that went past the hook, a wheel on a headset), and the pill says it (levels.rs).
 
 use crate::pill::{self, PillEvent, levels};
 use std::sync::OnceLock;
-use std::sync::atomic::{AtomicU8, Ordering::Relaxed};
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering::Relaxed};
 use std::sync::mpsc::{self, Receiver, Sender};
 use windows::Win32::Foundation::*;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use windows::Win32::Media::Audio::Endpoints::{IAudioEndpointVolume, IAudioEndpointVolumeCallback, IAudioEndpointVolumeCallback_Impl};
 use windows::Win32::Media::Audio::{AUDIO_VOLUME_NOTIFICATION_DATA, IMMDeviceEnumerator, MMDeviceEnumerator, eConsole, eRender};
 use windows::Win32::System::Com::*;
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::SystemInformation::GetTickCount;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -53,6 +53,12 @@ pub fn device_changed() { if let Some(tx) = KEYS.get() { let _ = tx.send(Msg::De
 static KEYS: OnceLock<Sender<Msg>> = OnceLock::new();
 /// The volume keys that were taken on their way down, one bit for each: they are taken on their way up too, and no others.
 static TAKEN: AtomicU8 = AtomicU8::new(0);
+/// Since when the worker works on something, 0 while it waits.
+static SINCE: AtomicU64 = AtomicU64::new(0);
+/// The sound of Windows can hang, as when its service starts again. After this long the keys go to Windows, so they are never dead.
+const HANGS_MS: u64 = 1000;
+
+fn hangs(since: u64, now: u64) -> bool { since > 0 && now.saturating_sub(since) > HANGS_MS }
 
 pub fn start() {
     let (tx, rx) = mpsc::channel();
@@ -62,17 +68,7 @@ pub fn start() {
     std::thread::Builder::new().name("volume".into()).spawn(move || worker(rx, tx)).expect("volume thread");
     std::thread::Builder::new()
         .name("volume-hook".into())
-        .spawn(|| unsafe {
-            pill::quick();
-            let inst = GetModuleHandleW(None).ok();
-            let Ok(hook) = SetWindowsHookExW(WH_KEYBOARD_LL, Some(hook_proc), inst.map(Into::into), 0) else {
-                eprintln!("volume: hook failed");
-                return;
-            };
-            let mut msg = MSG::default();
-            while GetMessageW(&mut msg, None, 0, 0).as_bool() {}
-            let _ = UnhookWindowsHookEx(hook);
-        })
+        .spawn(|| crate::hook::hold(hook_proc))
         .expect("volume hook thread");
 }
 
@@ -85,7 +81,7 @@ unsafe extern "system" fn hook_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESUL
             let down = matches!(wp.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
             // If the worker is gone the key goes through to Windows as normal.
             let hands = || {
-                if !levels::volume() { return false; }
+                if !levels::volume() || hangs(SINCE.load(Relaxed), pill::unix_ms()) { return false; }
                 pill::times::key(Duration::from_millis(unsafe { GetTickCount() }.wrapping_sub(k.time).min(5000) as u64));
                 KEYS.get().is_some_and(|tx| tx.send(Msg::Key(vk)).is_ok())
             };
@@ -130,12 +126,30 @@ trait Output {
     fn mute(&mut self, on: bool) -> windows::core::Result<()>;
     /// Another device is the default now, or a call failed: finds the default again. Gives its level.
     fn again(&mut self) -> Option<Level>;
+    /// The sound goes to another device than the one held here, and nobody told.
+    fn moved(&mut self) -> bool { false }
 }
 
 /// The default output of Windows. It is held as long as it is the default, as finding it again took longer than the time between two keys.
-struct Speaker { en: IMMDeviceEnumerator, ear: IAudioEndpointVolumeCallback, vol: Option<IAudioEndpointVolume> }
+struct Speaker { en: IMMDeviceEnumerator, ear: IAudioEndpointVolumeCallback, vol: Option<IAudioEndpointVolume>, /** The name of its device. */ id: Option<String> }
 
 impl Speaker {
+    /// The output as it is now, for one change by the thread that asks.
+    fn plain() -> Option<Speaker> {
+        let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        let en: IMMDeviceEnumerator = unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }.ok()?;
+        let vol = unsafe { en.GetDefaultAudioEndpoint(eRender, eConsole).ok()?.Activate(CLSCTX_ALL, None) }.ok()?;
+        Some(Speaker { en, ear: Ear(mpsc::channel().0).into(), vol: Some(vol), id: None })
+    }
+    /// The name of the device that is the default now.
+    fn now(&self) -> Option<String> {
+        unsafe {
+            let id = self.en.GetDefaultAudioEndpoint(eRender, eConsole).ok()?.GetId().ok()?;
+            let name = id.to_string().ok();
+            CoTaskMemFree(Some(id.0.cast()));
+            name
+        }
+    }
     fn vol(&self) -> windows::core::Result<&IAudioEndpointVolume> { self.vol.as_ref().ok_or_else(|| windows::core::HRESULT::from_win32(ERROR_NOT_FOUND.0).into()) }
 }
 
@@ -148,8 +162,27 @@ impl Output for Speaker {
         // No output at all: the next device is heard.
         let (vol, now) = unsafe { listen(&self.en, &self.ear) }.ok()?;
         self.vol = Some(vol);
+        self.id = self.now();
         Some(now)
     }
+    fn moved(&mut self) -> bool { self.now().is_some_and(|id| Some(id) != self.id) }
+}
+
+/// An alarm that nobody can hear is none: a muted or very low output goes up to `least` while it rings. Gives what it was and what it is
+/// now; None when it was loud enough. The pill stays out of it, as this is no key.
+pub(crate) fn raise(least: f32) -> Option<((f32, bool), f32)> {
+    let mut s = Speaker::plain()?;
+    let was = s.read().ok()?;
+    let to = was.0.max(least);
+    if !was.1 && was.0 >= least { return None; }
+    s.set(to).ok()?;
+    s.mute(false).ok()?;
+    Some((was, to))
+}
+/// Puts it back, unless a key or another program changed it meanwhile.
+pub(crate) fn lower((was, set): ((f32, bool), f32)) {
+    let Some(mut s) = Speaker::plain() else { return };
+    if s.read().is_ok_and(|(v, muted)| !muted && (v - set).abs() < 0.015) { let _ = s.set(was.0).and_then(|()| s.mute(was.1)); }
 }
 
 /// All the presses that waited, one after the other, as one new level.
@@ -171,11 +204,17 @@ fn press(out: &mut dyn Output, keys: &[VIRTUAL_KEY]) -> windows::core::Result<Le
     Ok(level(new.0, new.1))
 }
 
+/// Keys closer together than this are one turn.
+const LOOK: Duration = Duration::from_secs(3);
+
 /// Everything that waits is done in one go, so a held key never leaves a line that is still worked off when the finger is gone.
 fn work(rx: Receiver<Msg>, out: &mut dyn Output, show: &mut dyn FnMut(PillEvent)) {
     // The level as it is now, as far as we know.
     let mut known = out.again();
+    levels::SOUND.store(known.map_or(levels::NONE, |k| k.0), Relaxed);
+    let mut looked: Option<Instant> = None;
     while let Ok(first) = rx.recv() {
+        SINCE.store(pill::unix_ms(), Relaxed);
         let (mut keys, mut told, mut device) = (vec![], None, false);
         for msg in std::iter::once(first).chain(rx.try_iter()) {
             match msg { Msg::Key(vk) => keys.push(vk), Msg::Level(new) => told = Some(new), Msg::Device => device = true }
@@ -190,12 +229,22 @@ fn work(rx: Receiver<Msg>, out: &mut dyn Output, show: &mut dyn FnMut(PillEvent)
                 Ok(new) => { known = Some(new); if soon != known { tell(new); } }
                 Err(e) => { known = None; show(PillEvent::Error(format!("Volume: {}", e.message()))) }
             }
+            // Once for each time he turns it, after the answer: was that the speaker that plays? After its service started again Windows no
+            // longer tells of a new one, and the keys turned a speaker that nobody hears.
+            if looked.replace(Instant::now()).is_none_or(|t| t.elapsed() > LOOK) && out.moved() {
+                out.again();
+                known = press(out, &keys).ok();
+                if let Some(now) = known { show(PillEvent::Volume { percent: now.0, muted: now.1 }); }
+            }
             // The bar of Windows may still be there from a key while Start was open.
             levels::shown(true);
         } else if let Some(told) = told.filter(|_| !device) {
             // What was told may be older than our last press, so the level now counts.
-            known = Some(out.read().map_or(told, |(v, muted)| level(v, muted)));
+            let now = out.read().map_or(told, |(v, muted)| level(v, muted));
+            levels::outside(known.replace(now), now);
         }
+        levels::SOUND.store(known.map_or(levels::NONE, |k| k.0), Relaxed);
+        SINCE.store(0, Relaxed);
     }
 }
 
@@ -209,13 +258,12 @@ fn worker(rx: Receiver<Msg>, tx: Sender<Msg>) {
         Ok(e) => e,
         Err(e) => return eprintln!("volume: {e}"),
     };
-    work(rx, &mut Speaker { en, ear: Ear(tx).into(), vol: None }, &mut pill::send);
+    work(rx, &mut Speaker { en, ear: Ear(tx).into(), vol: None, id: None }, &mut pill::send);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Instant;
 
     /// A charger, a call or a dictation of another program turns the sound down and up again.
     #[test]
@@ -326,6 +374,30 @@ mod tests {
         let mut out = Fake::new(0.40);
         assert_eq!(wait_in_line(&mut out, vec![Msg::Level((10, false)), Msg::Device]), []);
         assert_eq!(out.found, 2);
+    }
+
+    #[test]
+    fn a_new_speaker_that_nobody_told_of_gets_the_key_too() {
+        struct Two { old: Fake, new: Fake, on: bool }
+        impl Two { fn at(&mut self) -> &mut Fake { if self.on { &mut self.new } else { &mut self.old } } }
+        impl Output for Two {
+            fn read(&mut self) -> windows::core::Result<(f32, bool)> { self.at().read() }
+            fn set(&mut self, v: f32) -> windows::core::Result<()> { self.at().set(v) }
+            fn mute(&mut self, on: bool) -> windows::core::Result<()> { self.at().mute(on) }
+            fn again(&mut self) -> Option<Level> { self.on = self.old.found > 0; self.at().again() }
+            fn moved(&mut self) -> bool { !self.on }
+        }
+        let (tx, rx) = mpsc::channel();
+        tx.send(Msg::Key(VK_VOLUME_UP)).unwrap();
+        std::mem::drop(tx);
+        let (mut out, mut heard) = (Two { old: Fake::new(0.40), new: Fake::new(0.10), on: false }, vec![]);
+        work(rx, &mut out, &mut |e| if let PillEvent::Volume { percent, .. } = e { heard.push(percent) });
+        assert_eq!((heard, pct(out.new.volume)), (vec![42, 12], 12));
+    }
+
+    #[test]
+    fn a_sound_service_that_hangs_leaves_the_keys_to_windows() {
+        assert!(!hangs(0, 9000) && !hangs(9000, 9500) && hangs(9000, 10_500) && !hangs(9000, 8000));
     }
 
     #[test]

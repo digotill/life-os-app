@@ -1,47 +1,46 @@
-//! Turns a picture, and words, into 768 numbers each. The model is SigLIP by Google (Apache licence, `google/siglip-base-patch16-224`),
-//! as two files with one byte a number, made for the web by the Transformers.js project. `rten` runs it, as for the faces.
+//! Turns a picture, and words, into 1024 numbers each. The model is SigLIP 2 Large by Google (Apache licence, `google/siglip2-large-patch16-256`),
+//! made into two files by the Transformers.js project. The one that sees has two bytes a number: its file with one byte is damaged, and points
+//! another way. `rten` runs both, as for the faces.
 
-use crate::faces::find::Pic;
+use crate::faces::find::{Pic, Pools};
 use crate::faces::models::Model;
-use rten::{Model as Net, NodeId, RunOptions, ThreadPool};
+use rten::{Model as Net, NodeId};
 use rten_tensor::prelude::*;
 use rten_tensor::NdTensor;
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::Arc;
 
 type R<T> = Result<T, String>;
 
-pub const LEN: usize = 768;
+pub const LEN: usize = 1024;
 /// The model looks at a square of this size. A wide photo is pressed into it, as it was when the model learned.
-const SIDE: usize = 224;
+const SIDE: usize = 256;
 /// So many pieces of words it reads.
 const PIECES: usize = 64;
-const END: i32 = 1; // the end of the words, and what fills the rest
-const UNKNOWN: i32 = 2;
+const END: i32 = 1;
+const REST: i32 = 0; // fills what is left
+const UNKNOWN: i32 = 3;
 
-macro_rules! at { ($f:literal) => { concat!("Xenova/siglip-base-patch16-224/resolve/4649052661e53c7000355844105f8a1792088239/", $f) } }
-const SEE: Model = Model { name: "see.onnx", from: at!("onnx/vision_model_int8.onnx"), size: 94_098_316, sum: "6d00762fcb4aef9bdee1b886fcccc7df466f9eae321e180f97d88e24fa13ac72" };
-const READ: Model = Model { name: "read.onnx", from: at!("onnx/text_model_int8.onnx"), size: 110_982_746, sum: "9cb5102160e2a2b90c0a999ed6c2b4090865c9d5aa08f09cd10993ad9b38bd5f" };
-const PARTS: Model = Model { name: "pieces.json", from: at!("tokenizer.json"), size: 2_398_744, sum: "4a17c975210be5ab4c36b47d8dae4eefb866dbfb1e676e394aad85dc30a3ae08" };
+macro_rules! at { ($f:literal) => { concat!("onnx-community/siglip2-large-patch16-256-ONNX/resolve/c03fb63ddd5fe363212cbd08110f92a35250db6a/", $f) } }
+const SEE: Model = Model { name: "see-2.onnx", from: at!("onnx/vision_model_fp16.onnx"), size: 632_433_061, sum: "f7f719385d406bde52e638069d04fc82453deff9df6aad69426375a78450fd1a" };
+const READ: Model = Model { name: "read-2.onnx", from: at!("onnx/text_model_int8.onnx"), size: 568_343_664, sum: "e87f841fd9ceca9532f759e976d417374cd20dbe0290eb80203bdd3e001e0ac9" };
+const PARTS: Model = Model { name: "pieces-2.json", from: at!("tokenizer.json"), size: 34_363_039, sum: "cb9140fae3ac5122c972d37adf83e1248471a38147ad76f8215c8872c6fd8322" };
+/// The files of the model before.
+pub const OLD: &[&str] = &["see.onnx", "read.onnx", "pieces.json"];
 pub const ALL: &[Model] = &[SEE, READ, PARTS];
 
-struct One { net: Net, input: NodeId, out: NodeId, how: RunOptions }
+struct One { net: Net, input: NodeId, out: NodeId, pools: Pools }
 
 impl One {
-    fn load(f: &Path, input: &str, calm: fn()) -> R<Self> {
-        let net = Net::load_file(f).map_err(|e| format!("The photo finder could not be read: {e}"))?;
+    fn load(dir: &Path, name: &str, input: &str, gear: fn()) -> R<Self> {
+        let net = crate::thin::open(dir, name).map_err(|e| format!("The photo finder could not be read: {e}"))?;
         let id = |n: &str| net.node_id(n).map_err(|e| e.to_string());
         let (input, out) = (id(input)?, id("pooler_output")?);
-        let pool = ThreadPool::with_num_threads(1);
-        pool.run(calm);
-        let mut how = RunOptions::default();
-        how.thread_pool = Some(Arc::new(pool));
-        Ok(Self { net, input, out, how })
+        Ok(Self { net, input, out, pools: Pools::new(gear) })
     }
-    fn run(&self, x: rten::ValueOrView) -> R<Vec<f32>> {
-        let v = self.net.run(vec![(self.input, x)], &[self.out], Some(self.how.clone())).map_err(|e| e.to_string())?;
+    fn run(&self, hand: usize, x: rten::ValueOrView) -> R<Vec<f32>> {
+        let v = self.net.run(vec![(self.input, x)], &[self.out], Some(self.pools.of(hand))).map_err(|e| e.to_string())?;
         let v = v.into_iter().next().and_then(|v| v.into_tensor::<f32>()).ok_or("not numbers")?.to_vec();
         if v.len() == LEN { Ok(v) } else { Err("the model gave something else".into()) }
     }
@@ -49,8 +48,8 @@ impl One {
 
 pub struct Seer(One);
 impl Seer {
-    pub fn load(dir: &Path, calm: fn()) -> R<Self> { One::load(&dir.join(SEE.name), "pixel_values", calm).map(Self) }
-    pub fn photo(&self, p: &Pic) -> R<Vec<i8>> { Ok(small(&self.0.run(NdTensor::from_data([1, 3, SIDE, SIDE], square(p)).into())?)) }
+    pub fn load(dir: &Path, gear: fn()) -> R<Self> { One::load(dir, SEE.name, "pixel_values", gear).map(Self) }
+    pub fn photo(&self, hand: usize, p: &Pic) -> R<Vec<i8>> { Ok(small(&self.0.run(hand, NdTensor::from_data([1, 3, SIDE, SIDE], square(p)).into())?)) }
 }
 
 /// Red, green and blue as a layer each, from -1 to 1. Each point is the mean of all pixels around its place, the near ones count more.
@@ -98,61 +97,60 @@ pub fn plain(s: &str) -> String {
     s.to_lowercase().chars().map(|c| if c.is_alphanumeric() { c } else { ' ' }).collect::<String>().split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+fn one(v: Vec<f32>) -> Vec<f32> {
+    let len = v.iter().map(|x| x * x).sum::<f32>().sqrt().max(1e-6);
+    v.iter().map(|x| x / len).collect()
+}
+
 pub struct Reader { net: One, pieces: Pieces }
 impl Reader {
     pub fn load(dir: &Path) -> R<Self> {
-        if !crate::faces::models::there(dir, ALL) { return Err("The photo finder is not here yet. Press Find things on the Photos page.".into()); }
-        Ok(Self { net: One::load(&dir.join(READ.name), "input_ids", || ())?, pieces: Pieces::load(&dir.join(PARTS.name))? })
+        if !crate::faces::models::there(dir, ALL) { return Err("The photo finder is not here yet. The bell in the top bar starts the scan.".into()); }
+        Ok(Self { net: One::load(dir, READ.name, "input_ids", || ())?, pieces: Pieces::load(&dir.join(PARTS.name))? })
     }
     /// The numbers of these words, of the length 1.
     pub fn word(&self, words: &str) -> R<Vec<f32>> {
         let mut ids = self.pieces.of(&plain(words));
         ids.truncate(PIECES - 1);
-        ids.resize(PIECES, END);
-        let v = self.net.run(NdTensor::from_data([1, PIECES], ids).into())?;
-        let len = v.iter().map(|x| x * x).sum::<f32>().sqrt().max(1e-6);
-        Ok(v.iter().map(|x| x / len).collect())
+        ids.push(END);
+        ids.resize(PIECES, REST);
+        let v = self.net.run(0, NdTensor::from_data([1, PIECES], ids).into())?;
+        Ok(one(v))
+    }
+    /// The same for several ways to say one thing, with a `+` between them.
+    pub fn ways(&self, ask: &str) -> R<Vec<f32>> {
+        let mut sum = vec![0f32; LEN];
+        for a in ask.split('+') { for (s, x) in sum.iter_mut().zip(self.word(a)?) { *s += x; } }
+        Ok(one(sum))
     }
 }
 
-/// The pieces of words the model knows, each with how likely it is.
-struct Pieces { all: HashMap<String, (i32, f64)>, longest: usize, unknown: f64 }
+/// The pieces of words the model knows, and which two of them make a longer one: the lower the number, the earlier.
+struct Pieces { all: HashMap<String, i32>, join: HashMap<(i32, i32), (u32, i32)> }
 
 impl Pieces {
     fn load(f: &Path) -> R<Self> {
         #[derive(Deserialize)]
         struct File { model: Vocab }
         #[derive(Deserialize)]
-        struct Vocab { vocab: Vec<(String, f64)> }
+        struct Vocab { vocab: HashMap<String, i32>, merges: Vec<(String, String)> }
         let bad = |e: String| format!("The photo finder could not be read: {e}");
         let f: File = serde_json::from_slice(&std::fs::read(f).map_err(|e| bad(e.to_string()))?).map_err(|e| bad(e.to_string()))?;
-        Ok(Self::new(f.model.vocab))
+        Ok(Self::new(f.model.vocab, &f.model.merges))
     }
-    fn new(v: Vec<(String, f64)>) -> Self {
-        let longest = v.iter().map(|x| x.0.chars().count()).max().unwrap_or(1);
-        let unknown = v.iter().fold(0f64, |m, x| m.min(x.1)) - 10.0;
-        // The first three are signs, no words.
-        Self { all: v.into_iter().enumerate().skip(3).map(|(i, (p, s))| (p, (i as i32, s))).collect(), longest, unknown }
+    fn new(all: HashMap<String, i32>, merges: &[(String, String)]) -> Self {
+        let join = merges.iter().enumerate().filter_map(|(n, (a, b))| Some(((*all.get(a)?, *all.get(b)?), (n as u32, *all.get(&format!("{a}{b}"))?)))).collect();
+        Self { all, join }
     }
-    /// The likeliest way to cut the words into pieces. Before each word stands `▁`.
+    /// One letter a piece at first, then the pair that comes first in the list grows together, until none is left. `▁` stands for a space.
     fn of(&self, words: &str) -> Vec<i32> {
-        let c: Vec<char> = words.split(' ').flat_map(|w| std::iter::once('▁').chain(w.chars())).collect();
-        // For each place: the best sum up to there, where its last piece began, and which it was.
-        let mut best = vec![(f64::NEG_INFINITY, 0usize, UNKNOWN); c.len() + 1];
-        best[0].0 = 0.0;
-        for a in 0..c.len() {
-            let mut p = String::new();
-            for b in a + 1..=c.len().min(a + self.longest) {
-                p.push(c[b - 1]);
-                let (id, s) = match self.all.get(&p) { Some(x) => *x, None if b == a + 1 => (UNKNOWN, self.unknown), None => continue };
-                let s = best[a].0 + s;
-                if s > best[b].0 { best[b] = (s, a, id); }
-            }
+        let mut v = vec![];
+        for c in words.replace(' ', "▁").chars() {
+            // A letter it does not know is written as its bytes.
+            match self.all.get(&c.to_string()) { Some(id) => v.push(*id), None => v.extend(c.to_string().bytes().map(|b| self.all.get(&format!("<0x{b:02X}>")).copied().unwrap_or(UNKNOWN))) }
         }
-        let (mut out, mut at) = (vec![], c.len());
-        while at > 0 { let (_, a, id) = best[at]; if id != UNKNOWN || out.last() != Some(&UNKNOWN) { out.push(id); } at = a; }
-        out.reverse();
-        out
+        while let Some((_, id, i)) = v.windows(2).enumerate().filter_map(|(i, p)| self.join.get(&(p[0], p[1])).map(|(n, id)| (*n, *id, i))).min() { v[i] = id; v.remove(i + 1); }
+        v
     }
 }
 
@@ -161,12 +159,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn words_are_cut_into_the_likeliest_pieces() {
-        let v = ["<pad>", "</s>", "<unk>", "▁", "▁snow", "man", "▁snowman", "s", "▁a"].iter().zip([0.0, 0.0, 0.0, -3.0, -5.0, -6.0, -12.0, -4.0, -2.0]).map(|(p, s)| (p.to_string(), s)).collect();
-        let p = Pieces::new(v);
-        assert_eq!(p.of("snowman"), [4, 5]);
-        assert_eq!(p.of("a snow"), [8, 4]);
-        assert_eq!(p.of("snowqz"), [4, UNKNOWN], "signs it does not know are one");
+    fn letters_grow_together_in_the_order_of_the_list() {
+        let all = ["<pad>", "<eos>", "<bos>", "<unk>", "s", "n", "o", "w", "▁", "no", "sno", "snow", "ow", "▁s", "<0xC3>", "<0xA3>"].iter().enumerate().map(|(i, p)| (p.to_string(), i as i32)).collect();
+        let p = Pieces::new(all, &[("n", "o"), ("s", "no"), ("sno", "w"), ("o", "w"), ("▁", "s")].map(|(a, b)| (a.to_string(), b.to_string())));
+        assert_eq!(p.of("snow"), [11]);
+        assert_eq!(p.of("ow snow"), [12, 8, 11], "the pair that stands first in the list, not the one that stands first in the words");
+        assert_eq!(p.of("ãq"), [14, 15, UNKNOWN]);
         assert_eq!(plain("  Snow, & SEA! "), "snow sea");
     }
 

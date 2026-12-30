@@ -8,7 +8,16 @@
   import Bars from "$lib/gym/Bars.svelte";
   import Logger, { type Draft } from "$lib/gym/Logger.svelte";
   import RoutineIcon from "$lib/gym/RoutineIcon.svelte";
-  import Routines from "$lib/gym/Routines.svelte";
+  import Advice from "$lib/gym/Advice.svelte";
+  import { advice } from "$lib/gym/heard.svelte";
+  import Finder from "$lib/gym/Finder.svelte";
+  import MoveView from "$lib/gym/MoveView.svelte";
+  import Match from "$lib/gym/Match.svelte";
+  import Plan from "$lib/gym/Plan.svelte";
+  import Still from "$lib/gym/Still.svelte";
+  import { pairs, weekOf, type Move } from "$lib/gym/library";
+  import { gymLib, needLib } from "$lib/gym/lib.svelte";
+  import Select from "$lib/ui/Select.svelte";
   import Art from "$lib/art/Art.svelte";
   import HeadArt from "$lib/art/HeadArt.svelte";
   import Fold from "$lib/wellbeing/Fold.svelte";
@@ -16,10 +25,10 @@
   import Spark from "$lib/viz/Spark.svelte";
   import Strip from "$lib/viz/Strip.svelte";
   import {
-    readRoutines, readSessions, unreadDays, saveRoutines, saveSession, volume, streak, weeklyVolume, bestSet, monday, target, nextGym, lastDone,
-    same, kg, bigKg, ago, day, e1rm, type Routine, type Session, type Set,
+    readRoutines, readSessions, unreadDays, saveRoutines, saveSession, lastRenamed, ownNames, rename, renameBack, volume, streak, monday, target, nextGym, lastDone,
+    same, kg, bigKg, ago, day, type Routine, type Session, type Set,
   } from "$lib/gym/gym";
-  import { before, climb, fillWorkout, keptDate, liftsOf, numberOf, setsOf, setsText, setText, yearToo } from "$lib/gym/live";
+  import { beats, before, climb, clock, fillWorkout, isWarm, keptDate, KINDS, liftsOf, moreKg, numberOf, setsOf, setsText, setText, targetText, yearToo } from "$lib/gym/live";
   import { nextUp, plansOf, whenSaid } from "$lib/gym/days";
   import { opensAt, opensOnNew } from "$lib/shell/new.svelte";
   import { dayNow } from "$lib/home/day.svelte";
@@ -33,9 +42,8 @@
   import { saveAll } from "$lib/mind/autosave";
   import { closes } from "$lib/shell/first.svelte";
   import { tip } from "$lib/viz/tip";
-  import { card } from "$lib/ui/pop";
 
-  type View = { k: "home" } | { k: "log" } | { k: "session"; date: string; n?: number } | { k: "exercise"; name: string } | { k: "routines" };
+  type View = { k: "home" } | { k: "log" } | { k: "session"; date: string; n?: number } | { k: "exercise"; name: string } | { k: "plan"; /** its place in the plan, or a new one after the others */ at: number } | { k: "library" };
 
   const today = dayNow();
   const noon = $derived(day(today.now));
@@ -43,14 +51,12 @@
   const kept = remember("fitness", () => ({ routines, sessions, folds })); // `loaded` still waits for the real read
   let routines: Routine[] = $state(kept.routines ?? []);
   let since = 0; // mtime of routines.md when it was read
-  let rev = $state(0); // a new number rebuilds the routine editor after a reload
   let sessions: Session[] = $state.raw(kept.sessions ?? []); // a long list that is only read: a proxy round each set opened the page slowly
   let problem = $state("");
   let bad: string[] = $state.raw([]); // days whose file would not open
   let loaded = $state(false); // false after a failed read: a save then could overwrite a session we cannot see
   let saving = $state(false);
-  let picking = $state(false);
-  let folds: { lifts: boolean; past: boolean; weight: boolean } = $state(kept.folds ?? { lifts: false, past: false, weight: false }); // what is unfolded stays so when a lift is opened and left
+  let folds: { lifts: boolean; past: boolean; muscles?: boolean } = $state(kept.folds ?? { lifts: false, past: false, muscles: false }); // what is unfolded stays so when a lift is opened and left
   let draft = $state<Draft | null>(null);
   let view = $state<View>({ k: "home" });
 
@@ -68,21 +74,22 @@
       let file;
       [file, sessions] = await Promise.all([readRoutines(), readSessions()]);
       ({ routines, mtime: since } = file);
-      rev++;
       bad = unreadDays;
       loaded = true;
       problem = "";
     } catch (e) { loaded = false; problem = String(e); }
   }
   load();
+  needLib().catch(() => {}); // the pictures are extra: the page works without them
   // Another window, the phone or an Undo may have changed the files. A running workout and an open editor are left alone.
   $effect(() => {
-    const again = () => { if ((view.k !== "log" && view.k !== "routines") && !saving) load(); };
+    const again = () => { if ((view.k !== "log" && view.k !== "plan") && !saving) load(); };
     window.addEventListener("focus", again);
     return () => window.removeEventListener("focus", again);
   });
-  // + New in the top bar opens ?new: show the routine picker, unless a workout is already going. Today opens ?start=Push.
-  opensOnNew(() => { if (view.k === "home") picking = true; });
+  // + New in the top bar opens ?new: the workouts to start from. Today opens ?start=Push.
+  let shelf = $state<HTMLElement>();
+  opensOnNew(() => { if (view.k === "home") { shelf?.scrollIntoView({ block: "start", behavior: "smooth" }); shelf?.querySelector<HTMLElement>("button.start")?.focus({ preventScroll: true }); } });
   let wanted = $state("");
   opensAt("start", (name) => (wanted = name));
   $effect(() => {
@@ -102,7 +109,6 @@
   };
   const week1 = $derived(monday(noon));
   const thisWeek = $derived(sessions.filter((s) => s.date >= week1 && s.date <= today.now));
-  const weeks = $derived(weeklyVolume(sessions, 8, noon));
   const last = $derived(sessions.at(-1));
   let histN = $state(7); // sessions in the history list; Load more adds 20
   const next = $derived(nextGym(sessions, routines, noon));
@@ -119,25 +125,24 @@
     const n = perDay.get(d) ?? 0;
     return `${fmt(d, { weekday: "short", day: "numeric", month: "short" })}: ${n ? `${n} ${n === 1 ? "session" : "sessions"}` : "rest"}`;
   }));
+  const nameOf = (s: Session) => s.routine || "Free session", said = (names: string[]) => names.join(", ").replace(/, ([^,]*)$/, " and $1");
   // Monday to Sunday of this week: the workout of each day, done or in the plan.
   const week = $derived.by(() => {
     const mon = day(week1), plans = plansOf(routines, sessions, next, mon, today.now).filter((p) => !p.done);
     return Array.from({ length: 7 }, (_, i) => {
       const d = new Date(mon); d.setDate(mon.getDate() + i);
-      const on = iso(d), did = thisWeek.findLast((s) => s.date === on), plan = plans.find((p) => p.day === on);
-      return { on, name: did ? did.routine || "Free session" : plan?.name ?? "", did: !!did, says: `${fmt(on, { weekday: "long" })}: ${did ? `${did.routine || "Free session"}, done` : plan ? `${plan.name} is planned` : "rest"}` };
+      const on = iso(d), did = thisWeek.filter((s) => s.date === on), plan = plans.find((p) => p.day === on);
+      return { on, names: did.length ? did.map(nameOf) : plan ? [plan.name] : [], did: !!did.length, says: `${fmt(on, { weekday: "long" })}: ${did.length ? `${said(did.map(nameOf))}, done` : plan ? `${plan.name} is planned` : "rest"}` };
     });
   });
   const hasDays = $derived(routines.some((r) => r.when?.trim()));
   const run = $derived(streak(sessions, noon));
-  const lifted = $derived(thisWeek.reduce((a, s) => a + volume(s), 0));
-  const record = $derived.by(() => { // the newest record, for the closed list of lifts
-    for (const s of history) for (const e of s.exercises) { const x = setsOf(s, e.name).filter((x) => x.pr).reduce((a: Set | null, b) => (a && e1rm(a) >= e1rm(b) ? a : b), null); if (x) return `${e.name}, ${setText(x)}`; }
+  const record = $derived.by(() => { // the newest best set, for the closed list of lifts
+    for (const s of history) for (const e of s.exercises.toReversed()) { const x = setsOf(s, e.name).filter((x) => x.pr).reduce((a: Set | null, b) => (a && beats(a, b) >= 0 ? a : b), null); if (x) return `${e.name}, ${setText(x)}`; }
     return "";
   });
   // With days in the plan: what is done and what is still to come this week. Without: each routine once.
-  const goal = $derived.by(() => { const plan = thisWeek.length + week.filter((d) => !d.did && d.name).length; return Math.max(1, hasDays ? plan : Math.max(plan, routines.length)); });
-  const peak = $derived(Math.max(0, ...weeks.map((w) => w.value)));
+  const goal = $derived.by(() => { const plan = thisWeek.length + week.filter((d) => !d.did && d.names.length).length; return Math.max(1, hasDays ? plan : Math.max(plan, routines.length)); });
   const doneToday = $derived(sessions.filter((s) => s.date === today.now));
   const todays = $derived(doneToday.at(-1)); // the one to go on with
   const lifts = $derived(liftsOf(sessions));
@@ -155,12 +160,12 @@
     const { plan, more } = fillWorkout(planned.map((p, i) => {
       const nth = planned.slice(0, i).filter((x) => same(x.name, p.name)).length;
       const t = target(p.target);
-      return { name: p.name, superset: t.superset, say: t.say || undefined, sets: lastDone(past, p.name, r!.name, nth)?.sets ?? t.sets };
+      const last = lastDone(past, p.name, r!.name, nth)?.sets;
+      return { name: p.name, superset: t.superset, rest: t.rest || undefined, more: (last && !t.say && moreKg(last, t.sets)) || undefined, say: t.say || undefined, sets: last ?? t.sets };
     }), saved?.exercises ?? []);
-    const exercises = [...plan, ...more.map((e) => ({ ...e, superset: false, say: undefined }))];
+    const exercises = [...plan, ...more.map((e) => ({ ...e, rest: undefined, more: undefined, say: undefined }))];
     show(() => {
       draft = { date, n: saved?.n ?? null, routine: r?.name ?? saved?.routine ?? "", exercises, restEnd: 0, restTotal: 90, was: saved && $state.snapshot(saved) };
-      picking = false;
       view = { k: "log" };
     });
   }
@@ -175,12 +180,11 @@
   const hero = $derived.by((): Hero | null => {
     if (draft) return { label: "Still open", title: draft.routine || "Free session", rows: draft.exercises.map((e) => [e.name, `${e.sets.filter((s) => s.done).length} of ${e.sets.length} sets`]), go: `Resume ${draft.routine || "workout"}`, act: () => open({ k: "log" }) };
     const r = coming && routines.find((r) => same(r.name, coming.name));
-    if (todays && !(r && coming.day <= today.now)) return { label: "Done today", title: todays.routine || "Free session", rows: todays.exercises.map((e) => [e.name, setsText(e.sets)]), go: `Continue ${todays.routine || "today"}`, act: () => resume(todays) };
+    if (todays && !(r && coming.day <= today.now)) return { label: "Done today", title: said(doneToday.map(nameOf)), rows: doneToday.flatMap((s) => s.exercises.map((e): [string, string] => [e.name, setsText(e.sets)])), go: `Continue ${todays.routine || "today"}`, act: () => resume(todays) };
     return r ? { label: cap(whenSaid(coming, today.now)), title: r.name, rows: r.exercises.map((p) => { const t = target(p.target), was = lastDone(sessions, p.name, r.name); return [p.name, was ? setsText(was.sets) : t.say || setsText(t.sets)]; }), go: coming.day <= today.now ? "Start the workout" : "Start it now", act: () => start(r) } : null;
   });
   const after = $derived(coming && (hero?.label === "Done today" || coming.day > today.now) ? `Next is ${coming.name}, ${whenSaid(coming, today.now)}.` : "");
-  // Android's Back closes the picker or the open view before it leaves the Gym. A workout closed this way is kept.
-  $effect(() => (phone.current && picking ? onBack(() => (picking = false)) : undefined));
+  // Android's Back closes the open view before it leaves the Gym. A workout closed this way is kept.
   /** Back, but what was typed is saved first. False when it is not: the view stays, with the words in it. */
   async function leave() {
     if (saving) return false;
@@ -190,7 +194,7 @@
   }
   $effect(() => (phone.current && view.k !== "home" ? onBack(leave) : undefined));
   function close(to: View = { k: "home" }) {
-    unsay("rest"); // no "Rest over" after the workout
+    unsay("gym-rest"); unsay("gym-set"); // no "Rest over" after the workout
     trail = [];
     show(() => {
       localStorage.removeItem(DRAFT);
@@ -204,7 +208,7 @@
     if (!loaded) await load(); // the first read can fail when the laptop is out of reach
     if (!loaded) { saving = false; return unsaved(problem); }
     const s: Session = { date: draft.date, n: numberOf(draft, sessions) ?? undefined, routine: draft.routine, exercises: draft.exercises
-      .map((e) => ({ name: e.name, sets: e.sets.filter((x) => x.done).map(({ kg, reps }) => ({ kg, reps })) }))
+      .map((e) => ({ name: e.name, superset: !!e.superset, sets: e.sets.filter((x) => x.done).map(({ kg, reps, secs, kind }) => ({ kg, reps, secs, kind })) }))
       .filter((e) => e.sets.length) };
     try {
       let beside = false;
@@ -215,7 +219,9 @@
       }
       await load();
       const day = sessions.filter((x) => x.date === s.date);
-      close({ k: "session", date: s.date, n: (day.find((x) => x.n === s.n) ?? day.at(-1))?.n });
+      const at = (day.find((x) => x.n === s.n) ?? day.at(-1))?.n;
+      justDone = `${s.date} ${at}`;
+      close({ k: "session", date: s.date, n: at });
       if (beside) note = "This workout was also changed in another place. Yours stands beside it.";
     } catch (e) { unsaved(String(e)); }
     saving = false;
@@ -228,10 +234,82 @@
   async function storeRoutines(r: Routine[]) {
     saving = true;
     let ok = false;
-    try { await saveRoutines(r, since); ok = true; await load(); back(); } catch (e) { problem = String(e); }
+    try { await saveRoutines($state.snapshot(r), since); ok = true; await load(); } catch (e) { problem = String(e); }
     saving = false;
     return ok;
   }
+  /** Saves a change of the plan that can be taken back. */
+  async function change(next: Routine[], verb: string, what: string) {
+    const was = $state.snapshot(routines), ok = await storeRoutines(next);
+    if (ok) offerBack(verb, what, async () => { await load(); await saveRoutines(was, since); });
+    return ok;
+  }
+  const known = $derived([...new Set(sessions.flatMap((s) => s.exercises.map((e) => e.name)).reverse())]); // the newest first
+  /** A new workout gets a name that is free. */
+  const freshName = () => { for (let i = routines.length + 1; ; i++) if (!routines.some((r) => same(r.name, `Workout ${i}`))) return `Workout ${i}`; };
+  async function keepPlan(at: number, r: Routine) {
+    const ok = await storeRoutines(at < routines.length ? routines.map((x, i) => (i === at ? r : x)) : [...routines, r]);
+    if (ok) back();
+    return ok;
+  }
+  async function dropPlan(at: number) { const name = routines[at].name; if (await change(routines.filter((_, i) => i !== at), "Deleted", name)) back(); }
+  /** The rest that was chosen in a workout goes into its plan, and nothing else of the line changes. */
+  function keepRest(name: string, nth: number, secs: number) {
+    const r = routines.find((x) => same(x.name, draft?.routine ?? "")), p = r?.exercises.filter((x) => same(x.name, name))[nth];
+    if (!p || target(p.target).say) return;
+    p.target = targetText({ ...target(p.target), rest: secs });
+    storeRoutines(routines);
+  }
+  /** What the workout had in other places than its plan: the plan as it was done, or null when both agree. */
+  function asDone(s: Session): Routine | null {
+    const r = routines.find((x) => same(x.name, s.routine));
+    if (!r) return null;
+    const left = [...r.exercises], exercises = s.exercises.map((e) => {
+      const i = left.findIndex((p) => same(p.name, e.name)), p = i < 0 ? null : left.splice(i, 1)[0], t = p && target(p.target);
+      return { name: p?.name ?? e.name, target: p && (t!.say || t!.superset === !!e.superset) ? p.target : targetText({ ...(t ?? { sets: e.sets.map(({ pr: _, ...x }) => x) }), superset: e.superset }) };
+    });
+    const names = (l: { name: string; target: string }[]) => l.map((p) => `${p.name.toLowerCase()} ${target(p.target).superset}`).join("|");
+    return names(exercises) === names(r.exercises) ? null : { ...r, exercises };
+  }
+  let justDone = $state(""); // the workout that was just finished: only then it asks about the plan
+  /** Puts an exercise of the library into a workout. */
+  const addTo = (m: Move, name: string) => { const own = known.find((k) => gymLib.of(k)?.id === m.id) ?? m.name; return change(routines.map((r) => (r.name === name ? { ...r, exercises: [...r.exercises, { name: own, target: "3x8" }] } : r)), "Added", `${own} to ${name}`); };
+  const lastOf = (name: string) => sessions.findLast((s) => same(s.routine, name));
+  const muscles = $derived(gymLib.ready ? weekOf(thisWeek, gymLib.of) : null);
+  const most = $derived(Math.max(10, ...(muscles?.sets.map((g) => g.n) ?? [])));
+  // the user's own names beside those of the library (Match.svelte).
+  const mine = $derived(ownNames(routines, sessions));
+  let matching = $state<{ only?: string } | null>(null), keptNames = $state("");
+  const matches = $derived(loaded && gymLib.ready && view.k === "library" ? pairs(mine, gymLib.all).length : 0);
+  const seeKept = () => lastRenamed().then((k) => { keptNames = k; }, () => {});
+  $effect(() => { if (view.k === "library") seeKept(); });
+  /** The open views and a workout that is still open carry the names too. */
+  function carryNames(all: { from: string; to: string }[]) {
+    const to = (name: string) => all.find((r) => same(r.from, name))?.to ?? name;
+    if (draft) {
+      for (const e of [...draft.exercises, ...(draft.was?.exercises ?? [])]) e.name = to(e.name);
+      localStorage.setItem(DRAFT, JSON.stringify(draft));
+    }
+    for (const v of [view, ...trail.map((t) => t.view)]) if (v.k === "exercise") v.name = to(v.name);
+  }
+  async function replaceNames(all: { from: string; to: string }[]) {
+    saving = true;
+    let why = "";
+    try {
+      const kept = await rename(all), turned = all.map((r) => ({ from: r.to, to: r.from }));
+      carryNames(all);
+      await load();
+      keptNames = kept;
+      offerBack("Replaced", all.length === 1 ? all[0].from : `${all.length} exercises`, async () => { await renameBack(kept); carryNames(turned); await seeKept(); });
+    } catch (e) { why = String(e); await load(); }
+    saving = false;
+    return why;
+  }
+  async function namesBack() {
+    try { await renameBack(keptNames); await seeKept(); await load(); return ""; } catch (e) { return String(e); }
+  }
+  let coach = $state<Advice>();
+  let inside = $state(false); // an exercise is open in the library
 
   // A view change swaps the pane like a page does and starts at the top. Every view change goes through here,
   // so the old view is captured before it changes.
@@ -267,34 +345,49 @@
     } catch (e) { await load(); problem = String(e); }
     saving = false;
   }
-  // The routine picker closes on a press anywhere else.
-  const away = (e: PointerEvent) => { if (picking && !(e.target as Element).closest(".actions")) picking = false; };
   function onkey(e: KeyboardEvent) {
     if (e.key !== "Escape" || phone.current) return; // a phone's Back is above, and Escape there does the same
-    if (picking) picking = false;
-    else if (view.k === "session" || view.k === "exercise") back();
-    else if (view.k === "routines") leave();
+    if (e.defaultPrevented || document.querySelector("[role=dialog]:not([inert] *)")) return; // a window lies over the page
+    if (view.k === "session" || view.k === "exercise" || view.k === "library") back();
+    else if (view.k === "plan") leave();
   }
+  /** The bar that is marked: the most weight, or the most reps for a lift without one. The latest of equals. */
+  const topDay = $derived.by(() => { const v = (l: (typeof liftLog)[number]) => (liftLog.some((x) => x.top.kg) ? l.top.kg + (l.top.secs ?? l.top.reps) / 1e5 : l.most), s = liftLog.slice(-16), m = Math.max(...s.map(v)); return s.findLast((l) => v(l) === m); });
   const shown = $derived.by(() => { const v = view; return v.k === "session" ? sessions.find((s) => s.date === v.date && s.n === v.n) : undefined; });
   const lift = $derived(view.k === "exercise" ? (view as { name: string }).name : "");
   const liftLog = $derived(sessions.flatMap((s) => {
-    const sets = setsOf(s, lift);
+    const every = setsOf(s, lift), sets = every.some((x) => !isWarm(x)) ? every.filter((x) => !isWarm(x)) : every;
     if (!sets.length) return [];
-    const top = sets.reduce((a, b) => (b.kg > a.kg || (b.kg === a.kg && b.reps > a.reps) ? b : a));
-    return [{ date: s.date, n: s.n, top, most: Math.max(...sets.map((x) => x.reps)), pr: sets.some((x) => x.pr), sets }];
+    const top = sets.reduce((a, b) => (b.kg > a.kg || (b.kg === a.kg && (b.secs ?? b.reps) > (a.secs ?? a.reps)) ? b : a));
+    return [{ date: s.date, n: s.n, top, most: Math.max(...sets.map((x) => x.secs ?? x.reps)), pr: sets.some((x) => x.pr), sets }];
   }));
 </script>
 
-<svelte:window onkeydown={onkey} onpointerdown={away} />
+<svelte:window onkeydown={onkey} />
 
 {#if bad.length && view.k === "home"}<p class="soft beside" role="status">Could not read the workouts of {bad.slice(0, 3).map((d) => fmt(d, { day: "numeric", month: "short", year: "numeric" })).join(", ")}{bad.length > 3 ? ` and ${bad.length - 3} more days` : ""}. All others are here.</p>{/if}
 {#if note}<p class="soft beside" role="status">{note}</p>{/if}
 {#if problem}<p class="problem" role="alert">{problem}{#if problem.includes("Changed on disk")} <button class="ghost" onclick={load}>Reload</button>{/if}</p>{/if}
 
 {#if view.k === "log" && draft}
-  <Logger bind:draft history={sessions} {saving} onfinish={finish} oncancel={() => close()} />
-{:else if view.k === "routines"}
-  {#key rev}<Routines {routines} {saving} onsave={storeRoutines} oncancel={back} />{/key}
+  <Logger bind:draft history={sessions} {saving} onfinish={finish} oncancel={() => close()} onrest={keepRest} />
+{:else if view.k === "plan"}
+  {@const at = view.at}
+  {#key at}<Plan routine={routines[at] ?? { name: freshName(), exercises: [] }} fresh={at >= routines.length} {known} {saving} onsave={(r) => keepPlan(at, r)} oncancel={back} ondelete={() => dropPlan(at)} />{/key}
+{:else if view.k === "library"}
+  <header class="page-head">
+    <div><h1 class="page-title rise" style="--d: 40ms">Exercises</h1></div>
+    <div class="acts rise" style="--d: 70ms">{#if !inside}{#if matches || keptNames}<button class="btn" onclick={() => (matching = {})}>Your exercises</button>{/if}<button class="ghost" onclick={back}>Back</button>{/if}</div>
+  </header>
+  <section class="card panel" data-tell="Look up an exercise and see how it goes">
+    <Finder bind:inside>
+      {#snippet act(m)}{#if routines.length}<Select label="Add {m.name} to a workout" value="" options={[{ value: "", label: "Add to a workout" }, ...routines.map((r) => ({ value: r.name, label: r.name }))]} onchange={(v) => { if (v) addTo(m, v); }} />{/if}{/snippet}
+    </Finder>
+  </section>
+  <details class="from"><summary>Where the exercises come from</summary>
+    <p class="soft">The moving bodies are by TalktoFit, built on gym3d, and drawn with three.js. All three are free to use and to copy.</p>
+    {#await import("$lib/gym/body/licences.txt?raw") then t}<pre>{t.default}</pre>{/await}
+  </details>
 {:else if view.k === "session" && shown}
   {@const s = shown}
   <header class="page-head">
@@ -308,52 +401,51 @@
       <button class="primary" onclick={() => resume(s)}>{draft ? `Resume ${draft.routine || "workout"}` : "Edit session"}</button>
     </div>
   </header>
+  {#if justDone === `${s.date} ${s.n}`}{@const now = asDone(s)}{#if now}
+    <section class="card ask"><p>You did it another way than the plan of {now.name}.</p><button class="btn" disabled={saving} onclick={async () => { if (await change(routines.map((r) => (same(r.name, now.name) ? now : r)), "Changed", now.name)) justDone = ""; }}>Keep it for next time</button></section>
+  {/if}{/if}
   <div class="cols">
     {#each s.exercises as e, i}
-      <button class="card ex rise" data-tell="One lift of this workout; press it to see it grow." style:--d="{90 + i * 30}ms" onclick={() => open({ k: "exercise", name: e.name })}>
-        <span class="ex-name">{e.name}</span>
+      <button class="card ex rise" style:--d="{90 + i * 30}ms" onclick={() => open({ k: "exercise", name: e.name })}>
+        <span class="ex-name">{e.name}{#if e.superset && s.exercises[i + 1]}<small> superset with {s.exercises[i + 1].name}</small>{/if}</span>
         <span class="chips">
-          {#each e.sets as x}<span class="chip" class:pr={x.pr}>{x.kg ? kg(x.kg) : "bw"} × {x.reps}{#if x.pr}<b>PR</b>{/if}</span>{/each}
+          {#each e.sets as x}<span class="chip" class:pr={x.pr}>{#if x.kind}<small>{KINDS[x.kind]}</small>{/if}{x.secs ? setText(x) : `${x.kg ? kg(x.kg) : "bw"} × ${x.reps}`}{#if x.pr}<b>PR</b>{/if}</span>{/each}
         </span>
       </button>
     {/each}
   </div>
 {:else if view.k === "exercise"}
-  {@const best = bestSet(sessions, lift)}
   {@const bare = !liftLog.some((l) => l.top.kg)}
+  {@const timed = bare && liftLog.some((l) => l.top.secs)}
+  {@const move = gymLib.of(lift)}
   <header class="page-head">
     <div><h1 class="page-title own rise" style="--d: 40ms">{lift} history</h1></div>
-    <div class="acts rise" style="--d: 70ms"><button class="ghost" onclick={back}>Back</button></div>
+    <div class="acts rise" style="--d: 70ms">{#if gymLib.ready && !gymLib.all.some((m) => same(m.name, lift))}<button class="ghost" onclick={() => (matching = { only: lift })}>Another name</button>{/if}<button class="ghost" onclick={back}>Back</button></div>
   </header>
-  <div class="stats">
-    <div class="card stat fill rise" data-tell="Your best set." style="--d: 80ms"><span class="lbl">Best set</span><span class="big">{best ? `${best.kg ? kg(best.kg) : "bw"}×${best.reps}` : "–"}</span>{#if best && !bare}<span class="foot">about {Math.round(e1rm(best))} kg for one rep</span>{/if}</div>
-    {#if bare}<div class="card stat rise" data-tell="All reps of your best day." style="--d: 110ms"><span class="lbl">Most in one session</span><span class="big">{Math.max(0, ...liftLog.map((l) => l.sets.reduce((a, x) => a + x.reps, 0)))}<small>reps</small></span><span class="foot">all sets together</span></div>
-    {:else}<div class="card stat rise" data-tell="The most weight you lifted here." style="--d: 110ms"><span class="lbl">Top weight</span><span class="big">{kg(Math.max(0, ...liftLog.map((l) => l.top.kg)))}<small>kg</small></span><span class="foot">heaviest set logged</span></div>{/if}
-    <div class="card stat rise" data-tell="How often you did this lift." style="--d: 140ms"><span class="lbl">Sessions</span><span class="big">{liftLog.length}</span><span class="foot">since {liftLog[0] ? fmt(liftLog[0].date, { day: "numeric", month: "short" }) : "–"}</span></div>
-  </div>
-  <section class="card panel rise" data-tell="Your best set each time." style="--d: 170ms">
-    <h2>{bare ? "Most reps in a set" : "Top set weight"}</h2>
-    <Bars id="lift:{lift}" bars={liftLog.slice(-16).map((l) => ({ value: bare ? l.most : l.top.kg, label: fmt(l.date, { day: "numeric", month: "short" }), title: `${fmt(l.date, { day: "numeric", month: "short" })}: ${bare ? `${l.most} reps` : `${kg(l.top.kg)} kg × ${l.top.reps}`}`, hi: l.pr }))} />
+  <section class="card panel rise" style="--d: 80ms">
+    <div class="hh"><h2>{timed ? "Longest time" : bare ? "Most reps in a set" : "Top set weight"}</h2>{#if topDay}<b class="top serif-i">{timed ? clock(topDay.most) : bare ? `${topDay.most} reps` : setText(topDay.top)}</b>{/if}</div>
+    <Bars height={220} id="lift:{lift}" bars={liftLog.slice(-16).map((l) => ({ value: bare ? l.most : l.top.kg, label: fmt(l.date, { day: "numeric", month: "short" }), title: `${fmt(l.date, { day: "numeric", month: "short" })}: ${timed ? clock(l.most) : bare ? `${l.most} reps` : setText(l.top)}`, hi: l === topDay, says: l !== topDay ? "" : timed ? clock(l.most) : bare ? `${l.most}` : `${kg(l.top.kg)} kg` }))} />
   </section>
-  <section class="card panel rise" data-tell="Every time you did this lift." style="--d: 200ms">
+  <section class="card panel rise" style="--d: 110ms">
     <h2>Every session</h2>
     <ul class="log">
       {#each [...liftLog].reverse() as l (`${l.date} ${l.n}`)}
         <li><button onclick={() => open({ k: "session", date: l.date, n: l.n })}>
           <span class="when">{fmt(l.date, { weekday: "short", day: "numeric", month: "short" })}</span>
-          <span class="what">{l.sets.map((x) => `${x.kg ? kg(x.kg) : "bw"}×${x.reps}`).join(", ")}</span>
+          <span class="what">{l.sets.map((x) => (x.secs ? setText(x) : `${x.kg ? kg(x.kg) : "bw"}×${x.reps}`)).join(", ")}</span>
           {#if l.pr}<span class="pill gold">PR</span>{/if}
         </button></li>
       {/each}
     </ul>
   </section>
+  {#if move}<section class="card panel rise" style="--d: 140ms"><h2>How it goes</h2><MoveView {move} /></section>{/if}
 {:else}
   <header class="page-head">
     <div>
       <h1 class="page-title rise" style="--d: 40ms">Fitness</h1>
     </div>
     <div class="acts rise" style="--d: 70ms"><EditCards page="fitness" />
-      <button class="btn" class:spare={routines.length} onclick={() => open({ k: "routines" })}>Edit routines</button>
+      <button class="btn" onclick={() => open({ k: "library" })}>Exercises</button>
     </div>
     {#if !loaded || sessions.length || routines.length}<HeadArt name="empty/fitness" />{/if}
   </header>
@@ -364,20 +456,6 @@
           <button class="btn go" class:pri={!hero} disabled={!loaded && !draft} onclick={act}>
             <svg viewBox="0 0 16 16" aria-hidden="true"><path class="full" d="M5 3.4v9.2l7.4-4.6z" /></svg>{go}
           </button>
-          {#if !draft && (hero || routines.length)}<button class="other" aria-expanded={picking} disabled={!loaded} onclick={() => (picking = !picking)}>Other workout</button>{/if}
-          {#if picking}
-            <!-- Grows from the button that opened it. -->
-            <div class="picker float" data-tell="Pick a routine, or go on with today's." data-real="A finished workout goes into your log." transition:card>
-              {#if todays}
-                {#each doneToday as s (s.n)}<button class="pick" onclick={() => resume(s)}>Continue {s.routine || "free session"}<small>saved today</small></button>{/each}
-                <span class="lbl">Or start another workout</span>
-              {:else}<span class="lbl">Pick a routine</span>{/if}
-              {#each routines as r}
-                <button class="pick" onclick={() => start(r)}>{r.name}<small>{r.exercises.length} {r.exercises.length === 1 ? "exercise" : "exercises"}</small></button>
-              {/each}
-              <button class="pick" onclick={() => start(null)}>Free session<small>add as you go</small></button>
-            </div>
-          {/if}
         </div>
     {/snippet}
     {#snippet one(id: string)}
@@ -391,32 +469,65 @@
         {@render starter(hero.go, hero.act)}
       </Lead>
     {:else if loaded}
-      <section class="card panel blank rise" data-tell="Your next workout will stand here.">
+      <section class="card panel blank rise">
         <Art name="empty/fitness" width={190} />
-        <p>Start free, and add lifts as you go. Or make a routine, then it waits here on its day.</p>
+        <p>Start free, and add exercises as you go. Or make your workouts below, then each waits here on its day.</p>
         {@render starter("Start a workout", () => start(null))}
       </section>
-    {:else}<section class="card panel" data-tell="Your next workout, one press to start it."><Skeleton id="fit.hero" lines={5} h={300} /></section>{/if}
+    {:else}<section class="card panel"><Skeleton id="fit.hero" lines={5} h={300} /></section>{/if}
     {/snippet}
 
     {#snippet thisWeekCard()}
-    <section class="card panel rise" data-tell="This week: what you did, and what is planned." style="--d: 90ms" use:hold={{ id: "fitness-week", wait: !loaded && !sessions.length }}>
+    <section class="card panel rise" style="--d: 90ms" use:hold={{ id: "fitness-week", wait: !loaded && !sessions.length }}>
       <div class="hh"><h2>This week</h2><span class="soft num">{!routines.length && !thisWeek.length ? "" : thisWeek.length > goal ? `${thisWeek.length} workouts` : `${thisWeek.length} of ${goal}`}{run > 1 ? `, ${run} weeks in a row` : ""}</span></div>
       <ul class="week">
         {#each week as d (d.on)}
           <li class:now={d.on === today.now} use:tip={d.says} aria-label={d.says}>
-            <span class="day" class:did={d.did} class:plan={!d.did && d.name}>{#if d.name}<RoutineIcon name={d.name} />{/if}</span>{fmt(d.on, { weekday: "short" })}
+            <span class="day" class:did={d.did} class:plan={!d.did && d.names.length} class:more={d.names.length > 1}>{#each d.names.slice(-2) as name, i (i)}<RoutineIcon {name} />{/each}</span>{fmt(d.on, { weekday: "short" })}
           </li>
         {/each}
       </ul>
-      <p class="soft">{after} {hasDays ? "Your gym days stand in the calendar too." : routines.length ? "Give a routine its days, then it stands in the calendar too." : ""}</p>
-      {#if routines.length}<button class="btn days" onclick={() => open({ k: "routines" })}>{phone.current ? "Edit routines and days" : hasDays ? "Change the days" : "Set the days"}</button>{/if}
+      <p class="soft">{after} {hasDays ? "Your gym days stand in the calendar too." : routines.length ? "Give a workout its days, then it stands in the calendar too." : ""}</p>
     </section>
     {/snippet}
     <Cards group="fitness" cards={[{ id: "next", label: "Your next workout" }, { id: "week", label: "This week" }]} card={one} />
   </div>
 
-  <Fold name="Lifts" hint={record ? `Newest record: ${record}` : "How strong each one got"} bind:open={folds.lifts}>
+  <section class="shelf" bind:this={shelf} data-tell="Your workouts: start one, or change what is in it">
+    <div class="hh"><h2>Workouts</h2>
+      {#if routines.some((r) => r.exercises.length)}<button class="btn" disabled={advice.busy || !loaded} onclick={() => coach?.ask()}>Ask Claude to check them</button>{/if}</div>
+    <Advice bind:this={coach} {routines} onapply={(next, what) => change(next, "Changed", what)} />
+    <ul class="wos">
+      {#if !loaded && !routines.length}{#each { length: 3 } as _, i (i)}<li class="card"><Skeleton id="wo.{i}" lines={3} h={150} /></li>{/each}
+      {:else}
+        {#each routines as r, i (r.name)}
+          {@const was = lastOf(r.name)}
+          <li class="card wo">
+            <button class="face" onclick={() => open({ k: "plan", at: i })} aria-label="Change {r.name}">
+              <b>{r.name}</b>
+              <small>{[r.when?.trim(), was ? `last ${ago(was.date, noon).replace(/^[TY]/, (c) => c.toLowerCase())}` : "not done yet"].filter(Boolean).join(" · ")}</small>
+              <span class="pics">{#each r.exercises.slice(0, 5) as p, k (k)}<span><Still id={gymLib.of(p.name)?.id} name={p.name} /></span>{/each}</span>
+              <small class="names">{r.exercises.map((p) => p.name).join(", ") || "Nothing in it yet"}</small>
+            </button>
+            <div class="do"><button class="btn start" disabled={!loaded || !!draft} aria-label="Start {r.name}" onclick={() => start(r)}>Start</button><button class="btn" onclick={() => open({ k: "plan", at: i })} aria-label="Change {r.name}, its days and exercises">Change</button></div>
+          </li>
+        {/each}
+        <li class="card wo own2">
+          <button class="btn" disabled={!loaded} onclick={() => open({ k: "plan", at: routines.length })}>+ New workout</button>
+          <button class="btn start" disabled={!loaded || !!draft} onclick={() => start(null)}>Free session</button>
+          <small>A free session has no plan: add as you go.</small>
+        </li>
+      {/if}
+    </ul>
+  </section>
+
+  {#if muscles && thisWeek.length}
+    <Fold name="Muscles this week" hint={muscles.none.length ? `Left out so far: ${said([...muscles.none]).toLowerCase()}` : "Every muscle had a turn"} bind:open={folds.muscles}>
+      <ul class="mus">{#each muscles.sets.toSorted((a, b) => b.n - a.n) as g (g.group)}<li class:none={!g.n}><span>{g.group}</span><i><b style:transform="scaleX({g.n / most})"></b></i><span class="num">{g.n ? `${g.n} ${g.n === 1 ? "set" : "sets"}` : "none"}</span></li>{/each}</ul>
+      <p class="soft">Hard sets, without warm-ups. A muscle that only helps counts half.{muscles.other.length ? ` Not counted, as the library does not know them: ${muscles.other.join(", ")}.` : ""}</p>
+    </Fold>
+  {/if}
+  <Fold name="Lifts" hint={record ? `Newest best set: ${record}` : "How strong each one got"} bind:open={folds.lifts}>
     {#if lifts.length}
       <ul class="log">
         {#each lifts.slice(0, liftN) as l (l.name)}
@@ -442,19 +553,15 @@
             <span class="what strong">{s.routine || "Free session"}</span>
             <span class="meta">{s.exercises.length} {s.exercises.length === 1 ? "exercise" : "exercises"}</span>
             {#if prCount(s)}<span class="pill gold">{prCount(s)} PR</span>{/if}
-            <span class="pill">{bigKg(volume(s))} kg</span>
           </button></li>
         {/each}
       </ul>
       {#if history.length > histN}<button class="more" onclick={() => (histN += 20)}>Load more</button>{/if}
     {:else if !loaded}<Skeleton id="sessions" lines={6} h={300} />{:else}<p class="empty">No workouts yet.</p>{/if}
   </Fold>
-  <Fold name="Weight you lifted" hint={peak ? `${bigKg(lifted)} kg this week. Best of the last 8 weeks: ${bigKg(peak)} kg` : ""} bind:open={folds.weight}>
-    {#if history.length}
-      <Bars id="gym-volume" bars={weeks.map((w, i) => ({ value: w.value, hi: i === weeks.length - 1, label: i === weeks.length - 1 ? "This week" : fmt(w.week, { day: "numeric", month: "short" }), title: `Week of ${fmt(w.week, { day: "numeric", month: "short" })}: ${bigKg(w.value)} kg` }))} />
-    {:else if !loaded}<Skeleton id="gym-weight" lines={4} h={200} />{:else}<p class="empty">All you lift in a week will stand here, added up.</p>{/if}
-  </Fold>
 {/if}
+
+{#if matching}<Match own={mine} only={matching.only} kept={!!keptNames} onreplace={replaceNames} onback={namesBack} onclose={() => (matching = null)} />{/if}
 
 <style>
   .own { flex: 0 1 auto; white-space: normal; overflow-wrap: anywhere; } /* a name the user gave: it may be long */
@@ -471,7 +578,6 @@
 
   .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-bottom: 14px; }
   .two :global(.lead) { align-items: stretch; position: relative; }
-  .two :global(.lead:has(.picker)) { z-index: 3; } /* its list of routines opens over what stands below */
   .two .panel { margin: 0; }
   .list { margin: 4px 0 0; padding: 0; list-style: none; }
   .list li { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 36px; border-top: 1px solid color-mix(in srgb, var(--accent-ink) 18%, transparent); overflow-wrap: anywhere; }
@@ -482,57 +588,30 @@
   .go svg { flex: none; }
   .full { fill: currentColor; stroke: none; }
   .go { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
-  .other { white-space: nowrap; min-height: 42px; padding: 0 14px; border-radius: 999px; font-weight: 600; transition: transform 120ms var(--ease-out), background-color 150ms var(--ease-out); }
-  .other:active { transform: scale(0.97); }
-  @media (hover: hover) and (pointer: fine) { .other:hover { background: color-mix(in srgb, currentColor 12%, transparent); } }
   .soft { font-size: 14.5px; color: var(--ink-soft); }
   p.soft { margin: 0; }
   p.beside { margin-bottom: 8px; }
 
-  .week { display: grid; grid-template-columns: repeat(7, 1fr); margin: 8px 0 20px; padding: 0; list-style: none; }
+  .week { display: grid; grid-template-columns: repeat(7, 1fr); align-items: end; margin: 8px 0 20px; padding: 0; list-style: none; }
   .week li { display: grid; justify-items: center; gap: 6px; font-size: 14px; color: var(--ink-soft); }
   .week .now { color: var(--accent); font-weight: 700; }
   .day { width: 42px; height: 42px; display: grid; place-items: center; border-radius: 50%; color: var(--accent); background: color-mix(in oklab, var(--accent) 8%, var(--card)); }
+  .day.more { grid-auto-flow: row; align-content: center; gap: 0; height: 74px; border-radius: 21px; } /* two workouts on one day */
   .day.plan { background: none; box-shadow: inset 0 0 0 1.6px var(--accent); }
   .day.did { background: var(--accent); color: var(--accent-ink); }
   .day :global(.ic) { border: 0; color: inherit; }
   .day :global(b) { background: var(--card); color: var(--ink); }
-  .days { align-self: flex-start; margin-top: 16px; }
 
   .month { max-width: 420px; margin: 2px 0 10px; }
   .grew { flex: none; }
-  .blank:has(.picker) { z-index: 3; } /* only then: a card with a z-index paints its glass over its own edge */
   .blank { position: relative; align-items: center; justify-content: center; text-align: center; }
   .blank p { margin: 6px 0 0; max-width: 40ch; color: var(--ink-soft); }
   .blank :global(.art) { margin: 0; }
 
-  .picker {
-    color: var(--ink);
-    position: absolute; top: calc(100% + 8px); left: 0;
-    display: grid; gap: 2px; min-width: 240px; padding: 8px;
-    transform-origin: top left;
-    border-radius: var(--radius);
-  }
-  .picker .lbl { padding: 4px 10px 6px; font-size: 12px; }
-  .pick {
-    display: grid; text-align: left; padding: 8px 10px; border-radius: 12px;
-    font-weight: 600; transition: transform 120ms var(--ease-out), background-color 150ms var(--ease-out);
-  }
-  .pick small { font-weight: 400; font-size: 12px; color: var(--ink-faint); }
-  .pick:active { transform: scale(0.97); }
-  @media (hover: hover) and (pointer: fine) { .pick:hover { background: var(--hover); } }
-
-  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-bottom: 14px; }
-  .stat { display: grid; gap: 4px; align-content: start; padding: 18px 20px; }
-  .lbl { font-size: 14px; font-weight: 500; color: var(--ink-soft); }
-  .fill .lbl { color: var(--fill-label); }
-  .big { font-family: var(--serif); font-size-adjust: none; font-size: 44px; line-height: 1.05; font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .big small { font-size: 17px; margin-left: 4px; font-family: var(--sans); color: var(--ink-faint); }
-  .fill .foot { color: color-mix(in srgb, var(--accent-ink) 70%, transparent); }
-  .foot { font-size: 12px; color: var(--ink-faint); }
   .vm { flex: none; font-size: 12.5px; color: var(--ink-faint); font-variant-numeric: tabular-nums; }
 
   .cols { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; margin-bottom: 14px; }
+  .top { font-size: 34px; line-height: 1.1; font-weight: 400; color: var(--gold); white-space: nowrap; }
   .panel { display: flex; flex-direction: column; padding: 18px 20px; margin-bottom: 14px; }
   h2 { margin: 0 0 14px; font-size: 17px; font-weight: 600; }
   .hh { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 14px; }
@@ -565,6 +644,32 @@
   .chip.pr { background: color-mix(in srgb, var(--gold) 22%, transparent); }
   .chip b { font-size: 10px; padding: 1px 6px; border-radius: 999px; letter-spacing: 0.08em; }
 
+  .shelf { margin: 26px 0 10px; scroll-margin-top: calc(var(--top) + 12px); }
+  .wos { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 14px; margin: 0; padding: 0; list-style: none; }
+  .wo { display: flex; flex-direction: column; padding: 16px 16px 14px; }
+  .face { flex: 1; display: grid; align-content: start; gap: 2px; text-align: left; border-radius: 12px; }
+  .face b { font-size: 21px; font-weight: 700; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+  .wo small { font-size: 14px; color: var(--ink-soft); }
+  .names { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+  .pics { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px; margin: 10px 0 8px; }
+  .pics > span { padding: 2px; border-radius: 12px; background: color-mix(in oklab, var(--accent) 6%, var(--card)); }
+  .do { display: flex; gap: 8px; margin-top: 12px; }
+  .do .btn { flex: 1; }
+  .start:not(:disabled) { background: var(--accent-tint); color: var(--accent); }
+  .own2 { justify-content: center; gap: 10px; text-align: center; }
+  .mus { margin: 0 0 10px; padding: 0; list-style: none; }
+  .mus li { display: grid; grid-template-columns: 110px minmax(0, 1fr) 64px; align-items: center; gap: 14px; min-height: 32px; }
+  .mus i { height: 10px; border-radius: 5px; background: var(--hover); overflow: hidden; }
+  .mus i b { display: block; height: 100%; border-radius: 5px; background: var(--accent); transform-origin: left; }
+  .mus .none { color: var(--ink-soft); }
+  .mus .num { text-align: right; }
+  .ask { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; padding: 12px 18px; }
+  .ask p { margin: 0; }
+  .ex-name small, .chip small { font-size: 13px; font-weight: 500; color: var(--ink-soft); }
+  .from { margin: 4px 0 20px; font-size: 14px; color: var(--ink-soft); }
+  .from summary { cursor: pointer; }
+  .from pre { white-space: pre-wrap; font-size: 12.5px; }
+
   .empty { margin: 0; color: var(--ink-faint); }
   .problem { margin: 0 0 12px; color: var(--accent); font-size: 12px; }
 
@@ -574,19 +679,11 @@
     .actions, .acts { flex-wrap: wrap; }
     .primary, .ghost { justify-content: center; min-height: 44px; }
     .acts .ghost { flex: 1; padding: 0 10px; font-size: 14px; white-space: nowrap; }
-    .spare { display: none; } /* the card of the week has it, below the thumb */
     .two { grid-template-columns: minmax(0, 1fr); gap: 10px; margin-bottom: 6px; }
     .go { flex: 1 1 100%; min-height: 60px; font-size: 19px; }
-    .other { flex: 1; min-height: 44px; }
     .day { width: 38px; height: 38px; }
+    .day.more { height: 70px; }
     .grew { display: none; }
-    .picker { left: 0; right: 0; transform-origin: top center; }
-    .pick { min-height: 56px; align-content: center; }
-    .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-bottom: 10px; }
-    .stat:first-child { grid-column: 1 / -1; }
-    .stat:last-child:nth-child(3) { grid-column: auto; }
-    .stat { padding: 12px 14px; }
-    .big { font-size: 32px; }
     .cols { grid-template-columns: minmax(0, 1fr); gap: 10px; margin-bottom: 10px; }
     .panel { padding: 14px; margin-bottom: 10px; }
     .log button { gap: 10px; min-height: 30px; } /* 52 with its padding */
@@ -601,7 +698,7 @@
     .hist .pill { grid-column: 3; }
     .hist .pill:last-child { grid-column: 4; }
     .meta { display: none; }
-    .panel .hh { flex-wrap: wrap; gap: 8px; }
+    .panel .hh, .shelf .hh { flex-wrap: wrap; gap: 8px; }
     .more { min-height: 44px; }
     .problem { font-size: 14px; }
   }

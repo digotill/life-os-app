@@ -1,17 +1,18 @@
 // Dev only: the answers of shopping.rs in memory, for mock.ts. It cleans and refuses as the Rust does.
+import { fill } from "./huge";
+
 type A = Record<string, any>;
 type Tools = {
   D: (k: number) => string; L: () => number;
   /** puts something in the made-up bin and gives its key */ keep: (file: string, what: string, back: () => void) => string;
   restore: (kept: string) => unknown;
   groceries: () => A[]; setGroceries: (list: A[]) => void;
-  /** a bought piece goes to the closet; the function takes it out again */ piece: (name: string, kind: string, photo: string) => () => void;
   setting: (key: string) => any;
   /** why there is no answer, if there is none */ noClaude: () => string | undefined;
-  /** what hangs in the closet */ have: () => string[];
+  /** the clothes of closet.md */ have: () => string[];
 };
 
-export function shoppingMock({ D, L, keep, restore, groceries, setGroceries, piece, setting, noClaude, have }: Tools): Record<string, (a: A) => unknown> {
+export function shoppingMock({ D, L, keep, restore, groceries, setGroceries, setting, noClaude, have }: Tools): Record<string, (a: A) => unknown> {
   const CHANGED = "The file changed. Reload and try again.";
   const clean = (s = "") => String(s).split(/\s+/).join(" ").replace(/·/g, "-").trim();
   const line = (t: A) => `- [${t.state ? "x" : " "}] ${[t.name, t.price, t.link, t.photo && `photo ${t.photo}`, t.added && `added ${t.added}`, t.on && `${t.state === "let" ? "let go" : "got"} ${t.on}`, t.why && `why: ${t.why}`, t.kind && `kind: ${t.kind}`].filter(Boolean).join(" · ")}`;
@@ -35,6 +36,7 @@ export function shoppingMock({ D, L, keep, restore, groceries, setGroceries, pie
     ] },
     { name: "Groceries", role: "groceries", things: [] },
   ];
+  for (const a of albums) fill(`shop ${a.name}`, a.things, 1700); // only with mock.huge
   const loose: A[] = [];
   const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
   const album = (name: string) => albums.find((a) => same(a.name, name));
@@ -65,7 +67,6 @@ export function shoppingMock({ D, L, keep, restore, groceries, setGroceries, pie
   };
   const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
   const named = (name: string, but = "") => { const n = clean(name); if (!n) throw "Give the album a name"; if (album(n) && !same(n, but)) throw `There is an album ${n} already`; return n; };
-  const ungot = new Map<string, () => void>();
   const copy = <T>(v: T): T => structuredClone(v);
 
   return {
@@ -97,17 +98,10 @@ export function shoppingMock({ D, L, keep, restore, groceries, setGroceries, pie
       t.price ||= "£35"; t.photo ||= "Desk lamp.jpg";
       return (t.raw = line(t));
     },
-    shopping_got: (a) => {
-      const { l, t } = find(a), clothes = albums.find((x) => x.things === l)?.role === "clothes";
-      if (t.state) throw CHANGED;
-      Object.assign(t, { state: "got", on: D(0) });
-      t.raw = line(t);
-      if (clothes) ungot.set(t.raw, piece(t.name, a.kind, t.photo));
-      return { now: t.raw, piece: clothes ? `- ${t.name} [${a.kind}]` : "", photo: "" };
-    },
-    shopping_ungot: (a) => { const { t } = find({ line: a.line, raw: a.got.now }); ungot.get(a.got.now)?.(); Object.assign(t, { state: "", on: "", raw: a.was }); },
+    shopping_got: (a) => { const { t } = find(a); if (t.state) throw CHANGED; Object.assign(t, { state: "got", on: D(0) }); return (t.raw = line(t)); },
     shopping_let_go: (a) => { const { t } = find(a); if (t.state) throw CHANGED; Object.assign(t, { state: "let", on: D(0) }); return (t.raw = line(t)); },
-    shopping_back: (a) => { const { t } = find({ line: a.line, raw: a.now }); Object.assign(t, { state: "", on: "", raw: a.was }); },
+    shopping_again: (a) => { const { t } = find(a); if (!t.state) throw CHANGED; Object.assign(t, { state: "", on: "" }); return (t.raw = line(t)); },
+    shopping_back: (a) => { const { t } = find({ line: a.line, raw: a.now }), m = / · (got|let go) (\d{4}-\d\d-\d\d)/.exec(a.was); Object.assign(t, { state: !/^- \[x\]/.test(a.was) ? "" : m?.[1] === "let go" ? "let" : "got", on: m?.[2] ?? "", raw: a.was }); },
     shopping_album_add: (a) => { const name = named(a.name); albums.push({ name, role: "", things: [] }); return name; },
     shopping_album_rename: (a) => { const x = album(a.name); if (!x) throw "That album is not there any more. Reload."; return (x.name = named(a.to, a.name)); },
     shopping_album_move: (a) => { const i = albums.findIndex((x) => same(x.name, a.name)), [x] = albums.splice(i, 1), to = a.above ? albums.findIndex((y) => same(y.name, a.above)) : -1; albums.splice(to < 0 ? albums.length : to, 0, x); },
@@ -147,7 +141,7 @@ export function shoppingMock({ D, L, keep, restore, groceries, setGroceries, pie
 
   function help() { return localStorage.getItem("mock.help"); }
   async function asked(ms: number): Promise<string> {
-    if (setting("shopping_claude") === false) return "Shopping does not ask Claude. The switch is on the page of Jarvis.";
+    if (setting("shopping_claude") === false) return "Shopping does not ask Claude now.";
     const none = noClaude();
     if (none) return none;
     await pause(help() === "slow" ? 30_000 : ms);

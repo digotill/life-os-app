@@ -1,5 +1,5 @@
-<!-- Twelve months at once, and only what a year is planned by: periods and trips fill their days, a birthday is a gold day, a goal's deadline
-     a ring. Under them the periods, the word of the year and the goals that end. A press on a day opens it; on a phone a press on a month
+<!-- Twelve months at once, and only what a year is planned by: periods and trips fill their days, a birthday is a gold day, a project's last day
+     a ring. Under them the periods, the word of the year and the projects that end. A press on a day opens it; on a phone a press on a month
      opens the month. -->
 <script lang="ts">
   import { fmtDate } from "$lib/fmt";
@@ -7,7 +7,9 @@
   import { staged } from "$lib/stage.svelte";
   import { phone } from "$lib/phone";
   import { runs, addDays, addMonths, daysBetween } from "../calendar-time";
-  import { goals as readGoals, year as readYear, saveYear, type BigGoal } from "$lib/plan";
+  import { year as readYear, saveYear } from "$lib/plan";
+  import { entries } from "$lib/projects";
+  import { dueOf, over } from "$lib/projects/logic";
   import { ymd, parse, monthCells, when, finished } from "$lib/plan-logic";
   import { saving } from "$lib/run";
   import type { Beside } from "./beside.svelte";
@@ -26,7 +28,7 @@
   const end = $derived(addMonths(start, 12));
   // The word and note are a calendar year's: the shown one, or the one the twelve months start in.
   const y = $derived(whole ? start.getFullYear() : start <= clock && end > clock ? clock.getFullYear() : start.getFullYear());
-  let goals = $state<BigGoal[]>([]);
+  let ends = $state.raw<{ file: string; title: string; by: string; done: boolean }[]>([]);
   let word = $state("");
   let note = $state("");
   // The year file as it was read or last saved: its text, so an unchanged blur does not write, and its mtime.
@@ -38,9 +40,9 @@
     const want = y;
     try {
       await queue; // a word still on its way to the file is read back with it
-      const [g, v] = await Promise.all([readGoals(), readYear(want)]);
+      const [g, v] = await Promise.all([Promise.all([entries("projects"), entries("work")]), readYear(want)]);
       if (want !== y) return;
-      goals = g;
+      ends = g.flat().filter(dueOf).map((e) => ({ file: e.file, title: e.title, by: dueOf(e), done: over(e) }));
       [word, note] = [v.word, v.note];
       file = { saved: JSON.stringify({ word: v.word, note: v.note }), since: v.mtime };
       problem = "";
@@ -76,12 +78,12 @@
     const add = (d: string, n: string) => m.set(d, [...(m.get(d) ?? []), n]);
     for (const q of beside.quiet) for (const d of daysIn(q)) add(d, q.name);
     for (const r of birthdays) for (const d of daysIn(r)) add(d, `${r.name}'s birthday${age(r)}`);
-    for (const g of due) add(g.by!, g.title);
+    for (const g of due) add(g.by, g.title);
     return m;
   });
   const litDays = $derived(new Set(beside.quiet.filter((q) => q.key === lit).flatMap(daysIn)));
-  const due = $derived(goals.filter((g) => g.by && g.by >= ymd(start) && g.by < ymd(end)).sort((a, b) => a.by!.localeCompare(b.by!)));
-  const deadlines = $derived(new Set(due.map((g) => g.by!)));
+  const due = $derived(ends.filter((g) => g.by >= ymd(start) && g.by < ymd(end)).sort((a, b) => a.by.localeCompare(b.by)));
+  const deadlines = $derived(new Set(due.map((g) => g.by)));
   const mon = (d: Date) => fmtDate(d, { month: "short", year: "numeric" });
 
   // svelte-ignore state_referenced_locally
@@ -106,7 +108,7 @@
 {#if problem}<p class="problem" role="alert">{problem}{#if problem.includes("Changed on disk")} <button class="btn sm" onclick={load}>Reload</button>{/if}</p>{/if}
 
 <div class="year" class:lighting={lit}>
-  <div class="card months" data-turn data-tell="Press a day to open it; coloured days have something in them.">
+  <div class="card months" data-turn>
     {#each months.slice(0, stage.n) as { d: first, cells, quiet, born: folk }, m (first.getTime())}
       <section class="month" data-month={ymd(first).slice(0, 7)}>
         <h2 inert={phone.current}><button class="mname" aria-label="Open {fmtDate(first, { month: "long", year: "numeric" })}" onclick={() => onmonth(first)}>{fmtDate(first, { month: "long" })}{#if !whole && (m === 0 || first.getMonth() === 0)}{" "}<span class="serif-i">{first.getFullYear()}</span>{/if}</button></h2>
@@ -150,22 +152,22 @@
   <Periods bind:this={periods} bind:lit {cal} {beside} from={today >= ymd(start) && today < ymd(end) ? today : ymd(start)} to={ymd(end)} {gate} {onday} />
 
   <div class="side">
-    <section class="card panel" data-tell="One word that leads your year.">
+    <section class="card panel">
       <h2>Word of the year</h2>
       <input class="field word serif" bind:value={word} onblur={save} placeholder="One word" aria-label="Word of the year" />
       <textarea class="field" bind:value={note} onblur={save} rows="2" placeholder="What it is about" aria-label="Note for the year"></textarea>
     </section>
 
-    <section class="card panel" data-tell={due.length ? "Goals that end in these months." : "Goals that end in these months will stand here."}>
-      <h2>Goal deadlines</h2>
+    <section class="card panel">
+      <h2>Deadlines</h2>
       {#each due as g (g.file)}
-        <button class="row" onclick={() => onday(parse(g.by!))}>
+        <button class="row" onclick={() => onday(parse(g.by))}>
           <span class="ring" aria-hidden="true"></span>
           <span class="name">{g.title}</span>
-          <span class="dates">{when(g.by!, today)}{finished(g) ? " · finished" : ""}</span>
+          <span class="dates">{when(g.by, today)}{g.done ? " · finished" : ""}</span>
         </button>
       {:else}
-        <p class="empty">No goal is due {whole ? `in ${start.getFullYear()}` : `from ${mon(start)} to ${mon(addMonths(end, -1))}`}. Set a date on a goal to see it here.</p>
+        <p class="empty">No project ends {whole ? `in ${start.getFullYear()}` : `from ${mon(start)} to ${mon(addMonths(end, -1))}`}. Give a project a date to see it here.</p>
       {/each}
     </section>
   </div>

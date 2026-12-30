@@ -4,7 +4,9 @@
 export type Who = { id: number; name: string; photos: number; face: string };
 export type FacePage = { people: Who[]; strangers: Who[]; ask: [Who, Who][]; hidden: Who[] };
 /** `step`: get (the face finder is downloaded), look, wait or done. */
-export type FaceState = { on: boolean; step: "" | "get" | "look" | "wait" | "done"; done: number; all: number; left: number; problem: string };
+export type FaceState = { on: boolean; step: "" | "get" | "look" | "wait" | "done"; done: number; all: number; left: number; problem: string; /** why it waits (turns.rs) */ why?: string };
+/** Somebody in one photo: a stranger has no name. */
+export type Here = { id: number; name: string; face: string };
 
 const low = (s: string) => s.trim().toLowerCase();
 
@@ -30,16 +32,17 @@ export function byTag<T extends { person: { relation: string } }>(all: T[]): { t
 const num = (n: number) => n.toLocaleString("en-GB");
 export const photosSay = (n: number) => `${num(n)} photo${n === 1 ? "" : "s"}`;
 
-/** What the search for faces is doing, in one line. The finder of things (ThingsLine.svelte) says it with its own words. */
+/** What the search for faces is doing, in one line, for the page People. Double photos says it with its own words. The line in the bell is media/scan-logic.ts. */
 export function stateSays(s: FaceState, [get, look] = ["Getting the face finder", "Looking for faces"]): string {
   if (s.problem) return s.problem;
   const far = s.all ? `${num(s.done)} of ${num(s.all)} photos` : "";
   if (!s.on) return far && s.done < s.all ? `Paused at ${far}.` : "";
   if (s.step === "get") return `${get}, ${s.done}%.`;
   if (s.step === "look") return `${look}: ${far}${leftSays(s.left)}.`;
-  if (s.step === "wait") return `${far ? `Waiting at ${far}` : "Waiting"}. It goes on when no game or film runs and battery saver is off.`;
+  if (s.step === "wait") return `${WAITS[s.why ?? ""] ?? "Waiting for a quiet moment"}${far ? `, at ${far}` : ""}.`;
   return s.step === "done" ? "" : "Starting…";
 }
+const WAITS: Record<string, string> = { battery: "Waiting for the charger", game: "Waiting until your game or film ends", busy: "Waiting while other programs need the laptop", words: "Waiting until the search for things is done" };
 const leftSays = (min: number) => (min < 2 ? "" : min < 90 ? `, about ${min} minutes left` : `, about ${Math.round(min / 60)} hours left`);
 
 /** "Today", "Tomorrow", "In 5 days": only for a birthday that is near. */

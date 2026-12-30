@@ -4,7 +4,7 @@
 //!   today\YYYY-MM-DD.md       `## Self-care` with `- [x] Morning glow: Glass of water` per step done that day
 //!   meals\now.md              what is in now: `## Breakfast`, `## Lunch`, `## Dinner`, `## Snacks`, each `- [ ] item`,
 //!                             and `## Cupboard` for what belongs to no meal, where bought groceries go
-//!                             (old `meals\plan-*.md` week files stay on disk, never read or written)
+//!   meals\plan-YYYY-MM-DD.md  one week, named by its Monday: `## Mon` .. `## Sun` with `- Dinner: Lemon chicken`. Other meals in it stay as they are
 //!   meals\usual.md            the usual shop: what is always bought, `## Aisle` sections of `- Milk`
 //!   meals\recipes\<Name>.md   `# Name`, `Tags:`, `Time:`, `## Ingredients` (`- Lemons [Produce]`), `## Method`
 //!   groceries.md              one `## Aisle` section per aisle with `- [ ] item`
@@ -95,6 +95,29 @@ fn rename_in(text: &str, name: &str, old: &str, new: &str) -> R<String> {
     Ok(join(&v))
 }
 
+/// The line `what` stands right before the line `before`, or after the last one. Its words stay to the letter.
+fn move_in(text: &str, name: &str, what: &str, before: Option<&str>) -> R<String> {
+    let mut v = lines(text);
+    let i = find(&v, name, what).ok_or("That line is gone. Reload.")?;
+    let line = v.remove(i);
+    let to = match before {
+        Some(b) => find(&v, name, b).ok_or("That line is gone. Reload.")?,
+        None => range(&v, name).and_then(|(s, e)| (s + 1..e).rev().find(|&k| item(&v[k]).is_some())).map_or(i, |k| k + 1),
+    };
+    v.insert(to, line);
+    Ok(join(&v))
+}
+
+/// Other words for a line that has a tick box or none. It keeps its tick and its place.
+fn reword(text: &str, name: &str, old: &str, new: &str) -> R<String> {
+    let mut v = lines(text);
+    let i = find(&v, name, old).ok_or("That line is gone. Reload.")?;
+    if !old.eq_ignore_ascii_case(new) && find(&v, name, new).is_some() { return Err(format!("{new} is already there")); }
+    let mark = item(&v[i]).and_then(|l| ["[ ] ", "[x] ", "[X] "].into_iter().find(|m| l.starts_with(m))).unwrap_or("");
+    v[i] = format!("- {mark}{new}");
+    Ok(join(&v))
+}
+
 /// Ticks or unticks the item `what` in section `name`, adding it when ticked and missing.
 fn set_box(text: &str, start: &str, name: &str, what: &str, done: bool) -> String {
     let mut v = lines(text);
@@ -111,7 +134,7 @@ fn edit(p: &Path, f: impl FnOnce(&str) -> R<String>) -> R<()> {
     write_atomic(p, &f(&text)?)
 }
 
-fn ymd(s: &str) -> R<NaiveDate> { NaiveDate::parse_from_str(s, "%Y-%m-%d").map_err(|_| format!("Bad date: {s}")) }
+fn ymd(s: &str) -> R<NaiveDate> { NaiveDate::parse_from_str(s, "%Y-%m-%d").ok().filter(crate::notes::real).ok_or_else(|| format!("Bad date: {s}")) }
 
 // ---- Self-care ----
 
@@ -192,6 +215,13 @@ pub fn wb_sc_remove(section: String, text: String) -> R<String> {
 #[tauri::command(async)]
 pub fn wb_sc_rename(section: String, old: String, new: String) -> R<()> { let _saving = crate::notes::saving(); edit(&self_path(), |x| rename_in(x, &heading(&section)?, &heading(&old)?, &heading(&new)?)) }
 
+/// A step to another place in its routine. The ticks of a day go by its words, so they stay with it.
+#[tauri::command(async)]
+pub fn wb_sc_move(section: String, text: String, before: Option<String>) -> R<()> {
+    let _saving = crate::notes::saving();
+    edit(&self_path(), |x| move_in(x, &heading(&section)?, &heading(&text)?, before.map(|b| heading(&b)).transpose()?.as_deref()))
+}
+
 #[tauri::command(async)]
 pub fn wb_sc_routine_add(name: String) -> R<()> {
     let _saving = crate::notes::saving();
@@ -232,7 +262,7 @@ pub fn wb_idea_away(text: String, away: bool) -> R<()> {
 
 // ---- What is in ----
 
-fn food_path() -> PathBuf { root().join("meals").join("now.md") }
+pub(crate) fn food_path() -> PathBuf { root().join("meals").join("now.md") }
 
 fn slot(s: &str) -> R<&'static str> { SLOTS.iter().chain([&CUPBOARD]).find(|x| x.eq_ignore_ascii_case(s)).copied().ok_or_else(|| "Bad meal".into()) }
 
@@ -281,11 +311,11 @@ pub fn wb_food_clear() -> R<String> {
 
 // ---- Recipes ----
 
-#[derive(Serialize, Debug, Clone, PartialEq)]
-pub struct Ingredient { pub text: String, pub aisle: String }
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq)]
+pub struct Ingredient { pub text: String, #[serde(default)] pub aisle: String }
 
 #[derive(Serialize, Debug, Clone, PartialEq, Default)]
-pub struct Recipe { pub file: String, pub name: String, pub tags: Vec<String>, pub time: Option<u32>, pub ingredients: Vec<Ingredient>, pub method: Vec<String>, pub mtime: u64 }
+pub struct Recipe { pub file: String, pub name: String, pub tags: Vec<String>, pub time: Option<u32>, pub ingredients: Vec<Ingredient>, pub method: Vec<String>, /** The user's favourite */ pub star: bool, pub serves: Option<u32>, /** the web page it comes from */ pub source: String, pub mtime: u64 }
 
 /// `Lemons [Produce]` into text and aisle; no brackets means Other.
 fn ingredient(s: &str) -> Ingredient {
@@ -316,6 +346,9 @@ pub fn parse_recipe(file: &str, text: &str) -> Recipe {
                 match k.trim().to_lowercase().as_str() {
                     "tags" if r.tags.is_empty() => r.tags = v.split(',').map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect(),
                     "time" if r.time.is_none() => r.time = minutes(v),
+                    "favourite" | "favorite" => r.star = ["yes", "true"].contains(&v.trim().to_lowercase().as_str()),
+                    "serves" if r.serves.is_none() => r.serves = v.trim().parse().ok(),
+                    "source" if r.source.is_empty() => r.source = Some(v.trim()).filter(|v| crate::home::is_web(v)).unwrap_or("").into(),
                     _ => {}
                 }
             },
@@ -335,7 +368,7 @@ pub fn parse_recipe(file: &str, text: &str) -> Recipe {
     r
 }
 
-fn recipes_dir() -> PathBuf { root().join("meals").join("recipes") }
+pub(crate) fn recipes_dir() -> PathBuf { root().join("meals").join("recipes") }
 
 pub fn read_recipes_in(dir: &Path) -> R<Vec<Recipe>> {
     let Ok(rd) = fs::read_dir(dir) else { return Ok(vec![]) };
@@ -353,14 +386,14 @@ pub fn read_recipes_in(dir: &Path) -> R<Vec<Recipe>> {
 }
 
 /// A pasted list line without its own bullet or number ("- eggs", "2. Mix"), as the file adds its own.
-fn unlist(l: &str) -> String {
+pub(crate) fn unlist(l: &str) -> String {
     if let Some(r) = ["- ", "* ", "• "].iter().find_map(|b| l.strip_prefix(b)) { return r.trim_start().to_string(); }
     let rest = l.trim_start_matches(|c: char| c.is_ascii_digit());
     match rest.strip_prefix(". ").or_else(|| rest.strip_prefix(") ")) { Some(r) if rest.len() < l.len() => r.trim_start().to_string(), _ => l.to_string() }
 }
 
 /// `name` is as the user wrote it, "1/2 pound burger" too: only the file's own name leaves out what Windows does not take.
-fn recipe_text(name: &str, tags: &str, time: Option<u32>, ingredients: &str, method: &str) -> String {
+pub(crate) fn recipe_text(name: &str, tags: &str, time: Option<u32>, ingredients: &str, method: &str) -> String {
     let tags = tags.split(',').map(clean).filter(|t| !t.is_empty()).collect::<Vec<_>>().join(", ");
     let mut s = format!("# {}\n\n", clean(name));
     if !tags.is_empty() { s += &format!("Tags: {tags}\n"); }
@@ -373,12 +406,15 @@ fn recipe_text(name: &str, tags: &str, time: Option<u32>, ingredients: &str, met
 }
 
 pub fn create_recipe_in(dir: &Path, name: &str, tags: &str, time: Option<u32>, ingredients: &str, method: &str) -> R<String> {
-    let name = clean(name);
-    let stem = file_stem(&name);
+    put_new(dir, name, &recipe_text(name, tags, time, ingredients, method))
+}
+/// A new file for a recipe, never over one that is there.
+pub(crate) fn put_new(dir: &Path, name: &str, text: &str) -> R<String> {
+    let stem = file_stem(&clean(name));
     if stem.is_empty() { return Err("Give the recipe a name".into()); }
     let p = dir.join(format!("{stem}.md"));
     if p.exists() { return Err(format!("There is already a recipe called {stem}")); }
-    write_atomic(&p, &recipe_text(&name, tags, time, ingredients, method))?;
+    write_atomic(&p, text)?;
     Ok(stem)
 }
 
@@ -600,6 +636,15 @@ pub fn wb_grocery_remove(items: Vec<NewGrocery>) -> R<String> {
     crate::recycle::cut(&groc_path(), "deleted in Life OS groceries", || edit(&groc_path(), |t| take_out(t, &items)))
 }
 
+/// Other words for one line of the groceries, the usual shop or the kitchen, where `aisle` is the meal.
+#[tauri::command(async)]
+pub fn wb_reword(list: String, aisle: String, text: String, to: String) -> R<()> {
+    let _saving = crate::notes::saving();
+    let p = match list.as_str() { "groceries" => groc_path(), "usual" => usual_path(), "kitchen" => food_path(), _ => return Err("Bad list".into()) };
+    let (aisle, text, to) = (heading(&aisle)?, heading(&text)?, heading(&to)?);
+    edit(&p, |t| reword(t, &aisle, &text, &to))
+}
+
 /// What went into the kitchen, for Undo: `new` lines go out again, `again` were ticked as used up and are ticked again.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
 pub struct PutAway { pub key: String, pub new: Vec<String>, pub again: Vec<String> }
@@ -672,6 +717,27 @@ pub fn wb_usual_remove(items: Vec<NewGrocery>) -> R<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_step_gets_another_place() {
+        let t = "# Self-care\n\n## Morning\n\n- Water\nmy own note\n- [ ] before: SPF\n- last stretch\n\n## Evening\n\n- Water\n- Read\n";
+        let steps = |t: &str| parse_selfcare(t).routines[0].steps.join("|");
+        let got = move_in(t, "morning", "last stretch", Some("water")).unwrap();
+        assert!(got.contains("## Morning\n\n- last stretch\n- Water\nmy own note\n- [ ] before: SPF\n\n## Evening\n\n- Water\n- Read\n"), "{got}");
+        assert_eq!(steps(&got), "last stretch|Water|before: SPF");
+        assert_eq!(move_in(&got, "Morning", "last stretch", None).unwrap(), t); // back again, to the letter
+        assert_eq!(move_in(t, "Evening", "Water", None).unwrap(), t.replace("- Water\n- Read", "- Read\n- Water"));
+        assert!(move_in(t, "Morning", "Read", None).is_err() && move_in(t, "Morning", "Water", Some("Read")).is_err());
+    }
+
+    #[test]
+    fn other_words_keep_the_tick_and_the_place() {
+        let t = "# Groceries\n\n## Dairy\n\n- [x] Milk\n- [ ] Butter\n\n## Other\n\n- Milk\n";
+        assert_eq!(reword(t, "Dairy", "milk", "Oat milk").unwrap(), t.replacen("Milk", "Oat milk", 1));
+        assert_eq!(reword(t, "Other", "Milk", "Tea").unwrap(), t.replace("- Milk", "- Tea"));
+        assert_eq!(reword(t, "Dairy", "Milk", "MILK").unwrap(), t.replacen("Milk", "MILK", 1));
+        assert!(reword(t, "Dairy", "Milk", "butter").is_err() && reword(t, "Dairy", "Tea", "x").is_err());
+    }
 
     #[test]
     fn the_same_thing_has_one_key_whatever_its_amount() {
@@ -962,4 +1028,32 @@ mod tests {
         assert_eq!(g.iter().map(|x| x.text.as_str()).collect::<Vec<_>>(), ["Lemons", "Apples"]);
         assert!(t.contains("my note"));
     }
+}
+
+/// For fuzz.rs: what this module does with the text of a file.
+#[cfg(test)]
+pub(crate) fn shake(g: &mut crate::fuzz::Gen, t: &str) {
+    let (w, x) = (g.word(), g.word());
+    let (a, b) = (clean(&w), clean(&x));
+    let s = g.run("parse_selfcare", || parse_selfcare(t));
+    let first = s.and_then(|s| s.routines.first().map(|r| r.name.clone())).unwrap_or(a.clone());
+    g.run("day_ticks", || drop(day_ticks(t)));
+    g.edit("add_to", t, 0, || Ok(add_to(t, SELF_START, &a, Some("- new"), None)));
+    g.edit("remove_from", t, 1, || remove_from(t, &first, &b));
+    g.edit("rename_in", t, 1, || rename_in(t, &first, &b, "New"));
+    g.edit("move_in", t, 0, || move_in(t, &first, &b, None));
+    g.edit("set_box", t, 1, || Ok(set_box(t, SELF_START, &a, &b, true)));
+    g.edit("set_away", t, 0, || set_away(t, &a, true));
+    g.run("drop_food", || { drop_food(t, None); drop_food(t, Some(("Dinner", &b))); });
+    g.run("parse_recipe", || drop(parse_recipe("a", t)));
+    g.run("recipe_text", || drop(recipe_text(&w, &x, Some(u32::MAX), t, t)));
+    g.run("ingredient", || { ingredient(&w); minutes(&w); thing_key(&w); unlist(&w); });
+    let all = g.run("parse_groceries", || parse_groceries(t)).unwrap_or_default();
+    g.edit("add_grocery", t, 0, || Ok(add_grocery(t, &a, &b)));
+    g.run("put_on", || drop(put_on(t, t, t, &[(a.clone(), b.clone()), (String::new(), "Milk".into())])));
+    g.run("clear_ticked", || drop(clear_ticked(t)));
+    let some: Vec<Grocery> = all.into_iter().take(20).collect();
+    let put = g.run("put_in", || put_in(t, &some));
+    if let Some((new, away)) = put { g.run("put_back", || drop(put_back(&new, &away))); }
+    g.edit("add_usual", t, 0, || Ok(add_usual(t, &[NewGrocery { aisle: a.clone(), text: b.clone() }])));
 }

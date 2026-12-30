@@ -1,10 +1,10 @@
-//! What does not wait for the next edition: the weather of the saved cities, an official warning, and
-//! a problem of Claude or GitHub. It is asked when the page opens and the saved answer is an hour old, all places in one request.
+//! What does not wait for the next edition: the weather of the saved cities and
+//! an official warning. It is asked when the page opens and the saved answer is an hour old, all places in one request.
 //! The page shows the saved one at once, and the new one when it is there.
 
 use super::net::{get, json};
 use super::places::{self, City};
-use super::{dir, warnings, Edition, Line, Warning, GOOD};
+use super::{dir, warnings, Edition, Warning};
 use crate::notes::write_atomic;
 use crate::weather::{each, questions, read, CityWeather};
 use chrono::Local;
@@ -24,14 +24,12 @@ struct Fresh {
     warned_at: i64,
     warned_for: String,
     warning: Option<Warning>,
-    status_at: i64,
-    status: Vec<Line>,
 }
 
 const HOUR: i64 = 3600;
 /// A try that failed is not made again at every look at the page.
 const REST: i64 = 300;
-/// A warning or a problem is not shown from an answer this old: it may be over.
+/// A warning is not shown from an answer this old: it may be over.
 const TOO_OLD: i64 = 3 * HOUR;
 
 fn file(dir: &Path) -> PathBuf { dir.join("weather.json") }
@@ -45,19 +43,24 @@ fn show(f: &Fresh, cities: &[City], here: bool) -> Vec<CityWeather> {
     cities.iter().enumerate().filter_map(|(i, c)| Some(CityWeather { name: c.name.clone(), here: here && i == 0, ..f.cities.get(&key(c))?.clone() })).collect()
 }
 
-fn due(f: &Fresh, cities: &[City], now: i64) -> bool {
-    let old = |at: i64| !(at..at + HOUR).contains(&now); // also when the clock went back
-    old(f.status_at) || (!cities.is_empty() && (old(f.at) || old(f.warned_at) || key(&cities[0]) != f.warned_for || cities.iter().any(|c| !f.cities.contains_key(&key(c)))))
+/// The weather of the first city, when it is this town and under an hour old.
+pub fn of(town: &str, now: i64) -> Option<CityWeather> {
+    let f = load(&dir());
+    if !(f.at..f.at + HOUR).contains(&now) { return None; }
+    show(&f, mine().0.get(..1)?, false).pop().filter(|c| c.name.eq_ignore_ascii_case(town))
 }
 
-/// Lays the warning and "Claude has a problem now" on today's page.
+fn due(f: &Fresh, cities: &[City], now: i64) -> bool {
+    let old = |at: i64| !(at..at + HOUR).contains(&now); // also when the clock went back
+    !cities.is_empty() && (old(f.at) || old(f.warned_at) || key(&cities[0]) != f.warned_for || cities.iter().any(|c| !f.cities.contains_key(&key(c))))
+}
+
+/// Lays the warning on the page.
 pub fn lay(e: Edition) -> Edition { put(e, &load(&dir()), &mine().0, Local::now().timestamp()) }
 
 fn put(mut e: Edition, f: &Fresh, cities: &[City], now: i64) -> Edition {
     let young = |at: i64| (at..at + TOO_OLD).contains(&now);
     e.warning = f.warning.clone().filter(|_| young(f.warned_at) && cities.first().is_some_and(|c| key(c) == f.warned_for));
-    if young(f.status_at) { e.good.splice(0..0, f.status.iter().cloned()); }
-    e.good.truncate(GOOD);
     e
 }
 
@@ -78,17 +81,15 @@ pub fn renew() {
     let (d, now, (cities, _)) = (dir(), Local::now(), mine());
     let mut f = load(&d);
     if due(&f, &cities, now.timestamp()) {
-        let (weather, warning, status) = std::thread::scope(|t| {
+        let (weather, warning) = std::thread::scope(|t| {
             let weather = t.spawn(|| ask(&cities, now.format("%Y-%m-%dT%H:%M:%S%:z").to_string()));
             let warning = t.spawn(|| cities.first().map(|c| (key(c), warnings::of(c, now))));
-            let status = super::small::status().ok();
-            (weather.join().ok().flatten(), warning.join().ok().flatten(), status)
+            (weather.join().ok().flatten(), warning.join().ok().flatten())
         });
-        let ok = (weather.is_some() || cities.is_empty()) && !matches!(warning, Some((_, Err(_)))) && status.is_some();
+        let ok = (weather.is_some() || cities.is_empty()) && !matches!(warning, Some((_, Err(_))));
         FAILED.store(if ok { 0 } else { now.timestamp() }, Relaxed);
         if let Some(w) = weather { f.cities = w; f.at = now.timestamp(); }
         if let Some((k, Ok(w))) = warning { f.warning = w; f.warned_for = k; f.warned_at = now.timestamp(); }
-        if let Some(s) = status { f.status = s; f.status_at = now.timestamp(); }
         let _ = serde_json::to_string(&f).map(|t| write_atomic(&file(&d), &t));
     }
     BUSY.store(false, Relaxed);
@@ -141,12 +142,12 @@ mod tests {
     fn old_weather_is_asked_again_and_new_weather_is_not() {
         let (a, b) = (city("London", "Europe/London", "GB"), city("São Paulo", "America/Sao_Paulo", "BR"));
         let w = |t: f64| CityWeather { now: t, ..CityWeather::default() };
-        let f = Fresh { at: 1000, warned_at: 1000, status_at: 1000, warned_for: key(&a), cities: [(key(&a), w(5.0)), (key(&b), w(28.0))].into(), ..Fresh::default() };
+        let f = Fresh { at: 1000, warned_at: 1000, warned_for: key(&a), cities: [(key(&a), w(5.0)), (key(&b), w(28.0))].into(), ..Fresh::default() };
         let both = [a.clone(), b.clone()];
         assert!(!due(&f, &both, 1000) && !due(&f, &both, 4599) && due(&f, &both, 4600) && due(&f, &both, 900));
         assert!(due(&f, &[b.clone(), a.clone()], 1001), "another city is here now, its warning was not asked");
         assert!(due(&f, &[a.clone(), b.clone(), city("Bath", "Europe/London", "GB")], 1001), "a new city");
-        assert!(!due(&f, &[], 1001) && due(&Fresh::default(), &[], 9999));
+        assert!(!due(&f, &[], 1001) && !due(&Fresh::default(), &[], 9999));
         let s = show(&f, &[b.clone(), city("Bath", "", "GB"), a.clone()], true);
         assert_eq!(s.iter().map(|c| (c.name.as_str(), c.here, c.now)).collect::<Vec<_>>(), [("São Paulo", true, 28.0), ("London", false, 5.0)], "a city without weather yet waits");
         assert!(!show(&f, &both, false)[0].here);
@@ -155,14 +156,12 @@ mod tests {
     #[test]
     fn a_warning_shows_only_for_this_city_and_only_while_it_is_new() {
         let (a, b) = (city("London", "", "GB"), city("Leeds", "", "GB"));
-        let line = |id: &str| Line { id: id.into(), kind: "tool".into(), line: "x".into(), ..Line::default() };
-        let f = Fresh { warned_at: 1000, warned_for: key(&a), status_at: 1000, warning: Some(Warning { line: "Red warning.".into(), url: "https://a.example/".into(), from: "Met Office".into() }), status: vec![line("s")], ..Fresh::default() };
-        let page = || Edition { good: ["1", "2", "3", "4"].map(line).to_vec(), ..Edition::default() };
+        let f = Fresh { warned_at: 1000, warned_for: key(&a), warning: Some(Warning { line: "Red warning.".into(), url: "https://a.example/".into(), from: "Met Office".into() }), ..Fresh::default() };
+        let page = Edition::default;
         let e = put(page(), &f, std::slice::from_ref(&a), 1500);
-        assert!(e.warning.is_some() && e.good.iter().map(|l| l.id.as_str()).eq(["s", "1", "2", "3"]), "the problem stands first, and four lines are the most");
+        assert!(e.warning.is_some());
         assert!(put(page(), &f, &[b], 1500).warning.is_none());
-        let late = put(page(), &f, &[a], 1000 + TOO_OLD);
-        assert!(late.warning.is_none() && late.good[0].id == "1");
+        assert!(put(page(), &f, &[a], 1000 + TOO_OLD).warning.is_none(), "it may be over");
     }
 
     #[test]

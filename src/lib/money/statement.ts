@@ -6,7 +6,8 @@ import type { Word } from "./pdf";
 
 export type Paid = { date: string; amount: number; desc: string };
 /** `off`: how far the lines are from the balances printed on the statement, 0 when they add up, null when it prints none. */
-export type Statement = { lines: Paid[]; from: string; to: string; off: number | null; saver: boolean; /** what the bank calls the account, "" when it does not say */ account: string };
+export type Statement = { lines: Paid[]; from: string; to: string; off: number | null; /** the balance after its last payment, null when it prints none */ end: number | null; saver: boolean; /** what the bank calls the account, "" when it does not say */ account: string;
+  /** lines of a CSV that are not here: no day or sum in them can be read, or they are not in pounds */ lost?: number; foreign?: number };
 
 const MONTHS = "jan feb mar apr may jun jul aug sep oct nov dec".split(" ");
 export const iso = (y: number, m: number, d: number) => {
@@ -147,8 +148,9 @@ export function statement(words: Word[]): Statement {
       text = text.slice(d.length).trim();
     }
     const balance = found.get("balance"), bal = balance ? p2(balance.n * (balance.sign < 0 ? -1 : 1)) : null;
-    if (START.test(text)) { if (bal !== null) opening ??= bal; else if (found.size) opening ??= [...found.values()][0].n; open = null; return; }
-    if (END.test(text)) { closing = bal ?? [...found.values()][0]?.n ?? closing; open = null; inside = false; return; }
+    const tight = text.replace(/\s/g, ""); // a PDF can break a word: "Clos ing Balance"
+    if (START.test(text) || /^(openingbalance|balancebroughtforward)/i.test(tight)) { if (bal !== null) opening ??= bal; else if (found.size) opening ??= [...found.values()][0].n; open = null; return; }
+    if (END.test(text) || /^(closingbalance|balancecarriedforward)/i.test(tight)) { closing = bal ?? [...found.values()][0]?.n ?? closing; open = null; inside = false; return; }
     if (/^(sub)?totals?\b/i.test(text)) { open = null; return; }
 
     const role = (["out", "in", "amount"] as const).find((x) => found.has(x)) ?? null, amount = role ? found.get(role)! : null;
@@ -206,9 +208,17 @@ export function statement(words: Word[]): Statement {
     return seen ? wrong : null;
   };
   const forward = lines.map((l, i) => ({ amount: l.amount, balance: paid[i].balance }));
-  const ways = [check(forward, opening), check(forward.toReversed(), null)].filter((n) => n !== null), off = ways.length ? Math.min(...ways) : null;
-  const days = lines.map((l) => l.date).sort();
-  return { lines, from: days[0], to: days.at(-1)!, off, saver: before.some((t) => /\b(saver|savings|isa)\b/i.test(t) && t.length < 60), account: all.map((t) => /^your (.{3,40}?) details$/i.exec(t)?.[1]).find(Boolean) ?? "" };
+  const down = check(forward, opening), up = check(forward.toReversed(), null), ways = [down, up].filter((n) => n !== null), off = ways.length ? Math.min(...ways) : null;
+  const days = lines.map((l) => l.date).sort(), newest = (up !== null && down !== null ? up < down : lines[0].date > lines.at(-1)!.date) ? 0 : -1;
+  const tail = paid.at(newest)!, after = tail.balance ?? (newest ? closing : null);
+  return { lines, from: days[0], to: days.at(-1)!, off, end: newest ? closing ?? after : after, saver: before.some((t) => /\b(saver|savings|isa)\b/i.test(t) && t.length < 60), account: nameOf(all) };
+}
+
+/** What the bank calls the account, with the end of its number, as two accounts of one bank can have the same name. */
+function nameOf(rows: string[]): string {
+  const name = rows.map((t) => /^y ?our (.{3,40}?) d ?e ?t ?a ?i ?l ?s$/i.exec(t)?.[1]).find(Boolean) ?? "";
+  const n = rows.map((t) => (/\b\d\d-\d\d-\d\d\D{1,4}(\d{8})\b/.exec(t) ?? /account number\D{0,12}(\d{8})\b/i.exec(t))?.[1]).find(Boolean);
+  return [name, n && `…${n.slice(-3)}`].filter(Boolean).join(" ");
 }
 
 /** Is this what a savings account pays for the money in it? */
@@ -222,7 +232,7 @@ export type There = { tx: Tx; how: "sure" | "likely" | "perhaps" };
 /** For each line of the statement what stands in Money already, or null. Each line of Money stands for one payment, so the second of
     two equal fares is new when Money has only one. */
 export function already(lines: Paid[], have: Tx[]): (There | null)[] {
-  const out: (There | null)[] = lines.map(() => null), used = new Set<Tx>(), by = Map.groupBy(have.filter((t) => !t.cur), (t) => t.amount);
+  const out: (There | null)[] = lines.map(() => null), used = new Set<Tx>(), by = Map.groupBy(have.filter((t) => !t.cur && !t.cash), (t) => t.amount);
   const ends = (l: { date: string }[]) => { const d = l.map((x) => x.date).sort(); return [d[0] ?? "", d.at(-1) ?? ""]; };
   const [from, to] = ends(lines), [first, last] = ends(have);
   const mine = lines.map((l) => words(l.desc));

@@ -10,7 +10,7 @@ const say = (d) => d;
 test("the end line says how many came and to which days", () => {
   assert.equal(addedSays(got({ files: [put("2024-03-05")] }), say), "1 photo added to 2024-03-05.");
   assert.equal(addedSays(got({ files: [put("2024-03-06"), put("2024-03-05"), put("2024-03-05")] }), say), "3 photos added to 2024-03-05 and 2024-03-06.");
-  assert.equal(addedSays(got({ files: [put("2024-03-06"), put("2020-01-01"), put("2024-03-05")], same: 2 }), say, "Sea"), "3 photos added to Sea, 3 days, from 2020-01-01 to 2024-03-06. 2 were there already.");
+  assert.equal(addedSays(got({ files: [put("2024-03-06"), put("2020-01-01"), put("2024-03-05")], same: 2 }), say, "Sea"), "3 photos added to Sea, their months, from 2020-01-01 to 2024-03-06. 2 were there already.");
 });
 
 test("it says what did not come, and why", () => {

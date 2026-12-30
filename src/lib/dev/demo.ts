@@ -5,7 +5,7 @@ type Invoke = (cmd: string, args?: unknown, options?: unknown) => Promise<unknow
 
 /** What needs the real PC. A picker gets the answer of a press on Cancel, the rest goes on with made-up data. */
 const PICK = /_pick$|_folder_add$/;
-const PC = /^(app_open|app_uninstall|updates_run|bin_open_windows|storage_show|show_kind|settings_open|settings_startup|startup_set|capture_open|make_open|music_open|term_open|yt_start|channels_get|post_connect|post_start|calendar_sign_in|link_pair|link_set|backup_now|convert_start|documents_copy_out|jarvis_mic_start|activity_close|activity_force|photos_add|clip_edit|pill_over_set)$/;
+const PC = /^(app_open|app_uninstall|updates_run|storage_show|show_kind|settings_open|startup_set|capture_open|make_open|music_open|term_open|yt_start|channels_get|post_connect|post_start|calendar_sign_in|link_pair|link_set|backup_now|convert_start|documents_copy_out|jarvis_mic_start|activity_close|activity_force|photos_add|clip_edit|pill_over_set)$/;
 const WINDOW = /^plugin:window\|(close|minimize|toggle_maximize|set_fullscreen)$/;
 export const needsPc = (cmd: string) => PICK.test(cmd) || PC.test(cmd) || WINDOW.test(cmd);
 

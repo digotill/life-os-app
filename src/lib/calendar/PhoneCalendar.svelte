@@ -70,8 +70,8 @@
   export function newNow() {
     fresh(month ? day : (shown.find((d) => !daysBetween(d, clock)) ?? shown[0]));
   }
-  async function save(d: Draft) {
-    draft = null;
+  async function save(d: Draft, gone = false) {
+    if (!gone) draft = null;
     const old = !!d.id && cal.events.some((x) => x.id === d.id);
     const saved = await cal.save(d);
     if (saved && !shown.some((x) => !daysBetween(x, d.date))) cal.say(`${old ? "Moved" : "Added"} to ${long(d.date)}.`);

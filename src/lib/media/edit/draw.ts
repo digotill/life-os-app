@@ -1,17 +1,5 @@
 // What the photo editor draws over the picture and around it. The same code for the screen and for the file that is saved.
-import { around, at, back, boxOf, LINE, mounted, times, zoomOf, type Edit, type Font, type Mark, type Mat, type Mount } from "./edit-logic";
-
-const FONTS: Record<Font, string> = { sans: '600 100px "Segoe UI", system-ui, sans-serif', hand: '700 100px Gaegu, sans-serif', serif: 'italic 400 100px "Instrument Serif", Georgia, serif' };
-export const fontOf = (f: Font = "sans", size = 100) => FONTS[f].replace("100px", `${size}px`);
-export const fontsReady = () => Promise.all(Object.values(FONTS).map((f) => document.fonts.load(f, "Aã").catch(() => [])));
-
-const pen = document.createElement("canvas").getContext("2d")!;
-/** How wide a text is, in its own px. */
-export function wideOf(k: Mark) {
-  if (k.kind !== "text") return 0;
-  pen.font = fontOf(k.font);
-  return (Math.max(...(k.text ?? "").split("\n").map((l) => pen.measureText(l).width)) * k.size) / 100;
-}
+import { around, at, back, boxOf, mounted, times, type Edit, type Mark, type Mat, type Mount } from "./edit-logic";
 
 /** White or black, whichever can be read on this colour. */
 export function inkOn(hex: string) {
@@ -44,7 +32,7 @@ function mark(g: CanvasRenderingContext2D, k: Mark, way: Mat, base: CanvasImageS
   const m = times(way, k.m), [first] = k.pts;
   g.save();
   g.setTransform(...m);
-  if (m[0] * m[3] - m[1] * m[2] < 0 && (k.kind === "text" || k.kind === "step")) { const b = boxOf(k, wideOf(k)); g.transform(-1, 0, 0, 1, 2 * b.x + b.w, 0); } // words are read from the left, also after the picture was mirrored
+  if (m[0] * m[3] - m[1] * m[2] < 0 && k.kind === "step") { const b = boxOf(k); g.transform(-1, 0, 0, 1, 2 * b.x + b.w, 0); } // a number is read from the left, also after the picture was mirrored
   g.strokeStyle = g.fillStyle = k.color;
   g.lineWidth = k.size; g.lineCap = g.lineJoin = "round";
   if (k.kind === "hide") hide(g, k, m, base);
@@ -72,23 +60,17 @@ function mark(g: CanvasRenderingContext2D, k: Mark, way: Mat, base: CanvasImageS
   } else if (k.kind === "step") {
     g.beginPath(); g.arc(first[0], first[1], k.size, 0, 7); g.fill();
     g.lineWidth = k.size * 0.12; g.strokeStyle = inkOn(k.color); g.beginPath(); g.arc(first[0], first[1], k.size * 0.94, 0, 7); g.stroke();
-    g.fillStyle = inkOn(k.color); g.font = fontOf("sans", k.size * ((k.text ?? "").length > 1 ? 0.95 : 1.2)); g.textAlign = "center"; g.textBaseline = "alphabetic";
+    g.fillStyle = inkOn(k.color); g.font = `600 ${k.size * ((k.text ?? "").length > 1 ? 0.95 : 1.2)}px "Segoe UI", system-ui, sans-serif`; g.textAlign = "center"; g.textBaseline = "alphabetic";
     const t = g.measureText(k.text ?? "");
     g.fillText(k.text ?? "", first[0], first[1] + (t.actualBoundingBoxAscent - t.actualBoundingBoxDescent) / 2);
-  } else if (k.kind === "text") {
-    const lines = (k.text ?? "").split("\n"), b = boxOf(k, wideOf(k));
-    g.font = fontOf(k.font, k.size); g.textBaseline = "alphabetic";
-    if (k.full) { const p = k.size * 0.3; g.beginPath(); g.roundRect(b.x - p, b.y - p * 0.5, b.w + 2 * p, b.h + p, k.size * 0.28); g.fill(); g.fillStyle = inkOn(k.color); }
-    else if (inkOn(k.color) !== "#ffffff") { g.shadowColor = "rgb(0 0 0 / 0.5)"; g.shadowBlur = k.size * 0.12 * zoomOf(m); }
-    lines.forEach((l, i) => g.fillText(l, b.x, b.y + k.size * (LINE * i + 0.95)));
   }
   g.restore();
 }
 
-/** All marks. `base` is the picture under them, `way` leads from it, uncut, to the canvas. `not`: the one that is being typed. */
-export function drawMarks(g: CanvasRenderingContext2D, marks: Mark[], way: Mat, base: CanvasImageSource, not?: number) {
+/** All marks. `base` is the picture under them, `way` leads from it, uncut, to the canvas. */
+export function drawMarks(g: CanvasRenderingContext2D, marks: Mark[], way: Mat, base: CanvasImageSource) {
   // The parts to hide take their pixels from the canvas under them, so the way there is from that canvas.
-  for (const k of marks) if (k.id !== not) mark(g, k, way, base);
+  for (const k of marks) mark(g, k, way, base);
 }
 
 export const BACKS: Record<Exclude<Mount["back"], "none" | "own">, string[]> = { white: ["#ffffff"], black: ["#141012"], dawn: ["#f6b98b", "#d9657a", "#7c3a63"], sea: ["#a9dbd6", "#4b8fb0", "#2b4a7d"], leaf: ["#e3e2ae", "#8fb07c", "#3f6b5c"], plum: ["#d8b4d8", "#8a5aa3", "#3d2a5c"] };

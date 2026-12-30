@@ -1,10 +1,11 @@
 //! Money as plain Markdown in OneDrive\01_Personal\Life OS\money:
-//!   money.md      `## Income` `- My pay · £2,850 · every 2 weeks · next 2026-12-23`, `## Bills` `- Rent · £1,650 · day 1 · Home`,
+//!   money.md      `## Income` `- My pay · £2,850 · every 2 weeks · next 2026-12-23`, `## Bills` `- Rent · £1,650 · day 1 · Home` or
+//!                 `- Gym · £240 · every year, next 2027-05-14 · Health · as GYM CLUB`,
 //!                 `## Plan` `- Groceries · £300`, a `Savings: £600` line, and `## Comes back` `- Music app · keep · 2026-12-23`
 //!                 (`keep` or `stop`, and the day it was said) or `- Film app · trial · 2027-01-02` (its last day), and
 //!                 `## Stands twice` `- 2026-11-07 to 2026-11-09 · once`: lines of two statements that count once, or `real`
 //!   YYYY-MM.md    one month: `- 2026-12-14 · -38.20 · Farmers market · Groceries` (negative = money out)
-//!   rules.md      the labels of the lines, see `Labels`; `- NORTH FUND → Passed on` names an account outside, see `came_in`; and `## Only you know` `- Which account gets your pay? · Bank`
+//!   rules.md      the labels of the lines, see `Labels`; `- NORTH FUND → Passed on` names an account outside, see `came_in`; and what was once said under `## Only you know`
 //!   accounts.md   `## Bank`, then one line per month: `- 2026-12: 1234.56` at its end, or `- 2026-12-10: 1234.56` on that day.
 //!                 `Words: SJF, ST JONAS` under the name says which payments go to that account, `Kind: savings` that it holds savings
 //! An amount in a month or in accounts.md can be in reais: `R$ 1.234,56`. It is shown as it is and is in no sum.
@@ -16,9 +17,12 @@ use chrono::{Datelike, NaiveDate};
 use serde::Serialize;
 use std::{collections::{BTreeMap, HashMap}, path::{Path, PathBuf}};
 
+mod comes;
 mod sheet;
 mod twice;
+pub mod papers;
 pub mod waiting;
+mod year;
 
 type R<T> = Result<T, String>;
 const SEP: &str = " · ";
@@ -34,13 +38,22 @@ pub struct Tx {
     #[serde(skip_serializing_if = "std::ops::Not::not")] pub own: bool,
     /// A second copy of a line, so it is in no sum. See `twice`.
     #[serde(skip_serializing_if = "std::ops::Not::not")] pub twice: bool,
+    /// Paid in cash: no account and no statement has it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")] pub cash: bool,
     /// It looks like a second copy, and nobody said yet. The days of all that look so with it.
     #[serde(skip_serializing_if = "String::is_empty")] pub maybe: String,
 }
 #[derive(Serialize, Debug, Clone, PartialEq)]
 pub struct Income { pub line: usize, pub raw: String, pub name: String, pub amount: f64, pub every: String, pub next: String }
 #[derive(Serialize, Debug, Clone, PartialEq)]
-pub struct Bill { pub line: usize, pub raw: String, pub name: String, pub amount: f64, pub day: u32, pub group: String }
+pub struct Bill {
+    pub line: usize, pub raw: String, pub name: String, pub amount: f64, pub day: u32, pub group: String,
+    /// How often it comes when that is not each month, and a day on which it does: `every year, next 2027-05-14`.
+    #[serde(skip_serializing_if = "String::is_empty")] pub every: String,
+    #[serde(skip_serializing_if = "String::is_empty")] pub next: String,
+    /// `as VIEWTUBE EXTRA`: how the bank writes it, when its name is another one.
+    #[serde(skip_serializing_if = "String::is_empty")] pub words: String,
+}
 #[derive(Serialize, Debug, Clone, PartialEq)]
 pub struct Cat { pub line: usize, pub raw: String, pub name: String, pub amount: f64 }
 /// What the user said about a payment that comes back: `keep`, `stop` or `trial`.
@@ -126,7 +139,7 @@ pub fn parse_tx(text: &str) -> Vec<Tx> {
         let p: Vec<&str> = item(raw)?.split(SEP).map(str::trim).collect();
         if p.len() < 3 { return None; }
         let (amount, cur) = money(p[1])?;
-        Some(Tx { line, raw: raw.to_string(), date: date(p[0])?, amount, cur, desc: p[2].to_string(), cat: p.get(3).unwrap_or(&"").to_string(), guess: false, own: false, twice: false, maybe: String::new() })
+        Some(Tx { line, raw: raw.to_string(), date: date(p[0])?, amount, cur, desc: p[2].to_string(), cat: p.get(3).unwrap_or(&"").to_string(), guess: false, own: false, twice: false, cash: p.get(4) == Some(&"cash"), maybe: String::new() })
     }).collect()
 }
 
@@ -170,7 +183,7 @@ pub(crate) fn mask(s: &str) -> String {
 /// One line of rules.md. The first that fits wins, and a line's own label stands above the rules for its place.
 ///   `- BASKETTO → Groceries`                                  lines with these words, capitals do not count
 ///   `- + BASKETTO → Selling`                                  the same, only when money comes in
-///   `- + AUNT, days 27 to 3 → Job?`                           the same, only on these days of a month; it can go over its end
+///   `- + PAYER, days 27 to 3 → Job?`                           the same, only on these days of a month; it can go over its end
 ///   `- 2026-12-14 · -38.20 · BASKETTO STORES 0001 → Gifts`    this line alone
 ///   `- kind: Takeaway → Eating out`                        every line of a kind
 /// A label that ends in `?` is a guess, here and in a month.
@@ -199,7 +212,7 @@ fn rule(l: &str) -> Option<Rule> {
     (!low.is_empty() && !cat.is_empty()).then(|| Rule { what, low: low.to_lowercase(), cat, guess, days })
 }
 
-/// `AUNT, days 27 to 3` is `AUNT` on the 27th to the 3rd.
+/// `PAYER, days 27 to 3` is `PAYER` on the 27th to the 3rd.
 fn days(s: &str) -> Option<(&str, (u32, u32))> {
     let (words, d) = s.rsplit_once(", days ")?;
     let (a, b) = d.split_once(" to ")?;
@@ -218,7 +231,7 @@ const SAVERS: [&str; 10] = [" saving ", " savings ", " saver ", " isa ", "invest
 /// Where money comes from. Money in with any other label was paid back, and lowers that kind. The sheet and the plan add theirs.
 const SOURCES: [&str; 17] = ["income", "salary", "wages", "pay", "job", "side job", "loan", "student loan", "grant", "gift", "gifts", "interest", "debt", "selling", "selling things", "benefits", "money in"];
 
-/// `- + AUNT → Pay or travel`: this giver sends pay and also pays travel back, so each line gets a guess. See `pay_or_travel`.
+/// `- + PAYER → Pay or travel`: this giver sends pay and also pays travel back, so each line gets a guess. See `pay_or_travel`.
 const EITHER: &str = "Pay or travel";
 const TRAVEL: [&str; 13] = ["transport", "travel", "train", "trains", "trainline", "rail", "railway", "uber", "bolt", "taxi", "bus", "tfl", "coach"];
 
@@ -235,7 +248,7 @@ fn came_in(mut all: Vec<Tx>) -> Vec<Tx> {
     let day = |t: &Tx| NaiveDate::parse_from_str(&t.date, "%Y-%m-%d").unwrap_or_default();
     let mut used = std::collections::HashSet::new();
     for o in 0..all.len() {
-        if all[o].cat != PASSED || all[o].amount >= 0.0 { continue; }
+        if all[o].cat != PASSED || all[o].amount >= 0.0 || all[o].cash { continue; }
         let best = (0..all.len()).filter(|i| {
             let (t, gap) = (&all[*i], (day(&all[o]) - day(&all[*i])).num_days());
             t.amount == -all[o].amount && t.cur == all[o].cur && (-3..=14).contains(&gap) && !used.contains(i) && (t.cat == PASSED || (!t.own && (t.guess || !aside(&t.cat))))
@@ -349,7 +362,7 @@ fn names(text: &str, words: &str) -> bool {
 /// As `pays` in money-logic.ts.
 fn pays(b: &Bill, t: &Tx) -> bool {
     let kind = refund_for(&t.cat).unwrap_or(&t.cat);
-    names(kind, &b.name) || (names(&t.desc, &b.name) && t.amount.abs() >= b.amount * 0.5 && t.amount.abs() <= b.amount * 2.0)
+    names(kind, &b.name) || ((names(&t.desc, &b.name) || names(&t.desc, &b.words)) && t.amount.abs() >= b.amount * 0.5 && t.amount.abs() <= b.amount * 2.0)
 }
 
 /// `Income: Lessons` is what the page writes when the user says that a new kind is money he earned.
@@ -426,12 +439,21 @@ pub fn parse_plan(text: &str) -> Plan {
                 let at = (2..f.len()).find(|i| f[*i].starts_with("next ")).unwrap_or(3);
                 p.income.push(Income { line, raw, name, amount: a, every: f.get(2).filter(|_| at != 2).unwrap_or(&"").to_string(), next: f.get(at).map(|n| n.trim_start_matches("next ").to_string()).unwrap_or_default() })
             }
-            "bills" => p.bills.push(Bill { line, raw, name, amount: a, day: f.get(2).and_then(|d| d.trim_start_matches("day ").split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()).unwrap_or(1), group: f.get(3).unwrap_or(&"").to_string() }),
+            "bills" => p.bills.push(bill(line, raw, name, a, &f)),
             "plan" => p.plan.push(Cat { line, raw, name, amount: a }),
             _ => {}
         }
     }
     p
+}
+
+/// `day 5` for each month, else how often and one of its days: `every year, next 2027-05-14`.
+fn bill(line: usize, raw: String, name: String, amount: f64, f: &[&str]) -> Bill {
+    let when = f.get(2).copied().unwrap_or("");
+    let (every, next) = when.split_once(", next ").and_then(|(e, d)| Some((e.trim().to_string(), date(d)?))).filter(|(e, _)| year::per_year(e).is_some()).unwrap_or_default();
+    let day = if next.is_empty() { when.trim_start_matches("day ").split(|c: char| !c.is_ascii_digit()).next() } else { next.get(8..) };
+    let words = f.iter().skip(3).find_map(|w| w.strip_prefix("as ")).unwrap_or("").to_string();
+    Bill { line, raw, name, amount, day: day.and_then(|d| d.parse().ok()).unwrap_or(1), group: f.get(3).filter(|g| !g.starts_with("as ")).unwrap_or(&"").to_string(), every, next, words }
 }
 
 /// Puts `new` after the last line of the `## heading` section, making the section when it is missing.
@@ -468,18 +490,11 @@ pub fn plan_edit(text: &str, line: usize, raw: &str, new: &str) -> R<String> {
     let mut f: Vec<String> = new.split(SEP).map(clean).collect();
     if f[0].is_empty() || f.get(1).and_then(|a| amount(a)).is_none() { return Err("Add a name and an amount".into()); }
     let old: Vec<&str> = item(raw).ok_or("Not a list item")?.split(SEP).map(str::trim).collect();
-    if old.len() > known { f.resize(known, String::new()); f.extend(old[known..].iter().map(|s| s.to_string())); }
+    let again = f.len() > known; // it says itself how the bank writes the name
+    if old.len() > known { if !again { f.resize(known, String::new()); } f.extend(old[known..].iter().filter(|s| !(again && s.starts_with("as "))).map(|s| s.to_string())); }
     let t = raw.trim_start();
     v[line] = format!("{}{}", &raw[..raw.len() - t.len() + 2], f.join(SEP));
     let mut s = v.join("\n"); s.push('\n'); Ok(s)
-}
-
-fn set_savings(text: &str, a: f64) -> String {
-    let line = format!("Savings: £{a:.2}");
-    let mut done = false;
-    let mut v: Vec<String> = text.lines().map(|l| if l.trim().starts_with("Savings:") { done = true; line.clone() } else { l.to_string() }).collect();
-    if !done { v.insert(0, line); }
-    let mut s = v.join("\n"); s.push('\n'); s
 }
 
 fn append_lines(p: &Path, title: &str, add: &[String]) -> R<()> {
@@ -568,6 +583,21 @@ fn add_account(text: &str, name: &str, on: &str, a: f64) -> R<String> {
     set_balance(&section_add(&text, &name, "Kind: savings"), &name, on, a)
 }
 
+/// Another name for a balance of savings. It still counts as savings, and the bank lines that went by its old name still go to it.
+fn rename_account(text: &str, old: &str, new: &str) -> R<String> {
+    let (old, new) = (clean(old), clean(new.trim().trim_start_matches('#')));
+    if new.is_empty() { return Err("Add a name".into()); }
+    let all = parse_accounts(text);
+    if new.to_lowercase() != old.to_lowercase() && all.iter().any(|x| x.name.to_lowercase() == new.to_lowercase()) { return Err(format!("There is a balance with the name {new} already.")); }
+    let mut v: Vec<String> = text.lines().map(String::from).collect();
+    let at = v.iter().position(|l| heading(l).as_deref() == Some(&old.to_lowercase())).ok_or("That account is not there any more. Reload.")?;
+    let has = |what: &str| !in_account(&v, &old, |l| l.trim().starts_with(what)).is_empty();
+    let more = [(has("Kind:"), "Kind: savings".to_string()), (has("Words:"), format!("Words: {}", old.replace(',', " ")))];
+    v[at] = format!("## {new}");
+    for (_, l) in more.into_iter().filter(|(has, _)| !has) { v.insert(at + 1, l); }
+    let mut s = v.join("\n"); s.push('\n'); Ok(s)
+}
+
 /// Takes an account away with all its lines. The others stay as they are.
 fn drop_account(text: &str, name: &str) -> R<String> {
     let (want, mut inside, mut found) = (clean(name).to_lowercase(), false, false);
@@ -613,6 +643,13 @@ pub fn money_account_add(name: String, day: String, amount: f64) -> R<()> {
     let _saving = crate::notes::saving();
     let p = dir().join("accounts.md");
     write_atomic(&p, &add_account(&read(&p)?, &name, &day, amount)?)
+}
+
+#[tauri::command(async)]
+pub fn money_account_rename(name: String, to: String) -> R<()> {
+    let _saving = crate::notes::saving();
+    let p = dir().join("accounts.md");
+    write_atomic(&p, &rename_account(&read(&p)?, &name, &to)?)
 }
 
 /// The whole account goes to the bin, so it has Undo.
@@ -672,13 +709,6 @@ pub fn money_plan_remove(line: usize, raw: String) -> R<String> {
     crate::recycle::cut(&p, "deleted in Life OS money", || write_atomic(&p, &crate::plan::remove_line(&read(&p)?, line, &raw)?))
 }
 
-#[tauri::command(async)]
-pub fn money_savings(amount: f64) -> R<()> {
-    let _saving = crate::notes::saving();
-    let p = dir().join("money.md");
-    write_atomic(&p, &set_savings(&read(&p)?, amount))
-}
-
 /// Puts `new` in the place of the line of this section with the same first field, else at the end of the section.
 fn section_put(text: &str, head: &str, new: &str) -> String {
     let first = |l: &str| item(l).and_then(|s| s.split(SEP).next()).map(|s| s.trim().to_lowercase());
@@ -710,40 +740,21 @@ pub fn money_twice_set(from: String, to: String, once: bool) -> R<()> {
     write_atomic(&p, &section_put(&read(&p)?, "Stands twice", &format!("- {from} to {to}{SEP}{}", if once { "once" } else { "real" })))
 }
 
-// ---------- what only the user knows ----------
+// ---------- the sheet and the year ----------
 
+/// What the user once said about the accounts stands under this heading, after the rules. Nothing asks for it any more, and it stays.
 const ASK: &str = "Only you know";
-#[derive(Serialize, Debug, Clone, PartialEq)]
-pub struct Answer { pub q: String, pub a: String }
 
-fn answers(rules: &str) -> Vec<Answer> {
-    let mut sec = String::new();
-    rules.lines().filter_map(|l| {
-        if let Some(h) = heading(l) { sec = h; }
-        let (q, a) = item(l).filter(|_| sec == ASK.to_lowercase() && rule(l).is_none())?.split_once(SEP)?;
-        Some(Answer { q: q.trim().into(), a: a.trim().into() })
-    }).collect()
-}
-
-#[tauri::command(async)]
-pub fn money_answer(q: String, a: String) -> R<()> {
-    let _saving = crate::notes::saving();
-    let (q, a) = (no_arrow(&q), no_arrow(&a));
-    if q.is_empty() { return Err("Add the question".into()); }
-    let p = dir().join("rules.md");
-    write_atomic(&p, &section_put(&read(&p)?, ASK, &if a.is_empty() { format!("- {q}") } else { format!("- {q}{SEP}{a}") }))
-}
-
-/// The sheet, or why there is none, and the answers.
+/// The sheet, or why there is none, and what comes in in a year.
 #[derive(Serialize)]
-pub struct More { pub sheet: Option<sheet::Sheet>, pub note: String, pub answers: Vec<Answer>, /** the kinds of pay and of travel */ pub pay: String, pub travel: String }
+pub struct More { pub sheet: Option<sheet::Sheet>, pub note: String, /** the kinds of pay and of travel */ pub pay: String, pub travel: String, pub year: year::Year }
 
 #[tauri::command(async)]
 pub fn money_more() -> R<More> {
     let (sheet, note) = match sheet::load(&dir()) { Ok(s) => (Some(s), String::new()), Err(e) => (None, e) };
-    let rules = read(&dir().join("rules.md"))?;
-    let Labels { pay, travel, .. } = Labels::new("", &parse_plan(&read(&dir().join("money.md"))?), sheet.as_ref());
-    Ok(More { sheet, note, answers: answers(&rules), pay, travel })
+    let plan = parse_plan(&read(&dir().join("money.md"))?);
+    let Labels { pay, travel, .. } = Labels::new("", &plan, sheet.as_ref());
+    Ok(More { sheet, note, pay, travel, year: year::year(&plan, &all_in(&dir())?, chrono::Local::now().date_naive()) })
 }
 
 // ---------- the lines ----------
@@ -773,18 +784,46 @@ pub fn all_in(dir: &Path) -> R<Vec<Tx>> {
 #[tauri::command(async)]
 pub fn money_all() -> R<Vec<Tx>> { all_in(&dir()) }
 
-/// What may still be spent this month: the targets minus what went out, without the bills. None without a target, or when the lines
-/// cannot be read. As summary() and targets() in money-logic.ts, and like the page it counts a line that stands twice once.
+/// What may still be spent this month: a twelfth of the year's income without the bills, or with no income known the targets, with what the months before
+/// left, minus what went out. None without either, or when the lines cannot be read. As summary() and targets() in money-logic.ts, and like the page it
+/// counts a line that stands twice once.
 pub fn left_in(dir: &Path, month: &str) -> Option<f64> {
     let (p, sheet) = (parse_plan(&read(&dir.join("money.md")).unwrap_or_default()), sheet::load(dir).ok());
     let labels = Labels::new(&read(&dir.join("rules.md")).unwrap_or_default(), &p, sheet.as_ref());
-    let of_sheet: Vec<(String, f64)> = sheet.iter().flat_map(|s| &s.kinds).filter_map(|k| Some((k.name.clone(), k.target?))).collect();
-    let targets = if of_sheet.is_empty() { p.plan.iter().map(|c| (c.name.clone(), c.amount)).collect() } else { of_sheet };
-    if targets.is_empty() { return None; }
-    let spent: f64 = all_in(dir).ok()?.iter()
-        .filter(|t| t.date.starts_with(month) && !t.twice && t.cur.is_empty() && (t.amount < 0.0 || refund_for(&t.cat).is_some()) && !aside(&t.cat) && !p.bills.iter().any(|b| pays(b, t))).map(|t| -t.amount).sum();
-    let plain = |c: &str| !aside(&labels.settle(c, 0.0)) && !p.bills.iter().any(|b| names(c, &b.name));
-    Some(targets.iter().filter(|t| plain(&t.0)).map(|t| t.1).sum::<f64>() - spent)
+    let (lines, today) = (all_in(dir).ok()?, chrono::Local::now().date_naive());
+    let bills = comes::comes(&p, &lines, today);
+    let spent = |m: &str| -> f64 { lines.iter()
+        .filter(|t| t.date.starts_with(m) && !t.twice && t.cur.is_empty() && (t.amount < 0.0 || refund_for(&t.cat).is_some()) && !aside(&t.cat) && !bills.iter().any(|b| pays(b, t))).map(|t| -t.amount).sum() };
+    let limit = year::year(&p, &lines, today).month;
+    let room = if limit > 0.0 { limit - bills.iter().map(year::each_month).sum::<f64>() } else {
+        // What is typed in the plan stands above the sheet.
+        let of_sheet = sheet.iter().flat_map(|s| &s.kinds).filter_map(|k| Some((k.name.clone(), k.target?))).filter(|k| !p.plan.iter().any(|c| c.name.trim().eq_ignore_ascii_case(k.0.trim())));
+        let targets: Vec<(String, f64)> = of_sheet.chain(p.plan.iter().map(|c| (c.name.clone(), c.amount))).collect();
+        if targets.is_empty() { return None; }
+        let plain = |c: &str| !aside(&labels.settle(c, 0.0)) && !bills.iter().any(|b| names(c, &b.name));
+        targets.iter().filter(|t| plain(&t.0)).map(|t| t.1).sum()
+    };
+    // What went into savings counts as spent, without what came back. As setAside in money-logic.ts.
+    let saved = |m: &str| -> f64 { if limit > 0.0 { lines.iter().filter(|t| t.date.starts_with(m) && !t.twice && t.cur.is_empty() && t.cat.trim().eq_ignore_ascii_case("savings") && !bills.iter().any(|b| pays(b, t))).map(|t| -t.amount).sum::<f64>().max(0.0) } else { 0.0 } };
+    let bank = |t: &&Tx| !t.cash && !t.twice;
+    let until = lines.iter().filter(bank).map(|t| t.date.as_str()).filter(|d| *d <= today.to_string().as_str()).max().unwrap_or("");
+    let more = carried(month, |m| (until >= last_day(m).as_str() && lines.iter().filter(bank).any(|t| t.date.starts_with(m))).then(|| room - saved(m) - spent(m)));
+    Some(((room - saved(month) + more - spent(month)) * 100.0).round() / 100.0)
+}
+
+/// The first month whose rest goes on to the next one.
+const SINCE: &str = "2026-12";
+fn month_day(m: &str) -> Option<chrono::NaiveDate> { chrono::NaiveDate::parse_from_str(&format!("{m}-01"), "%Y-%m-%d").ok() }
+fn last_day(m: &str) -> String { month_day(m).and_then(|d| (d + chrono::Months::new(1)).pred_opt()).map(|d| d.to_string()).unwrap_or_else(|| "~".into()) }
+/// What the months before this one left of their limit. `left`: what one month left by itself, None while its lines do not go on to its
+/// end. A month that went over takes nothing from the next. As `carried` in money-logic.ts.
+fn carried(month: &str, left: impl Fn(&str) -> Option<f64>) -> f64 {
+    let (Some(mut at), mut rest) = (month_day(SINCE), 0.0) else { return 0.0 };
+    while let Some(m) = Some(at.format("%Y-%m").to_string()).filter(|m| m.as_str() < month) {
+        rest = left(&m).map_or(0.0, |n| (n + rest).max(0.0));
+        at = at + chrono::Months::new(1);
+    }
+    rest
 }
 
 /// What Jarvis may read of Money, newest first: the lines with their labels and no long number. The files are shut to it.
@@ -798,7 +837,11 @@ fn jarvis_in(dir: &Path, month: &str, find: &str) -> R<String> {
     let mut s = format!("{} lines, newest first. Negative is money out. Savings, Transfers, Passed on (came in and went on to somebody else's account) and Savings interest are neither income nor spending, and `Refund: X` lowers X.\n", all.len());
     if all.len() > MOST { s += &format!("Only the newest {MOST} are here: ask for a month or a word.\n"); }
     for t in all.iter().take(MOST) { s += &format!("- {}{SEP}{}{:.2}{SEP}{}{SEP}{}{}\n", t.date, t.cur, t.amount, t.desc, t.cat, if t.guess { " (a guess)" } else { "" }); }
-    if month.trim().is_empty() && find.is_empty() { for f in ["money.md", "accounts.md"] { s += &format!("\n{}", mask(&read(&dir.join(f))?)); } }
+    if month.trim().is_empty() && find.is_empty() {
+        let y = year::year(&parse_plan(&read(&dir.join("money.md"))?), &all_in(dir)?, chrono::Local::now().date_naive());
+        if y.total > 0.0 { s += &format!("\nIncome in a year: £{:.2}, so a month may cost £{:.2}, bills included: {}.\n", y.total, y.month, y.list.iter().map(|e| format!("{} £{:.2} {}", e.name, e.amount, e.every)).collect::<Vec<_>>().join(", ")); }
+        for f in ["money.md", "accounts.md"] { s += &format!("\n{}", mask(&read(&dir.join(f))?)); }
+    }
     Ok(s)
 }
 
@@ -811,16 +854,21 @@ pub fn money_add(date: String, amount: f64, desc: String, cat: String) -> R<()> 
 
 /// One line of a statement that was read in, as the page showed it before the yes.
 #[derive(serde::Deserialize, Debug, Clone)]
-pub struct NewLine { pub date: String, pub amount: f64, pub desc: String, #[serde(default)] pub cat: String }
+pub struct NewLine { pub date: String, pub amount: f64, pub desc: String, #[serde(default)] pub cat: String, /// paid in cash
+    #[serde(default)] pub cash: bool }
 
 /// Puts the lines of a statement in their months. `seen`: how many lines with a day of each of these months the page knew when it
 /// looked for payments that are there already. With another number since then nothing is written, so a second press or another window adds none twice.
+fn new_line(l: &NewLine, d: &str) -> R<String> {
+    if !l.amount.is_finite() || l.amount == 0.0 || clean(&l.desc).is_empty() { return Err("A line has no amount or no name".into()); }
+    Ok(format!("{}{}", tx_line(d, l.amount, &l.desc, &l.cat), if !l.cash { String::new() } else if clean(&l.cat).is_empty() { format!("{SEP}{SEP}cash") } else { format!("{SEP}cash") }))
+}
+
 fn import_in(dir: &Path, lines: &[NewLine], seen: &HashMap<String, usize>) -> R<usize> {
     let mut months: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for l in lines {
         let d = self::date(&l.date).ok_or_else(|| format!("{} is not a date", l.date))?;
-        if !l.amount.is_finite() || l.amount == 0.0 || clean(&l.desc).is_empty() { return Err("A line has no amount or no name".into()); }
-        months.entry(d[..7].to_string()).or_default().push(tx_line(&d, l.amount, &l.desc, &l.cat));
+        months.entry(d[..7].to_string()).or_default().push(new_line(l, &d)?);
     }
     let now = months_in(dir)?;
     for m in months.keys() {
@@ -839,6 +887,37 @@ pub fn money_import(lines: Vec<NewLine>, seen: HashMap<String, usize>) -> R<usiz
 /// The line as the file has it. The page knows it with its long numbers cut.
 fn real(text: &str, line: usize, raw: &str) -> R<String> {
     text.lines().nth(line).filter(|l| mask(l) == mask(raw)).map(String::from).ok_or("The file changed. Reload and try again.".into())
+}
+
+/// A payment in cash, as he typed it, with other words, another sum or another day. A line of the bank stays as the bank wrote it.
+fn edit_in(dir: &Path, month: &str, line: usize, raw: &str, to: &NewLine) -> R<()> {
+    let p = month_path(dir, month)?;
+    let text = read(&p)?;
+    let old = real(&text, line, raw)?;
+    if !parse_tx(&old).first().is_some_and(|t| t.cash) { return Err("Only a payment in cash can be changed".into()); }
+    let d = self::date(&to.date).ok_or_else(|| format!("{} is not a date", to.date))?;
+    let new = new_line(&NewLine { cash: true, date: d.clone(), amount: to.amount, desc: to.desc.clone(), cat: to.cat.clone() }, &d)?;
+    if d[..7] == *month {
+        let mut v: Vec<&str> = text.lines().collect();
+        v[line] = &new;
+        write_atomic(&p, &(v.join("\n") + "\n"))?;
+    } else {
+        // The new one first: a stop in between leaves it twice, never nowhere.
+        append_lines(&month_path(dir, &d[..7])?, &format!("{} spending", &d[..7]), std::slice::from_ref(&new))?;
+        write_atomic(&p, &crate::plan::remove_line(&text, line, &old)?)?;
+    }
+    // Its kind goes with it, also when a rule had given it to this one line or a rule for its new name says another.
+    let (path, cat) = (dir.join("rules.md"), no_arrow(&to.cat));
+    if cat.is_empty() { return Ok(()); }
+    let rules = read(&path)?;
+    let (t, by) = (parse_tx(&new).into_iter().next().ok_or("Not a spending line")?, labels(dir, &rules)?);
+    if by.set(&t).cat == by.settle(&cat, t.amount) { return Ok(()); }
+    write_atomic(&path, &put_rule(&rules, &format!("- {} → {cat}", key(&t)), |r| r.what == What::Line && r.low == key(&t).to_lowercase()))
+}
+#[tauri::command(async)]
+pub fn money_edit(month: String, line: usize, raw: String, to: NewLine) -> R<()> {
+    let _saving = crate::notes::saving();
+    edit_in(&dir(), &month, line, &raw, &to)
 }
 
 #[tauri::command(async)]
@@ -943,7 +1022,7 @@ mod tests {
     fn long_numbers_show_three_digits() {
         for (s, m) in [
             ("TFR 000123 12345678 INTERNET TRANSFER", "TFR …123 …678 INTERNET TRANSFER"), ("CARD 1234 5678 9012 3456 SHOP", "CARD …456 SHOP"), ("00-01-23 rent", "…123 rent"),
-            ("BP REF D000000123", "BP REF D…123"), ("GB00TEST00000000000819", "GB00TEST…819"), ("SAVER.12345678", "SAVER.…678"), ("CORNER SHOP 3372 on 2026-12-14", "CORNER SHOP 3372 on 2026-12-14"),
+            ("BP REF D000000123", "BP REF D…123"), ("GB00TEST00000000000819", "GB00TEST…819"), ("SAVER.12345678", "SAVER.…678"), ("CORNER SHOP 1234 on 2026-12-14", "CORNER SHOP 1234 on 2026-12-14"),
             ("- 2026-12: 123456.78", "- 2026-12: 123456.78"), ("- House · £250000 · day 1", "- House · £250000 · day 1"), ("- 2026-12-14 · -1234567.89 · x", "- 2026-12-14 · -1234567.89 · x"), ("…678", "…678"), ("é 12", "é 12"),
         ] { assert_eq!(mask(s), m); assert_eq!(mask(m), m, "twice is once"); }
     }
@@ -963,10 +1042,10 @@ mod tests {
 
     #[test]
     fn savings_and_money_paid_back_are_no_income() {
-        let rules = "- JAM JAR → Transfers\n- OWN → Transfers\n- SHOP → Shopping\n- FUND → Investments\n- AUNT → Gifts\n- MUM → Refund: Transport\n";
+        let rules = "- JAM JAR → Transfers\n- OWN → Transfers\n- SHOP → Shopping\n- FUND → Investments\n- PAYER → Gifts\n- MUM → Refund: Transport\n";
         for (l, c, guess) in [
             ("300 · JAM JAR SAVER IN", "Savings", true), ("300 · OWN ACCOUNT", "Transfers", false), ("300 · FROM MY SAVINGS ACC", "Savings", true), ("-20 · SAVERS HEALTH", "", false), ("300 · FUND 7", "Savings", false),
-            ("20 · SHOP", "Refund: Shopping", true), ("-20 · SHOP", "Shopping", false), ("20 · SHOP · Shopping", "Refund: Shopping", false), ("20 · AUNT", "Gifts", false), ("-20 · AUNT", "Gifts", false),
+            ("20 · SHOP", "Refund: Shopping", true), ("-20 · SHOP", "Shopping", false), ("20 · SHOP · Shopping", "Refund: Shopping", false), ("20 · PAYER", "Gifts", false), ("-20 · PAYER", "Gifts", false),
             ("9 · MUM", "Refund: Transport", false), ("9 · Stranger", "", false), ("9 · X · Job", "Job", false),
         ] { assert_eq!(cat(rules, &format!("- 2026-12-01 · {l}")), (c.to_string(), guess), "{l}"); }
         assert_eq!(cat("- + SHOP → Fun", "- 2026-12-01 · 5 · SHOP 1"), ("Refund: Fun".into(), false), "a rule for money in is no guess");
@@ -977,24 +1056,24 @@ mod tests {
 
     #[test]
     fn a_rule_can_be_for_some_days_of_the_month() {
-        let rules = "- + AUNT, days 27 to 3 → Job?\n- + AUNT → Transport?\n- STALL, days 5 to 9 → Fun\n- SHOP, days off → Gifts\n";
+        let rules = "- + PAYER, days 27 to 3 → Job?\n- + PAYER → Transport?\n- STALL, days 5 to 9 → Fun\n- SHOP, days off → Gifts\n";
         let at = |day: &str, rest: &str| cat(rules, &format!("- 2026-{day} · {rest}"));
-        for d in ["11-27", "11-30", "12-01", "12-03"] { assert_eq!(at(d, "300 · TFR AUNT"), ("Job".into(), true), "{d}"); }
-        for d in ["11-26", "12-04", "12-15"] { assert_eq!(at(d, "40 · TFR AUNT"), ("Refund: Transport".into(), true), "{d}"); }
+        for d in ["11-27", "11-30", "12-01", "12-03"] { assert_eq!(at(d, "300 · TFR PAYER"), ("Job".into(), true), "{d}"); }
+        for d in ["11-26", "12-04", "12-15"] { assert_eq!(at(d, "40 · TFR PAYER"), ("Refund: Transport".into(), true), "{d}"); }
         assert_eq!(at("12-05", "-4 · STALL").0, "Fun");
         assert_eq!(at("12-10", "-4 · STALL").0, "");
         assert_eq!(at("12-10", "-4 · SHOP, days off").0, "Gifts", "words that name no days are words");
-        let t = &parse_tx("- 2026-12-01 · 300 · TFR AUNT")[0];
-        let new = put_place(rules, t, "AUNT", "Gift");
-        assert!(new.starts_with("- + AUNT → Gift\n- + AUNT, days 27 to 3 → Job?\n"), "what is said later wins: {new}");
+        let t = &parse_tx("- 2026-12-01 · 300 · TFR PAYER")[0];
+        let new = put_place(rules, t, "PAYER", "Gift");
+        assert!(new.starts_with("- + PAYER → Gift\n- + PAYER, days 27 to 3 → Job?\n"), "what is said later wins: {new}");
     }
 
     #[test]
     fn money_that_goes_on_is_neither_in_nor_out() {
         let d = tmp("passed");
-        fs::write(d.join("rules.md"), "- NORTH FUND → Passed on\n- AUNT → Refund: Transport\n- JOB → Income\n- MY INVESTMENTS → pass-through\n").unwrap();
+        fs::write(d.join("rules.md"), "- NORTH FUND → Passed on\n- PAYER → Refund: Transport\n- JOB → Income\n- MY INVESTMENTS → pass-through\n").unwrap();
         fs::write(d.join("money.md"), "## Plan\n- Transport · £50\n").unwrap();
-        fs::write(d.join("2026-11.md"), "- 2026-11-02 · 300 · AUNT\n- 2026-11-05 · -300 · DD NORTH FUND 1\n- 2026-11-06 · 300 · AUNT\n- 2026-11-10 · 80 · AUNT · Gifts\n- 2026-11-11 · -80 · NORTH FUND\n- 2026-11-28 · 40 · AUNT\n- 2026-11-29 · -10 · TRAM · Transport\n").unwrap();
+        fs::write(d.join("2026-11.md"), "- 2026-11-02 · 300 · PAYER\n- 2026-11-05 · -300 · DD NORTH FUND 1\n- 2026-11-06 · 300 · PAYER\n- 2026-11-10 · 80 · PAYER · Gifts\n- 2026-11-11 · -80 · NORTH FUND\n- 2026-11-28 · 40 · PAYER\n- 2026-11-29 · -10 · TRAM · Transport\n").unwrap();
         fs::write(d.join("2026-12.md"), "- 2026-12-02 · -40 · NORTH FUND\n- 2026-12-03 · -25 · MY INVESTMENTS\n- 2026-12-30 · -500 · NORTH FUND\n- 2026-12-01 · 500 · JOB\n- 2026-12-30 · 500 · SAVER POT\n").unwrap();
         let all: Vec<_> = all_in(&d).unwrap().into_iter().map(|t| (t.cat, t.guess)).collect();
         let of = |c: &str, g: bool| (c.to_string(), g);
@@ -1020,7 +1099,7 @@ mod tests {
         let d = tmp("import");
         let old = "my note\n- 2026-11-30 · -4.00 · KIOSK · Fun · by hand";
         fs::write(d.join("2026-11.md"), old).unwrap();
-        let l = |date: &str, amount: f64, desc: &str, cat: &str| NewLine { date: date.into(), amount, desc: desc.into(), cat: cat.into() };
+        let l = |date: &str, amount: f64, desc: &str, cat: &str| NewLine { date: date.into(), amount, desc: desc.into(), cat: cat.into(), cash: false };
         let new = [l("2026-11-30", -12.5, "CARD  LAMP · SHOP", ""), l("2026-12-01", 2000.0, "ACME LTD", ""), l("2026-12-31", 1.02, "INTEREST", "Savings interest")];
         let seen = |n: usize, d: usize| HashMap::from([("2026-11".to_string(), n), ("2026-12".to_string(), d)]);
         assert!(import_in(&d, &new, &seen(0, 0)).unwrap_err().contains("changed"));
@@ -1082,6 +1161,54 @@ mod tests {
     }
 
     #[test]
+    fn a_payment_in_cash_can_be_changed_and_a_line_of_the_bank_not() {
+        let d = tmp("change");
+        let l = |date: &str, desc: &str, cat: &str, cash| NewLine { date: date.into(), amount: -5.0, desc: desc.into(), cat: cat.into(), cash };
+        import_in(&d, &[l("2026-12-02", "Cofee", "Fun", true), l("2026-12-03", "Basketto", "", false)], &HashMap::new()).unwrap();
+        let find = |desc: &str| all_in(&d).unwrap().into_iter().find(|t| t.desc == desc).unwrap();
+        let t = find("Cofee");
+        edit_in(&d, "2026-12", t.line, &t.raw, &NewLine { amount: -3.4, ..l("2026-12-04", "Coffee", "Fun", true) }).unwrap();
+        let t = find("Coffee");
+        assert_eq!((t.date.as_str(), t.amount, t.cat.as_str(), t.cash, all_in(&d).unwrap().len()), ("2026-12-04", -3.4, "Fun", true, 2));
+        edit_in(&d, "2026-12", t.line, &t.raw, &l("2026-11-30", "Coffee", "Fun", true)).unwrap();
+        assert_eq!((find("Coffee").date.as_str(), all_in(&d).unwrap().len()), ("2026-11-30", 2));
+        let b = find("Basketto");
+        assert!(edit_in(&d, "2026-12", b.line, &b.raw, &l("2026-12-03", "Other", "", true)).is_err());
+        assert!(edit_in(&d, "2026-12", 99, "- x", &l("2026-12-03", "Other", "", true)).is_err());
+    }
+
+    #[test]
+    fn a_balance_with_another_name_stays_savings_and_keeps_its_payments() {
+        let t = "# Accounts\n\n## Cash ISA\n\n- 2026-11: 200.00\n\n## Pot\nWords: POT A\nKind: savings\n- 2026-11: 5.00\n";
+        let r = rename_account(t, "cash isa", "House").unwrap();
+        let all = parse_accounts(&r);
+        assert_eq!((all.len(), all[0].name.as_str(), all[0].months.len(), &all[0].words), (2, "House", 1, &vec!["cash isa".to_string()]), "{r}");
+        assert!(r.contains("## House\nWords: cash isa\nKind: savings\n"), "{r}");
+        assert!(rename_account(&r, "Pot", "Boat").unwrap().contains("## Boat\nWords: POT A\nKind: savings\n- 2026"));
+        assert!(rename_account(t, "Pot", "CASH ISA").is_err() && rename_account(t, "None", "x").is_err());
+    }
+
+    #[test]
+    fn a_payment_in_cash_says_so_and_is_no_copy() {
+        let d = tmp("cash");
+        let l = |cat: &str| NewLine { date: "2026-12-02".into(), amount: -5.0, desc: "Coffee · cash".into(), cat: cat.into(), cash: true };
+        import_in(&d, &[l(""), l("Fun")], &HashMap::new()).unwrap();
+        let t = fs::read_to_string(d.join("2026-12.md")).unwrap();
+        assert!(t.contains(" ·  · cash\n") && t.contains(" · Fun · cash\n"), "{t}");
+        assert_eq!(all_in(&d).unwrap().iter().map(|t| (t.cash, t.cat.as_str(), t.amount)).collect::<Vec<_>>(), [(true, "", -5.0), (true, "Fun", -5.0)]);
+        assert!(!parse_tx("- 2026-12-02 · -5 · cash · Fun\n")[0].cash);
+        let _ = fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn what_a_month_leaves_goes_to_the_next() {
+        let left = |m: &str| match m { "2026-12" => Some(100.0), "2027-01" => Some(-30.0), "2027-02" => Some(-200.0), "2027-03" => Some(5.0), _ => None };
+        let of = |m: &str| carried(m, left);
+        assert_eq!((of("2026-11"), of("2026-12"), of("2027-01"), of("2027-02"), of("2027-03"), of("2027-04"), of("2027-05")), (0.0, 0.0, 100.0, 70.0, 0.0, 5.0, 0.0));
+        assert_eq!((last_day("2026-12"), last_day("2027-02")), ("2026-12-31".into(), "2027-02-28".into()));
+    }
+
+    #[test]
     fn the_sheet_gives_targets_and_left_to_spend() {
         let d = tmp("left");
         fs::write(d.join("money.md"), "## Bills\n- Rent · £900 · day 1\n\n## Plan\n- Groceries · £50\n").unwrap();
@@ -1089,7 +1216,11 @@ mod tests {
         assert_eq!(left_in(&d, "2026-12"), Some(30.0));
         assert_eq!(left_in(&d, "2026-11"), Some(50.0));
         sheet::tests::write(&d.join(sheet::NAME), &["Total Income|".into(), "Groceries|300".into(), "Rent|900".into(), "Savings|200".into(), "Fun|".into()]);
-        assert_eq!(left_in(&d, "2026-12"), Some(280.0), "the sheet wins; a bill and savings are no room to spend");
+        assert_eq!(left_in(&d, "2026-12"), Some(30.0), "what is typed wins; a bill and savings are no room to spend");
+        fs::write(d.join("money.md"), "## Income\n- Pay · £1,200 · every month\n\n## Bills\n- Rent · £900 · day 1\n- Club · £120 · every year, next 2027-09-01\n").unwrap();
+        assert_eq!(left_in(&d, "2026-12"), Some(-230.0), "a month's income without the rent, a twelfth of the club and what went into savings");
+        fs::write(d.join("2026-12.md"), "- 2026-12-02 · -30 · Shop · Groceries\n- 2026-12-04 · -100 · Pot · Savings\n- 2026-12-06 · 900 · Pot · Savings\n").unwrap();
+        assert_eq!(left_in(&d, "2026-12"), Some(260.0), "money out of savings makes no limit larger");
         assert_eq!(left_in(&d.join("none"), "2026-12"), None);
         let _ = fs::remove_dir_all(d);
     }
@@ -1129,28 +1260,37 @@ mod tests {
 
     #[test]
     fn a_giver_who_pays_and_pays_travel_back_gets_a_guess_for_each_line() {
-        let l = Labels::new("- + AUNT → Pay or travel\n- + FAIR → Income: Lessons\n- TRAM → Transport", &Plan::default(), None);
+        let l = Labels::new("- + PAYER → Pay or travel\n- + FAIR → Income: Lessons\n- TRAM → Transport", &Plan::default(), None);
         let of = |t: &str| l.all(&parse_tx(t)).into_iter().map(|t| (t.cat, t.guess)).collect::<Vec<_>>();
         let to = |c: &str, g| (c.to_string(), g);
         let trip = "- 2026-10-20 · -120 · NORTH RAIL\n- 2026-10-28 · -35 · UBER *TRIP\n- 2026-10-28 · -90 · UBER *EATS\n";
-        assert_eq!(of(&format!("{trip}- 2026-10-31 · 154.6 · TFR AUNT\n- 2026-10-31 · 900 · TFR AUNT"))[3..], [to("Refund: Transport", true), to("Pay", true)], "the day alone is not enough");
-        assert_eq!(of("- 2026-12-10 · -9 · TRAM\n- 2026-12-12 · 30 · AUNT\n- 2026-11-12 · 30 · AUNT\n- 2026-12-01 · 30 · AUNT\n- 2026-12-12 · -5 · AUNT")[1..], [to("Refund: Transport", true), to("", false), to("Pay", true), to("", false)]);
+        assert_eq!(of(&format!("{trip}- 2026-10-31 · 154.6 · TFR PAYER\n- 2026-10-31 · 900 · TFR PAYER"))[3..], [to("Refund: Transport", true), to("Pay", true)], "the day alone is not enough");
+        assert_eq!(of("- 2026-12-10 · -9 · TRAM\n- 2026-12-12 · 30 · PAYER\n- 2026-11-12 · 30 · PAYER\n- 2026-12-01 · 30 · PAYER\n- 2026-12-12 · -5 · PAYER")[1..], [to("Refund: Transport", true), to("", false), to("Pay", true), to("", false)]);
         assert_eq!(of("- 2026-12-01 · 80 · FAIR\n- 2026-12-01 · 80 · x · Lessons\n- 2026-12-01 · 80 · x · Fun"), [to("Lessons", false), to("Lessons", false), to("Refund: Fun", false)]);
         assert!(names("CR J. O'Neil Rent", "rent") && names("Café Sol", "cafe sol") && !names("CURRENT GOODS", "Rent") && !names("x", " "));
     }
 
     #[test]
-    fn answers_and_what_comes_back_keep_the_other_lines() {
-        let t = "# Rules\n- SHOP → Groceries\n\n## Only you know\n- Whose is it? · mine\n- And this?\n";
-        assert_eq!(answers(t), [Answer { q: "Whose is it?".into(), a: "mine".into() }]);
-        let new = section_put(t, ASK, "- whose is it? · not mine");
-        assert_eq!(new, t.replace("- Whose is it? · mine", "- whose is it? · not mine"));
-        assert_eq!(answers(&section_put(&new, ASK, "- And this? · yes")).len(), 2);
-        assert!(and(&new, "- X → Fun").contains("- SHOP → Groceries\n- X → Fun\n\n## Only you know\n"), "a new rule stands with the rules");
-        assert_eq!(answers(&format!("{new}- 2026-12-01 · -3.00 · X → Fun\n")).len(), 1, "a rule under the answers is no answer");
-        let p = parse_plan("## Comes back\n- Music app · keep · 2026-12-23\n- Film app · trial · 2027-01-02\n- half\n\n## Plan\n- Fun · £5\n");
+    fn what_was_said_and_what_comes_back_keep_the_other_lines() {
+        let t = "# Rules\n- SHOP → Groceries\n\n## Only you know\n- Whose is it? · mine\n";
+        assert!(and(t, "- X → Fun").contains("- SHOP → Groceries\n- X → Fun\n\n## Only you know\n- Whose is it? · mine"), "a new rule stands with the rules");
+        let t = "## Comes back\n- Music app · keep · 2026-12-23\n- Film app · trial · 2027-01-02\n- half\n\n## Plan\n- Fun · £5\n";
+        assert_eq!(section_put(t, "Comes back", "- music app · stop · 2026-12-24"), t.replace("Music app · keep · 2026-12-23", "music app · stop · 2026-12-24"));
+        let p = parse_plan(t);
         assert_eq!(p.back.iter().map(|b| (b.name.as_str(), b.what.as_str(), b.date.as_str(), b.line)).collect::<Vec<_>>(), [("Music app", "keep", "2026-12-23", 1), ("Film app", "trial", "2027-01-02", 2)]);
         assert_eq!(p.plan.len(), 1);
+    }
+
+    #[test]
+    fn a_bill_can_come_once_a_year_and_have_the_name_of_the_bank() {
+        let t = "## Bills\n- Gym · £240 · every year, next 2027-05-14 · Health · as CLUB 9 · by hand\n- Odd · £5 · every blue moon, next 2027-01-01\n";
+        let b = &parse_plan(t).bills;
+        assert_eq!((b[0].day, b[0].every.as_str(), b[0].next.as_str(), b[0].words.as_str(), year::each_month(&b[0])), (14, "every year", "2027-05-14", "CLUB 9", 20.0));
+        assert_eq!((b[1].every.as_str(), year::each_month(&b[1])), ("", 5.0));
+        assert!(pays(&b[0], &parse_tx("- 2026-05-14 · -230 · VIS CLUB 9 LTD")[0]) && !pays(&b[0], &parse_tx("- 2026-05-14 · -3 · VIS CLUB 9 LTD")[0]));
+        let edit = |new: &str| plan_edit(t, 1, &b[0].raw, new).unwrap();
+        assert!(edit("Gym · £310 · day 2").contains("- Gym · £310 · day 2 ·  · as CLUB 9 · by hand\n"));
+        assert!(edit("Gym · £310 · day 2 ·  · as CLUB 10").contains("- Gym · £310 · day 2 ·  · as CLUB 10 · by hand\n"));
     }
 
     #[test]
@@ -1221,7 +1361,6 @@ mod tests {
         let t3 = section_add("", "Plan", "- Fun · £50");
         assert_eq!(parse_plan(&t3).plan.len(), 1);
         assert_eq!((p.income[0].line, p.bills[0].line, p.plan[0].line), (5, 8, 11));
-        assert!(set_savings(&t, 700.0).contains("Savings: £700.00") && parse_plan(&set_savings(&t, 700.0)).income.len() == 1);
     }
 
     #[test]
@@ -1243,4 +1382,30 @@ mod tests {
         assert!(drop_account(old, "Holiday pot").is_err());
         assert_eq!(parse_accounts(&add_account("", "Pot", "2026-12-27", 1.0).unwrap()).len(), 3); // the two of an empty file stay
     }
+}
+
+/// For fuzz.rs: what this module does with the text of a file.
+#[cfg(test)]
+pub(crate) fn shake(g: &mut crate::fuzz::Gen, t: &str) {
+    sheet::shake(g, t);
+    let (w, x, d) = (g.word(), g.word(), g.day());
+    let (n, raw) = g.line(t);
+    g.run("amount", || { amount(&w); money(&w); date(&d); mask(&w); mask(t); });
+    let mut tx = g.run("parse_tx", || parse_tx(t)).unwrap_or_default();
+    let acc = g.run("parse_accounts", || parse_accounts(t)).unwrap_or_default();
+    let plan = g.run("parse_plan", || parse_plan(t)).unwrap_or_default();
+    let labels = g.run("labels", || Labels::new(t, &plan, None));
+    if let Some(l) = labels { let all = tx.iter().take(300).cloned().collect::<Vec<_>>(); g.run("apply labels", || drop(l.all(&all))); }
+    g.run("twice", || twice::mark(&mut tx, &acc, &plan.said, "2026-12-20"));
+    g.edit("section_add", t, 0, || Ok(section_add(t, "Bills", &plan_line(&w)?)));
+    g.edit("section_put", t, 1, || Ok(section_put(t, "Bills", &plan_line(&w)?)));
+    g.edit("plan_edit", t, 1, || plan_edit(t, n, &raw, &w));
+    let name = acc.first().map_or(w.clone(), |a| a.name.clone());
+    g.edit("set_balance", t, 1, || set_balance(t, &name, &d, -1.5));
+    g.edit("add_account", t, 0, || add_account(t, &x, &d, 1.5));
+    g.edit("drop_balance", t, 2, || drop_balance(t, &name, "2026-12"));
+    g.edit("set_words", t, t.lines().count(), || set_words(t, &name, &[w.clone(), x.clone()]));
+    g.run("drop_account", || drop(drop_account(t, &name)));
+    if let Some(f) = tx.first() { g.edit("put_place", t, 1, || Ok(put_place(t, f, &no_arrow(&w), &no_arrow(&x)))); g.run("key", || drop(key(f))); }
+    g.run("real", || drop(real(t, n, &raw)));
 }

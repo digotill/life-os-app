@@ -6,6 +6,7 @@
   import Segmented from "$lib/settings/Segmented.svelte";
   import { saving } from "$lib/run";
   import { onBack } from "$lib/ui/back";
+  import { Sure } from "$lib/sure.svelte";
   import { leaves } from "$lib/shell/keep.svelte";
   import { url } from "./library";
   import { pull, same, WHOLE, type Frame, type Grip } from "./crop-logic";
@@ -135,8 +136,15 @@
     if (made && !gone) onsaved(made);
   }
   const stop = () => invoke("clip_edit_stop").catch(() => {});
-  /** Escape and Cancel end the work first, then close. */
-  const leave = () => { if (busy) stop(); else onclose(); };
+  const sure = new Sure();
+  /** Escape and Cancel end the work first, then close. With changes that no copy has, they ask once. False: it stays. */
+  function leave() {
+    if (busy) { stop(); return false; }
+    let ends = plain;
+    if (!ends) sure.hit("leave", () => (ends = true));
+    if (ends) onclose();
+    return ends;
+  }
   $effect(() => onBack(leave));
   leaves(() => v?.pause());
   function key(e: KeyboardEvent) {
@@ -194,7 +202,7 @@
       {/if}
     {/if}
     <span class="gap"></span>
-    <button class="btn" onclick={leave}>{busy ? "Stop" : "Cancel"}</button>
+    <button class="btn" class:pri={!busy && !!sure.key} onclick={leave}>{busy ? "Stop" : sure.key ? "Drop the changes?" : "Cancel"}</button>
     <button class="btn pri" disabled={busy || plain || !long} onclick={save}>{busy ? `Saving ${pct}%` : "Save a copy"}</button>
   </div>
   <p class="line" role={problem ? "alert" : "status"}>{problem || "The original stays as it is."}</p>

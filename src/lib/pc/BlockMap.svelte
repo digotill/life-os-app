@@ -53,7 +53,7 @@
       return;
     }
     const to = key.slice(disk.length + 1), same = cur.key.startsWith(`${disk}:`), deeper = holds(cur.chain, to);
-    if (!same || (!deeper && !holds(to, cur.chain))) { stop(); layers = [build(o)]; here = key;  return; } // another disk: nothing to grow out of
+    if (!same || (!deeper && !holds(to, cur.chain))) { stop(); swaps = true; layers = [build(o)]; here = key; tick().then(() => (swaps = false)); return; } // another disk: nothing to grow out of
     move(o, key, deeper, cur);
   }
   const stop = () => { for (const a of way?.runs ?? []) a.cancel(); way = undefined; };
@@ -88,6 +88,9 @@
   }
   /** A picture with nothing to grow out of comes softly. */
   const appear = (el: HTMLElement) => fade(el, { duration: way || layers.length > 1 ? 0 : 200 });
+  let swaps = false;
+  /** The one of the other disk goes as the new one comes. */
+  const leave = (el: HTMLElement) => fade(el, { duration: swaps ? 200 : 0 });
   const cell = (key?: string | null) => [...(box?.querySelectorAll<HTMLElement>(".cell") ?? [])].find((e) => e.dataset.of === here && e.dataset.key === key);
 
   /** Where a pop-up opens: at the mouse, else on the block. The button itself is as large as the whole picture. */
@@ -120,7 +123,7 @@
 <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
 <div class="map" class:live class:quick role="group" aria-label="What takes the room" bind:this={box} bind:clientWidth={w} bind:clientHeight={h} onkeydown={key} data-still>
   {#each layers as l (l.key)}
-    <div class="layer" inert={l.key !== here} in:appear>
+    <div class="layer" inert={l.key !== here} in:appear out:leave>
       {#each [...l.cells, ...l.gone] as c, i (c.key)}
         {@const size = fit(c.rect)}
         <button class="cell" class:few={c.key === SMALL} data-of={l.key} data-key={c.key} style:clip-path={cut(c.rect, w, h)} style:--c={color(l, c)} style:--m="{c.key === SMALL ? 14 : deep(l, i)}%" in:fade={{ duration: 260, delay: live ? 800 : 0 }}

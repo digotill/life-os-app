@@ -5,7 +5,7 @@
   import { whileShown } from "$lib/shell/keep.svelte";
   import { now } from "./now.svelte";
   import { byLine } from "./play-logic";
-  import { OWN, player } from "./own.svelte";
+  import { player } from "./own.svelte";
   import PicMenu, { menuAt, type Menu } from "./PicMenu.svelte";
   import Sleeve from "./Sleeve.svelte";
 
@@ -23,7 +23,8 @@
     return () => clearTimeout(t);
   });
   const shown = $derived(p?.playing ? p : now.list.find((x) => x.id === last));
-  $effect.pre(() => { on = !!shown; return () => { on = false; }; });
+  const there = $derived(!!shown); // by itself: `shown` is new with every tick of a song
+  $effect.pre(() => { on = there; return () => { on = false; }; });
   const can = $derived(shown && (shown.playing ? shown.can.pause : shown.can.play));
   const what = $derived(shown ? [shown.title || shown.app, byLine(shown)].filter(Boolean) : []);
   let held = { pic: "", tint: "" }; // the last ones that were ready
@@ -35,7 +36,7 @@
   <button class="now-small" class:rest={!shown.playing} aria-label="{!can ? "Open Music" : shown.playing ? "Pause" : "Go on"}: {what[0]}"
     onclick={() => { if (can) now.press(shown.id, shown.playing ? "pause" : "play").catch(() => {}); else goto("/media/music"); }}
     oncontextmenu={(e) => (menu = menuAt(e, "What plays", [{ label: "Open Music", run: () => goto("/media/music") }], true, what))}>
-    <Sleeve name={what[0]} like={shown.id === OWN && player.kind === "radio" ? "radio" : "record"} src={look.pic} />
+    <Sleeve name={what[0]} src={look.pic} />
     {#if can}<svg viewBox="0 0 16 16" aria-hidden="true"><path d={shown.playing ? "M4.4 3.6h2.4v8.8H4.4zM9.2 3.6h2.4v8.8H9.2z" : "M5.4 3.6v8.8L12.2 8z"} /></svg>{/if}
   </button>
 {/if}

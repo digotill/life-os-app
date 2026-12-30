@@ -111,7 +111,11 @@ fn mine(h: &Header, me: &str) -> bool {
         && h.machines.split(',').map(|m| m.trim().to_ascii_lowercase()).any(|m| m == "all" || m == me)
 }
 
+/// Scripts that only copy folders. They are never shown and never run, also not with an old yes. The files stay.
+const LEFT_OUT: [&str; 3] = ["every-notes-sync.py", "every-files-sync.py", "every-tools-sync.py"];
+
 fn is_task(name: &str) -> bool {
+    if LEFT_OUT.contains(&name) { return false; }
     let ok_ext = name.ends_with(".ps1") || name.ends_with(".py");
     let first = name.chars().next().is_some_and(|c| c.is_ascii_digit() || c.is_ascii_lowercase());
     ok_ext && first && name.chars().all(|c| c.is_ascii_digit() || c.is_ascii_lowercase() || "._-".contains(c))
@@ -298,7 +302,7 @@ fn run_admin(state: &Path) -> BTreeMap<&'static str, Vec<String>> {
     let ran = Command::new("schtasks").args(["/run", "/tn", ADMIN_TASK]).creation_flags(NO_WINDOW).output();
     let mut res = BTreeMap::new();
     if !ran.is_ok_and(|o| o.status.success()) {
-        res.insert("onedrive", vec!["jobs that need Windows permission wait: set them up in Settings, This PC, Small jobs".into()]);
+        res.insert("onedrive", vec!["jobs that need Windows permission wait: set them up in PC, Settings, This PC, Small jobs".into()]);
         return res;
     }
     let start = Instant::now();
@@ -371,7 +375,7 @@ pub fn status() -> serde_json::Value {
     serde_json::json!({ "spaces": spaces, "waiting": waiting, "log": log_path() })
 }
 
-/// How many scripts wait for you, for the line on Overview.
+/// How many scripts wait for you. The bell lists them at its end; nothing is ever said about them on the screen.
 #[tauri::command(async)]
 pub fn tasks_waiting() -> usize { status()["waiting"].as_array().map_or(0, Vec::len) }
 
@@ -396,19 +400,6 @@ pub fn log_path() -> PathBuf {
     PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join(r"LifeOSDesktop\tasks\tasks.log")
 }
 
-/// Says each script that waits for your yes once on the pill, at the next of the three calls, and takes back one that no longer waits.
-fn say_waiting(told: &mut Vec<String>) {
-    use crate::pill::{self, Kind, Note, Open};
-    let (status, said) = (status(), pill::said::topics());
-    let word = |t: &serde_json::Value, k: &str| t[k].as_str().unwrap_or_default().to_string();
-    let now: Vec<(String, String)> = status["waiting"].as_array().into_iter().flatten().map(|t| (format!("script {} {}", word(t, "name"), word(t, "hash")), if word(t, "what").is_empty() { word(t, "name") } else { word(t, "what") })).collect();
-    for old in told.iter().filter(|t| !now.iter().any(|(n, _)| n == *t)) { pill::unsay(old.clone()); }
-    for (topic, name) in now.iter().filter(|(t, _)| !told.contains(t) && !said.contains(t)) {
-        pill::note(Note { line: name.clone(), open: Open::Page("bell".into()), at: crate::remind::next_call(chrono::Local::now()), ..Note::new(Kind::Script, topic.clone(), "A script waits for your yes") });
-    }
-    *told = now.into_iter().map(|(t, _)| t).collect();
-}
-
 /// Runs forever on its own thread: at start, after file changes, and every hour.
 pub fn start() {
     std::thread::spawn(|| {
@@ -431,10 +422,8 @@ pub fn start() {
         if let Some(w) = watcher.as_mut() { let _ = w.watch(&state_dir(), RecursiveMode::NonRecursive); }
         // An admin yes, given through the Windows prompt, lands here. Set up later, it is seen at the hourly run.
         if let Some(w) = watcher.as_mut() { let _ = w.watch(&admin_dir(), RecursiveMode::NonRecursive); }
-        let mut told = vec![];
         loop {
             save_results(&run_all(false));
-            say_waiting(&mut told);
             // Wait for a change or the hourly run; settle 3 s so a burst of saves is one run.
             match rx.recv_timeout(Duration::from_secs(3600)) {
                 Ok(()) => { std::thread::sleep(Duration::from_secs(3)); while rx.try_recv().is_ok() {} }
@@ -612,7 +601,8 @@ mod tests {
 
     #[test]
     fn task_names() {
-        assert!(is_task("2026-12-17-stop-old-hub.ps1") && is_task("a.py"));
+        assert!(is_task("2026-12-17-clean-up.ps1") && is_task("a.py") && is_task("every-tidy.py"));
+        assert!(!is_task("every-notes-sync.py") && !is_task("every-files-sync.py") && !is_task("every-tools-sync.py"));
         assert!(!is_task("README.md") && !is_task("Big.ps1") && !is_task("results") && !is_task("x y.ps1"));
     }
 

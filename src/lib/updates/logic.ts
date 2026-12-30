@@ -1,5 +1,6 @@
 // Pure rules of the page Updates. No Tauri or $lib imports, so node can test it (tests/updates-logic.test.mjs).
-import type { AiStory, CityWeather, Edition, Hour, Out, Story } from "./types";
+import type { Air, FeedLine, Find } from "./types";
+import type { AiStory, CityWeather, Day, Edition, Hour, Photo, Story } from "./types";
 // @ts-expect-error node needs the .ts extension here and the app build does not allow it
 import { partsOf, topic, TOPICS } from "./topics.ts";
 // @ts-expect-error the same
@@ -31,7 +32,7 @@ export function notDone(page: Edition | null | undefined, next: Edition | null, 
 }
 
 /** What a page had before there were topics: such a file does not say which parts it made. */
-const BEFORE = ["one", "world", "brazil", "uk", "ai", "good", "out", "picture"];
+const BEFORE = ["one", "world", "brazil", "uk", "ai"];
 /** The parts of these topics that this page was never asked for. */
 export const lacks = (e: Edition, on: string[], countries?: string[]): string[] => partsOf(on, countries).filter((p: string) => !(e.made ?? BEFORE).includes(p) && !has(e.waiting, p as PartId));
 
@@ -53,27 +54,28 @@ export function timeIn(zone: string | undefined, now: Date): string {
   try { return now.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: zone || undefined }); } catch { return ""; }
 }
 
-/** "About 3 minutes to read. Made at 07:02." */
-export function readLine(e: Edition): string {
-  const n = Math.max(1, Math.round(e.minutes || 0)), at = clockOf(e.madeAt);
-  return `About ${n} minute${n === 1 ? "" : "s"} to read.${at ? ` Made at ${at}.` : ""}`;
+/** The state of the page in a few words, "" when there is nothing to say. */
+export function stands(o: { on: boolean; page: Edition | null | undefined; day: string; now: Date; late: boolean; making: boolean; all: boolean }): string {
+  if (!o.on) return "No topic is on.";
+  if (o.page === undefined) return "";
+  if (!o.page) return o.late ? "It comes when there is internet." : "Your first page is being made. It takes a few minutes.";
+  if (o.page.date < o.day) return `From ${oldName(o.page.date, o.now)}. Today's page ${o.late ? "comes when there is internet" : "is being made"}.`;
+  return o.making ? "More is being made." : o.all ? "That is all for today." : "";
 }
 
 // ---- The parts ----
 
-export type PartId = "warning" | "one" | "weather" | "world" | "ai" | "out" | "good" | "picture" | "night" | HomeId;
+export type PartId = "warning" | "one" | "weather" | "world" | "ai" | HomeId;
 /** The part of a country: "brazil", "uk", else its two letters. */
 export type HomeId = string & {};
 /** The most a part shows. The engine keeps to it too. */
-export const MOST = { world: 2, home: 2, ai: 5, good: 4, out: 3, topic: 2 } as const;
-/** The part "News" is these lists with their names, one under the other: home first. */
-export const newsOf = (countries: string[] = FIRST_COUNTRIES): [string, string][] => [...countries.map((c): [string, string] => [partOf(c), labelOf(c)]), ["world", "World"]];
+export const MOST = { world: 4, home: 5, ai: 5, topic: 5 } as const;
 /** The stories of one of these lists. */
 export const storiesOf = (e: Edition, id: string): Story[] => (id === "world" ? e.world : id === "brazil" ? e.brazil : id === "uk" ? e.uk : e.home?.find((h) => h.id === id)?.stories) ?? [];
 const HOMES: string[] = COUNTRIES.map((c: { id: string }) => partOf(c.id));
 const NAMES: Record<string, string> = {
   warning: "official warnings", one: "the one thing", weather: "the weather", world: "world news", ...Object.fromEntries(COUNTRIES.map((c: { id: string }) => [partOf(c.id), `news from ${landOf(c.id)}`])),
-  ai: "AI news", out: "big games", good: "good to know", picture: "the picture of the day", night: "last night's answer",
+  ai: "AI news",
 };
 const has = (list: string[] | undefined, id: PartId) => !!list?.some((n) => n.toLowerCase() === id);
 
@@ -88,8 +90,8 @@ export function trim(e: Edition, less: string[] = [], countries: string[] = FIRS
   const world = some(e.world, MOST.world + 1), home = countries.map((c) => ({ id: partOf(c) as string, stories: some(storiesOf(e, partOf(c)), MOST.home) }));
   if (!one && !has(e.waiting, "one")) one = world.shift() ?? home.find((h) => h.stories.length)?.stories.shift();
   const of = (id: string) => home.find((h) => h.id === id)?.stories ?? [];
-  return { ...e, one, world: world.slice(0, MOST.world), brazil: of("brazil"), uk: of("uk"), home: home.filter((h) => h.id !== "brazil" && h.id !== "uk"), ai: some(e.ai, MOST.ai), good: (e.good ?? []).filter(first).slice(0, MOST.good), out: (e.out ?? []).filter(first).slice(0, MOST.out),
-    topics: (e.topics ?? []).filter(first).map((t) => ({ id: t.id, stories: (t.stories ?? []).filter(first).slice(0, MOST.topic) })) };
+  return { ...e, one, world: world.slice(0, MOST.world), brazil: of("brazil"), uk: of("uk"), home: home.filter((h) => h.id !== "brazil" && h.id !== "uk"), ai: some(e.ai, MOST.ai),
+    topics: (e.topics ?? []).filter(first).map((t) => ({ id: t.id, stories: some(t.stories, MOST.topic) })) };
 }
 
 /** A part stands on the page when it has something, or while it is still being made. An empty one is not there. */
@@ -99,16 +101,13 @@ export function stateOf(e: Edition, id: PartId): "" | "wait" | "full" {
   return has(e.waiting, id) ? "wait" : "";
 }
 
-/** A topic of its own: "quiet" when it was looked at and nothing big was there. `coming`: it was turned on now, and the page is made for it. */
+/** A topic of its own: "quiet" when it was looked at and nothing new was there. `coming`: it was turned on now, and the page is made for it. */
 export function topicState(e: Edition, id: string, coming = false): "" | "wait" | "full" | "quiet" {
   const t = e.topics?.find((x) => x.id === id);
   return t ? (t.stories.length ? "full" : "quiet") : has(e.waiting, id as PartId) || coming ? "wait" : "";
 }
-/** The one line of a quiet topic. */
-export const quiet = (id: string) => `Nothing big in ${id === "f1" ? "Formula 1" : (topic(id)?.name ?? id).replace(/^[A-Z](?=[a-z])/, (c: string) => c.toLowerCase())} today.`;
-
 const and = (n: string[]) => (n.length > 1 ? `${n.slice(0, -1).join(", ")} and ${n.at(-1)}` : n[0]);
-/** "Not here today: AI news and the picture of the day. No answer from Sample Herald." "" when all came.
+/** "Not here today: AI news and world news. No answer from Sample Herald." "" when all came.
     `failed` has the names of parts, and after them the sources that did not answer. */
 export function missing(e: Edition, countries: string[] = FIRST_COUNTRIES): string {
   const ids = Object.keys(NAMES) as PartId[], own = TOPICS.filter((t: { own?: true }) => t.own).map((t: { id: string }) => t.id);
@@ -117,8 +116,36 @@ export function missing(e: Edition, countries: string[] = FIRST_COUNTRIES): stri
   return [parts.length ? `Not here today: ${and(parts)}.` : "", sources.length ? `No answer from ${and(sources)}.` : ""].filter(Boolean).join(" ");
 }
 
+/** A story and the words over it: the country, "World", "AI" or the topic. */
+export type Pick = { s: Story | AiStory; by: string };
+/** One card of the page: a topic with all its stories, the biggest first. */
+export type Group = { id: string; name: string; picks: Pick[] };
+/** A card for each topic, in his order. The news are the one thing and the world, and after them each country has a card of its own. `e` went through `trim`. */
+export function groups(e: Edition, on: string[], countries: string[] = FIRST_COUNTRIES): Group[] {
+  const card = (id: string, name: string, l: (Story | AiStory)[]): Group => ({ id, name, picks: l.map((s) => ({ s, by: s === e.one ? "The one thing today" : name })) });
+  return on.flatMap((id) => {
+    const name = topic(id)?.name ?? id;
+    return id === "news" ? [card(id, name, [...(e.one ? [e.one] : []), ...e.world]), ...countries.map((c) => card(partOf(c), labelOf(c), storiesOf(e, partOf(c))))]
+      : [card(id, name, id === "ai" ? e.ai : e.topics?.find((x) => x.id === id)?.stories ?? [])];
+  });
+}
+/** The story on the card of a topic: the biggest one he did not read. All read: the first again. */
+export const lead = (g: Group, read: string[]): Pick | undefined => g.picks.find((p) => !read.includes(p.s.id) && opens(p.s)) ?? g.picks[0];
+/** "7 stories", "3 more", "All read". */
+export function leftIn(g: Group, read: string[]): string {
+  const all = g.picks.filter((p) => opens(p.s)), left = all.filter((p) => !read.includes(p.s.id)).length;
+  return !all.length ? "" : !left ? "All read" : left === all.length ? `${left} ${left === 1 ? "story" : "stories"}` : `${left} more`;
+}
+/** The first of each list, then the second of each. */
+const turns = <T>(lists: T[][]): T[] => Array.from({ length: Math.max(0, ...lists.map((l) => l.length)) }, (_, i) => lists.flatMap((l) => l.slice(i, i + 1))).flat();
+
+/** The drawn view of a story whose picture is not there: the same one each time. */
+export const spare = (id: string) => `/wall/scene-${["aurora", "hills", "waves"][[...id].reduce((n, c) => n + c.charCodeAt(0), 0) % 3]}.jpg`;
+/** What stands under a photo that is not of the story: what it shows, and who made it. */
+export const credit = (p: Photo) => `Photo: ${p.what}${p.by ? `, by ${p.by}` : ""}${p.licence ? ` (${p.licence})` : ""}`;
+
 /** The page before anything of it is made: every card at once. */
-export const blank = (date: string, on = ["news", "ai"], countries?: string[]): Edition => ({ date, madeAt: "", minutes: 0, world: [], brazil: [], uk: [], ai: [], good: [], out: [], topics: [], waiting: partsOf(on, countries).filter((p: string) => !["out", "good", "picture"].includes(p)), failed: [] });
+export const blank = (date: string, on = ["news", "ai"], countries?: string[]): Edition => ({ date, madeAt: "", minutes: 0, world: [], brazil: [], uk: [], ai: [], topics: [], waiting: partsOf(on, countries), failed: [] });
 
 /** A line of the app itself ("Nothing big happened") has no source and no topic: there is nothing more to open. */
 export const opens = (s: Story) => !!(s.url || s.topic);
@@ -132,14 +159,53 @@ export function newIn(isNew: string): { mark: string; text: string } {
 /** The size step of the big sentence: a long one is set smaller. */
 export const sizeOf = (line: string) => (line.length <= 80 ? "xl" : line.length <= 150 ? "l" : "m");
 
-// ---- Things to press ----
+// ---- All that AI Search told about ----
 
-const OUT = { out: "Out now", sale: "Big sale", cheaper: "Cheaper now", free: "Free game" };
-/** The small line over a title: "Free game, until Thu 24 Dec", or "75% off". */
-export const outLabel = (o: Out) => {
-  const d = noon((o.until ?? "").slice(0, 10));
-  return (o.kind === "cheaper" && o.off ? `${o.off}% off` : OUT[o.kind] ?? "New") + (o.until ? `, until ${isNaN(+d) ? o.until : say(d, { weekday: "short", day: "numeric", month: "short" }).replace(",", "")}` : "");
-};
+/** The kinds that are there, for the switch over the list: pictures and video first. */
+export const KINDS: [Find["kind"], string][] = [["art", "Pictures and video"], ["sound", "Voice and music"], ["space", "3D and worlds"], ["model", "Models"], ["more", "More"]];
+/** The finds of a page, while the topic AI is on, without the ones that stand in its card. */
+export function findsOf(e: Edition, on: string[]): Find[] {
+  const there = new Set(e.ai.map((a) => a.url));
+  return on.includes("ai") ? (e.finds ?? []).filter((f) => f.name && !there.has(f.url)) : [];
+}
+/** What a list that is not opened shows: the first of each kind in turn, so that no kind is hidden behind twenty others. */
+export const someOf = (l: Find[], n: number): Find[] => turns(KINDS.map(([k]) => l.filter((f) => f.kind === k))).slice(0, n);
+
+// ---- What airs, and his own feeds ----
+
+/** The lines of his websites, while he follows one. */
+export const linesOf = (e: Edition, feeds: string[]): FeedLine[] => (feeds.length ? e.feeds ?? [] : []);
+/** "Episode 5 at 16:30", "Episodes 1 to 7 at 09:00", and "Episode 5, out since 16:30" once it is there. */
+export function airs(a: Air, now: Date, zone?: string): string {
+  const what = `Episode${/ to /.test(a.episode) ? "s" : ""} ${a.episode}`, at = clockOf(a.at, zone);
+  return at ? (Date.parse(a.at) <= +now ? `${what}, out since ${at}` : `${what} at ${at}`) : what;
+}
+/** "20 min ago", "3 h ago", "yesterday", "Sunday 20 December". */
+export function ago(at: string, now: Date): string {
+  const min = Math.round((+now - Date.parse(at)) / 6e4), d = new Date(at);
+  if (isNaN(min)) return "";
+  if (min < 60) return min < 2 ? "now" : `${min} min ago`;
+  const days = Math.round((+noon(ymd(now)) - +noon(ymd(d))) / 864e5);
+  return min < 12 * 60 || days < 1 ? `${Math.round(min / 60)} h ago` : days === 1 ? "yesterday" : longDay(ymd(d));
+}
+/** The same under a cover, where there is little room: "16:30, ep. 5", "Out, ep. 5". */
+export function airsShort(a: Air, now: Date, zone?: string): string {
+  const at = clockOf(a.at, zone);
+  return `${!at ? "" : Date.parse(a.at) <= +now ? "Out, " : `${at}, `}ep. ${a.episode}`;
+}
+export const siteOf = (url: string): string => { try { return new URL(url).host.replace(/^www\./, ""); } catch { return url; } };
+const MOST_FEEDS = 20;
+/** An address as he typed it, made whole, or what is wrong with it. The engine takes the same ones (rows.rs). */
+export function feedOf(text: string, have: string[]): { url: string; wrong: string } {
+  const bad = (wrong: string) => ({ url: "", wrong }), t = text.trim().replace(/^feed:(\/\/)?/i, "").replace(/^http:\/\//i, "https://");
+  let u: URL;
+  try { u = new URL(/^[a-z][a-z0-9+.-]*:/i.test(t) ? t : `https://${t}`); } catch { return bad("That is not an address. It looks like theverge.com"); }
+  if (u.protocol !== "https:" || !u.host.includes(".") || u.port || u.username) return bad("That is not an address. It looks like theverge.com");
+  if (have.includes(u.href)) return bad("That one is here already.");
+  return have.length >= MOST_FEEDS ? bad(`${MOST_FEEDS} are the most. Remove one first.`) : { url: u.href, wrong: "" };
+}
+
+// ---- Things to press ----
 
 /** Whether a model runs on the PC, in words, and how much of the card it takes. It never says "runs": nobody tried it there. */
 export function fit(a: AiStory): { text: string; share?: number; ok: boolean } | undefined {
@@ -214,12 +280,28 @@ export function chartSays(hours: Hour[]): string {
 
 /** "Today 3° to 9°, tomorrow 1° to 7°." from the days that are not over. */
 export function daysLine(w: CityWeather, now: Date): string {
-  let today = ymd(now);
-  try { today = now.toLocaleDateString("sv-SE", { timeZone: w.zone || undefined }); } catch { /* an unknown zone: this computer's day */ }
-  const left = (w.days ?? []).filter((d) => d.date >= today).slice(0, 2), deg = (n: number) => `${Math.round(n)}°`;
+  const today = todayIn(w.zone, now), left = daysLeft(w, now, 2), deg = (n: number) => `${Math.round(n)}°`;
   const text = left.map((d) => `${d.date === today ? "today" : +noon(d.date) - +noon(today) < 1.5 * 864e5 ? "tomorrow" : say(noon(d.date), { weekday: "long" })} ${deg(d.min)} to ${deg(d.max)}`).join(", ");
   return text && `${text[0].toUpperCase()}${text.slice(1)}`;
 }
+
+/** The day it is in a zone; this computer's day for a zone that nobody knows. */
+export function todayIn(zone: string | undefined, now: Date): string {
+  try { return now.toLocaleDateString("sv-SE", { timeZone: zone || undefined }); } catch { return ymd(now); }
+}
+/** The days that are not over, today first. */
+export const daysLeft = (w: CityWeather, now: Date, most = 7): Day[] => (w.days ?? []).filter((d) => d.date >= todayIn(w.zone, now)).slice(0, most);
+/** Each day as a bar from its lowest to its highest degree, on one scale for all: `top` and `size` in parts of the height. */
+export function ranges(days: Day[]): { top: number; size: number }[] {
+  const hi = Math.max(...days.map((d) => d.max)), lo = Math.min(...days.map((d) => d.min)), span = Math.max(6, hi - lo);
+  return days.map((d) => { const size = Math.min(1, Math.max(0.08, (d.max - d.min) / span)); return { top: Math.min(1 - size, (hi - d.max) / span), size }; });
+}
+/** One day in words, for who cannot see the bars. */
+export const daySays = (d: Day) => `${say(noon(d.date), { weekday: "long" })}: ${skyWord(d.icon)}, ${Math.round(d.min)} to ${Math.round(d.max)} degrees${d.rain == null ? "" : `, chance of rain ${Math.round(d.rain)}%`}`;
+const skyWord = (icon: string) => ({ sun: "sun", moon: "clear", part: "some clouds", late: "some clouds", cloud: "clouds", rain: "rain", snow: "snow", storm: "storm", fog: "fog", wind: "wind" })[skyOf(icon)];
+
+/** "Mon", for the row of the next days. */
+export const dayName = (date: string) => say(noon(date), { weekday: "short" });
 
 /** Two names for one city: "são paulo" and "São Paulo". */
 export const sameCity = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();

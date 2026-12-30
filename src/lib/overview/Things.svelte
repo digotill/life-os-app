@@ -12,11 +12,20 @@
   import { plus, when } from "$lib/plan-logic";
   import { offerBack } from "$lib/undo.svelte";
   import type { Item } from "$lib/plan";
+  import type { Gone } from "$lib/today";
+  import { resetRead } from "$lib/mind/mind";
+  import { setOn } from "$lib/mind/mind-logic";
+  import { remember } from "$lib/remember";
   import Ask from "./Ask.svelte";
   import { dayFile as day } from "./day.svelte";
   import { leftFrom, movedTimes, THRICE } from "./day-logic";
   import { notes } from "./kept.svelte";
-  import { lows } from "./low.svelte";
+
+  // The big three of this week, from the Sunday reset before it.
+  const was = remember("bigthree", () => ({ three }));
+  let three: string[] = $state(was.three ?? []);
+  const readThree = () => { const on = setOn(today); resetRead(on).then((r) => { if (on === setOn(day.today)) three = r.next.split("\n").map((l) => l.trim()).filter(Boolean); }, () => {}); };
+  $effect(() => { void today; readThree(); window.addEventListener("focus", readThree); return () => window.removeEventListener("focus", readThree); });
 
   let { reset = null }: { reset?: number | null } = $props();
   keepFresh(todo);
@@ -47,6 +56,9 @@
   const ontick = (it: { text: string; done: boolean }) => {
     for (const r of todo.rows(todo.shown)) if (r.it.date && r.it.date <= day.date && r.it.done !== it.done && same(r.it.text, it.text)) todo.tick(r.key, it.done);
   };
+
+  /** A line that leaves the three: its to-do comes back lower in the card, so it is not gone. */
+  const off = (gone?: Gone) => day.save(gone && { ...gone, due: todo.rows(todo.shown).some((r) => !r.it.done && same(r.it.text, gone.line.text)) });
 
   function add(e: SubmitEvent) {
     e.preventDefault();
@@ -105,7 +117,7 @@
 
 <Unsaved list={todo} />
 
-<section class="card things" data-tell="What must happen today, ready to tick." data-real="This is your real list.">
+<section class="card things">
   <header>
     <h2>{!ready ? "Things to do" : open ? `${open} ${open === 1 ? "thing" : "things"} to do` : total ? "All done" : past ? "Nothing written" : "Nothing to do yet"}</h2>
     <a href="/plan/todo">Open Plan</a>
@@ -139,10 +151,10 @@
 
   {#if !ready && day.read !== "failed"}<Skeleton id="ov.things" lines={4} h={210} />
   {:else}
-    <TopThree bare bind:items={day.top} onsave={day.save} nextId={day.nextId} {ontick} />
+    <TopThree bare bind:items={day.top} onsave={off} nextId={day.nextId} {ontick} />
     <div class="rows" class:first={!day.top.length}>
       {#each all ? rows : rows.slice(0, FEW) as { key, it } (key)}
-        <TaskRow full {key} {it} {today} from={it.goal} ontoggle={() => todo.tick(key, !it.done)} onedit={(text, date) => todo.edit(key, text, date)} onlater={here ? () => later(key, it) : undefined} />
+        <TaskRow full {key} {it} {today} from={it.goal} ontoggle={() => todo.tick(key, !it.done)} onedit={(text, date) => todo.edit(key, text, date)} onlost={(text, date) => todo.strand(text, () => todo.add(text, date))} onlater={here ? () => later(key, it) : undefined} />
       {/each}
       {#if reset && here}<a class="reset" href="/journal/reset"><span class="ring" aria-hidden="true"></span>Sunday reset<span class="n">{reset} {reset === 1 ? "step" : "steps"} left</span></a>{/if}
     </div>
@@ -152,7 +164,7 @@
       <form class="add" onsubmit={add}><TypedLine draft={day.draft} placeholder={day.top.length ? "Add another, then press Enter" : "Add one thing, then press Enter"} label="Add a thing to do" /></form>
     {/if}
   {/if}
-  {#if here}<button class="low" data-tell="On a bad day, three small things take this place." onclick={() => lows.set(today, true)}>Make it a low day</button>{/if}
+  {#if here && three.length}<a class="week" href="/journal/reset"><b>The big three this week</b>{#each three.slice(0, 3) as t, i (i)}<span>{t}</span>{/each}</a>{/if}
 </section>
 
 <style>
@@ -169,9 +181,11 @@
   .reset { display: flex; align-items: center; gap: 12px; min-height: 48px; border-top: 1px solid var(--card-line); color: inherit; text-decoration: none; }
   .ring { flex: none; width: 28px; height: 28px; border-radius: 50%; border: 1.5px dashed var(--ink-faint); }
   .n { margin-left: auto; font-size: 13px; color: var(--ink-soft); }
-  .all, .low { min-height: 32px; padding: 0; font-size: 13px; font-weight: 600; color: var(--ink-soft); }
-  .low { margin-top: 6px; font-weight: 500; }
-  @media (hover: hover) and (pointer: fine) { .all:hover, .low:hover { color: var(--accent); } }
+  .week { display: grid; gap: 2px; margin-top: 12px; padding: 10px 0 4px; border-top: 1px solid var(--card-line); font-size: 14.5px; color: inherit; text-decoration: none; }
+  .week b { font-size: 13px; color: var(--ink-soft); }
+  .week span { overflow-wrap: anywhere; }
+  .all { min-height: 32px; padding: 0; font-size: 13px; font-weight: 600; color: var(--ink-soft); }
+  @media (hover: hover) and (pointer: fine) { .all:hover { color: var(--accent); } }
   .add { margin-top: 10px; padding: 4px 10px; border: 1px solid transparent; border-radius: 12px; background: var(--hover); transition: border-color 150ms var(--ease-out); }
   .add :global(input:focus-visible) { outline: none; } /* the field round it has the line */
   .add :global(input::placeholder) { color: var(--ink-faint); }
@@ -182,7 +196,7 @@
   .empty p { margin: 0; color: var(--ink-soft); }
   @media (max-width: 720px) {
     .things { padding: 14px 16px 8px; }
-    header a, .all, .low, .small input { min-height: 44px; }
+    header a, .all, .small input { min-height: 44px; }
     .small input { font-size: 16px; }
   }
   /* In a half the date goes under the words, so they get the width. */

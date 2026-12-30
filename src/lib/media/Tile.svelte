@@ -8,9 +8,9 @@
   import { onBack } from "$lib/ui/back";
   import Cover from "./Cover.svelte";
 
-  let { title, note = "", kind = "", label = title, progress = -1, done = "", art = "", steam = "", icon = "", bad = false, still = false, onopen, onmenu, pic, acts, grow, tall = false, square = false, foot }: {
+  let { title, note = "", kind = "", label = title, progress = -1, done = "", art = "", steam = "", icon = "", bad = false, still = false, soon = false, onopen, onmenu, pic, acts, grow, tall = false, square = false, foot }: {
     title: string; note?: string; kind?: string; /** what the button says to a screen reader */ label?: string;
-    progress?: number; /** the word on the corner of a finished title */ done?: string; art?: string; steam?: string; /** see Cover */ icon?: string; /** it will not play: the note is a warning */ bad?: boolean; /** a click does not play it */ still?: boolean;
+    progress?: number; /** the word on the corner of a finished title */ done?: string; art?: string; steam?: string; /** see Cover */ icon?: string; /** it will not play: the note is a warning */ bad?: boolean; /** a click does not play it */ still?: boolean; /** see Cover */ soon?: boolean;
     onopen: () => void; /** right-click, for a tile with a picture of its own: a Cover does this itself */ onmenu?: () => void; pic?: Snippet; acts?: Snippet; /** see Cover */ grow?: string; /** a picture of its own as tall as a cover */ tall?: boolean; /** or a square one */ square?: boolean; /** in place of the note */ foot?: Snippet;
   } = $props();
 
@@ -31,7 +31,7 @@
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div class="face" bind:this={face} oncontextmenu={onmenu && ((e) => { e.preventDefault(); onmenu(); })}>
     <button class="open" aria-label={label} onclick={onopen}>
-      {#if pic}<span class="pic" class:tall class:square>{@render pic()}</span>{:else}<Cover {title} {kind} {progress} {art} {steam} {icon} {grow} fill />{/if}
+      {#if pic}<span class="pic" class:tall class:square>{@render pic()}</span>{:else}<Cover {title} {kind} {progress} {art} {steam} {icon} {soon} {grow} fill />{/if}
       {#if !still}<span class="go" aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M5.5 3.6v8.8L12.4 8z" /></svg></span>{/if}
     </button>
     {#if done}<span class="done"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7" /></svg>{done}</span>{/if}

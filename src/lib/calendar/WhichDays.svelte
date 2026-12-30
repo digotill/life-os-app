@@ -1,4 +1,4 @@
-<!-- In the card of a repeat, after Delete: which days go. It stands in the place of the card's own rows. Each answer acts at once, as the
+<!-- In the card of a repeat, after Delete: which days go. After Save (`change`): which days take the change, this one or also all after it. It stands in the place of the card's own rows. Each answer acts at once, as the
      Undo bar takes it back. "A stretch of days" opens two dates and says how many days that takes out before it does. -->
 <script lang="ts">
   import { onMount, tick } from "svelte";
@@ -7,11 +7,12 @@
   import { addDays, parseTime, ymd } from "../calendar-time";
   import type { Gone } from "./repeat";
 
-  let { day, stretch = false, own, days, onpick, onback }: {
+  let { day, stretch = false, change = false, own, days, onpick, onback }: {
     /** The day of the card, as YYYY-MM-DD. */
     day: string;
     /** The stretch is open from the start. */
     stretch?: boolean;
+    change?: boolean;
     /** The calendar is in Life OS. At Google each day of a stretch is a delete by itself. */
     own: boolean;
     /** The days of this repeat between two dates. */
@@ -35,7 +36,7 @@
   // A repeat that was cut before starts later than he may think: "all of them" says from which day.
   let began = $state("");
   onMount(() => {
-    if (!own) return;
+    if (!own || change) return;
     const back = ymd(addDays(parseTime(day, true), -3 * 366));
     days(back, day).then((l) => { if (l[0] && l[0] > ymd(addDays(parseTime(back, true), 400))) began = l[0]; }, () => {}); // else it began before that
   });
@@ -53,9 +54,12 @@
   $effect(() => { (open ? last : first)?.focus({ preventScroll: true }); }); // the keyboard goes on from the button that was pressed
 </script>
 
-<div class="ask" role="group" aria-label="Delete which days?">
-  <p class="q">Delete which days?</p>
+<div class="ask" role="group" aria-label={change ? "Change which days?" : "Delete which days?"}>
+  <p class="q">{change ? "Change which days?" : "Delete which days?"}</p>
   <button type="button" class="opt" bind:this={first} onclick={() => onpick("one")}><b>Only this one</b><span>{text(day)}</span></button>
+  {#if change}
+    <button type="button" class="opt" onclick={() => onpick("later")}><b>This and all after it</b><span>from {text(day)} on</span></button>
+  {:else}
   <div class="opt-box" class:open>
     <button type="button" class="opt" aria-expanded={open} onclick={unfold}><b>A stretch of days</b><span>like a holiday, then it goes on</span></button>
     {#if open}
@@ -70,6 +74,7 @@
   </div>
   <button type="button" class="opt" onclick={() => onpick("later")}><b>This and all after it</b><span>it ends before {text(day)}</span></button>
   <button type="button" class="opt" onclick={() => onpick("all")}><b>All of them</b><span>{began ? `from ${text(began)} on` : "also the ones before"}</span></button>
+  {/if}
   <button type="button" class="back" onclick={onback}>Back</button>
 </div>
 

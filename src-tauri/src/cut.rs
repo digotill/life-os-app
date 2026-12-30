@@ -1,10 +1,12 @@
-//! The edited copy of a photo or a screenshot. The page crops and turns the picture and sends the finished one; it is saved beside the
-//! original as `<name> (edited).jpg`, or `.png` for a picture without loss. The original is only read, never written.
-//! The copy keeps the date and the place: the file gets the same time, and the facts in the picture (EXIF) are written anew, without
+//! An edited photo or screenshot. The page makes the finished picture and sends it; it is saved beside the original as
+//! `<name> (edited).jpg`, or `.png` for a picture without loss, or in the place of the original, which goes to the bin first and comes
+//! back with Undo. The original itself is never written.
+//! What is saved keeps the date and the place: the file gets the same time, and the facts in the picture (EXIF) are written anew, without
 //! the small preview in there, which would still show what was cut away, and without the turn, which is done.
 
-use crate::library::{claim, clip, free_name, move_file, stem, thumbs_dir, Clip, Kid};
+use crate::library::{claim, clip, free_name, move_file, onedrive, stem, thumbs_dir, trash_many, Clip, Kid};
 use crate::notes::saving;
+use crate::recycle::restore_many;
 use std::path::{Path, PathBuf};
 use std::{fs, io::Write};
 
@@ -69,6 +71,20 @@ fn block(file: &[u8]) -> Option<Tiff<'_>> {
     Some(Tiff { b: &file[at..], little: file[at] == b'I' })
 }
 
+/// A picture with three bytes for each place, turned the way the camera held it (`turned`), with its new width and height.
+pub(crate) fn upright(b: Vec<u8>, (w, h): (usize, usize), n: u16) -> (Vec<u8>, usize, usize) {
+    if !(2..=8).contains(&n) { return (b, w, h); }
+    let (wide, high) = if n > 4 { (h, w) } else { (w, h) };
+    let mut out = Vec::with_capacity(b.len());
+    for y in 0..high {
+        for x in 0..wide {
+            let (i, j) = match n { 2 => (w - 1 - x, y), 3 => (w - 1 - x, h - 1 - y), 4 => (x, h - 1 - y), 5 => (y, x), 6 => (y, h - 1 - x), 7 => (w - 1 - y, h - 1 - x), _ => (w - 1 - y, x) };
+            out.extend_from_slice(&b[(j * w + i) * 3..][..3]);
+        }
+    }
+    (out, wide, high)
+}
+
 /// How a camera held the picture, 1 to 8, as it says itself. 1: upright, or it does not say.
 pub(crate) fn turned(file: &[u8]) -> u16 {
     let Some(t) = block(file) else { return 1 };
@@ -82,6 +98,22 @@ pub(crate) fn dates(file: &[u8]) -> [Option<String>; 3] {
     let say = |at: usize, id: u16| t.list(at, |x| x == id).pop().map(|x| String::from_utf8_lossy(&x.val).trim_matches(['\0', ' ']).to_string());
     let below = t.list(first, |x| x == 0x8769).pop().filter(|x| x.val.len() == 4).and_then(|x| Tiff { b: &x.val, little: t.little }.u32(0)).map(|at| at as usize);
     [below.and_then(|at| say(at, 0x9003)), below.and_then(|at| say(at, 0x9004)), say(first, 0x0132)]
+}
+
+/// When the camera took it, in ms and by its own clock, 0 when it does not say. `fine`: it says the ms too. `place`: it says where.
+#[derive(Debug, PartialEq)]
+pub(crate) struct Shot { pub at: i64, pub fine: bool, pub place: bool }
+pub(crate) fn taken(file: &[u8]) -> Shot {
+    let mut s = Shot { at: 0, fine: false, place: false };
+    let Some(t) = block(file) else { return s };
+    let first = t.u32(4).unwrap_or(0) as usize;
+    let below = |id: u16| t.list(first, |x| x == id).pop().filter(|x| x.val.len() == 4).and_then(|x| Tiff { b: &x.val, little: t.little }.u32(0)).map(|at| at as usize);
+    s.place = below(0x8825).is_some_and(|at| t.list(at, |x| x == 2).pop().is_some_and(|x| x.val.iter().any(|b| *b != 0)));
+    let say = |id: u16| below(0x8769).and_then(|at| t.list(at, |x| x == id).pop()).map(|x| String::from_utf8_lossy(&x.val).trim_matches(['\0', ' ']).to_string());
+    let Some(at) = say(0x9003).and_then(|d| chrono::NaiveDateTime::parse_from_str(&d, "%Y:%m:%d %H:%M:%S").ok()).filter(|d| chrono::Datelike::year(d) > 1980) else { return s };
+    let ms = say(0x9291).filter(|m| !m.is_empty() && m.bytes().all(|b| b.is_ascii_digit())).and_then(|m| format!("{m:0<3}")[..3].parse::<i64>().ok());
+    (s.at, s.fine) = (at.and_utc().timestamp_millis() + ms.unwrap_or(0), ms.is_some());
+    s
 }
 
 /// The date, the place and the camera of a picture as a new, small TIFF. None when it says neither a date nor a place.
@@ -126,21 +158,30 @@ fn with_facts(pic: &[u8], facts: Option<Vec<u8>>) -> R<(Vec<u8>, &'static str)> 
 
 // ---- The file ----
 
-/// Saves the finished picture beside `file`, under a name nothing has. `tmp` holds it until it is whole.
-fn save_beside(file: &Path, pic: &[u8], tmp: &Path) -> R<PathBuf> {
+fn words(e: std::io::Error) -> String { format!("The photo was not saved: {e}") }
+
+/// Writes the finished picture whole into `tmp`, with the facts and the time of `file`, and says the ending it gets.
+fn part_of(file: &Path, pic: &[u8], tmp: &Path) -> R<(PathBuf, &'static str)> {
     static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    let words = |e: std::io::Error| format!("The photo was not saved: {e}");
     let md = fs::metadata(file).map_err(words)?;
     let (whole, ext) = with_facts(pic, facts(&fs::read(file).map_err(words)?))?;
-    let dir = file.parent().ok_or("No folder")?;
     fs::create_dir_all(tmp).map_err(words)?;
     let part = tmp.join(format!("cut-{}-{}.part", std::process::id(), N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
-    let go = || -> std::io::Result<PathBuf> {
+    let go = || -> std::io::Result<()> {
         let mut f = fs::File::create(&part)?;
         f.write_all(&whole)?;
         f.set_times(times(&md))?;
-        f.sync_all()?;
-        drop(f);
+        f.sync_all()
+    };
+    go().map_err(|e| { let _ = fs::remove_file(&part); words(e) })?;
+    Ok((part, ext))
+}
+
+/// Saves the finished picture beside `file`, under a name nothing has. `tmp` holds it until it is whole.
+fn save_beside(file: &Path, pic: &[u8], tmp: &Path) -> R<PathBuf> {
+    let dir = file.parent().ok_or("No folder")?;
+    let (part, ext) = part_of(file, pic, tmp)?;
+    let go = || -> std::io::Result<PathBuf> {
         // Two saves at once see the same free name: the second one takes the next.
         let name = format!("{} (edited).{ext}", stem(file).trim_end_matches(" (edited)"));
         let mut last = None;
@@ -160,6 +201,53 @@ fn save_beside(file: &Path, pic: &[u8], tmp: &Path) -> R<PathBuf> {
     Ok(to)
 }
 
+/// Saves the finished picture in the place of `file`, which goes to the bin first. Another ending, as of a HEIC, gives another name.
+/// Returns the file and the name of the old one in the bin. When it fails, the old one is back in its place.
+fn save_over(od: &Path, file: &Path, pic: &[u8], tmp: &Path, day: &str, time: &str) -> R<(PathBuf, String)> {
+    let (part, ext) = part_of(file, pic, tmp)?;
+    let was = crate::photoadd::kind(file);
+    let to = if was == ext || (ext == "jpg" && was == "jpeg") { file.to_path_buf() } else { free_name(file.parent().ok_or("No folder")?, &format!("{}.{ext}", stem(file))) };
+    let (kept, err) = trash_many(od, od, &[file.to_path_buf()], day, time, "the one before an edit in Life OS photos");
+    let Some(kept) = kept.into_iter().next() else { let _ = fs::remove_file(&part); return Err(err.unwrap_or_else(|| "The photo was not saved: the old one did not go to the bin.".into())) };
+    if let Err(e) = move_file(&part, &to) {
+        let _ = fs::remove_file(&part);
+        let _ = restore_many(od, &[kept], day, time);
+        return Err(words(e));
+    }
+    Ok((to, kept))
+}
+
+/// Undo of that: the edited one goes to the bin, and the one before it comes back. When it cannot come, the edited one stays.
+fn save_back(od: &Path, file: &Path, kept: &str, day: &str, time: &str) -> R<PathBuf> {
+    let gone = || "The photo before the edit is not in the bin any more.".to_string();
+    if !od.join("_trash").join(kept).is_file() { return Err(gone()); } // asked first: the edited one could get that very name in the bin
+    let (edited, err) = trash_many(od, od, &[file.to_path_buf()], day, time, "an edit taken back in Life OS photos");
+    if edited.is_empty() { return Err(err.unwrap_or_else(|| "That did not go back.".into())); }
+    match restore_many(od, &[kept.to_string()], day, time).map(|mut v| v.pop().flatten()) {
+        Ok(Some(p)) => Ok(p),
+        _ => { let _ = restore_many(od, &edited, day, time); Err(gone()) }
+    }
+}
+
+/// A picture took the place of another one: albums, and with `same` also the faces and things found in it, go along.
+fn follow(kind: &str, dir: &Path, old: &Clip, new: &Clip, same: bool) {
+    let rel = |p: &str| {
+        let head = if kind == "photos" { String::new() } else { crate::captures::find(kind, &[p.to_string()]).ok().and_then(|mut v| v.pop()).map(|f| f.0.head).unwrap_or_default() };
+        format!("{head}{}", crate::library::text(Path::new(p).strip_prefix(dir).unwrap_or(Path::new(p))))
+    };
+    if old.path != new.path {
+        let to = rel(&new.path); // the old file is gone, so its folder is told by the new one
+        let from = Path::new(&to).with_file_name(Path::new(&old.path).file_name().unwrap_or_default());
+        crate::albums::renamed(&crate::library::text(&from), &to);
+    }
+    if kind == "photos" { crate::photos::rename_cached(&old.path, &crate::photos::Renamed { path: new.path.clone(), name: new.name.clone(), key: new.key.clone(), thumb: String::new(), rel: String::new(), target: String::new() }); }
+    if same && old.key != new.key {
+        let keys = [(old.key.clone(), new.key.clone())];
+        crate::things::rekey(&crate::things::dir(), &keys);
+        let _ = crate::faces::rekey(&crate::faces::dir(), &keys);
+    }
+}
+
 /// The time of the original, also when it was made: Windows shows both.
 pub(crate) fn times(md: &fs::Metadata) -> fs::FileTimes {
     let mut t = fs::FileTimes::new();
@@ -169,9 +257,17 @@ pub(crate) fn times(md: &fs::Metadata) -> fs::FileTimes {
     t
 }
 
-/// Saves the edited copy of a photo or screenshot: the picture is the body, `kind` and `path` are headers. Returns the new file.
+/// The saved picture. `kept`: the one before it in the bin, when it took its place.
+#[derive(serde::Serialize)]
+pub struct Cut { #[serde(flatten)] clip: Clip, kept: String }
+
+fn clip_of(p: PathBuf) -> R<Clip> { let md = fs::metadata(&p).map_err(|e| e.to_string())?; Ok(clip(String::new(), &Kid { path: p, md })) }
+fn now() -> (String, String) { let n = chrono::Local::now(); (n.format("%Y-%m-%d").to_string(), n.format("%H:%M").to_string()) }
+
+/// Saves an edited photo or screenshot: the picture is the body, `kind` and `path` are headers. It stands beside the original, or with
+/// the header `over` in its place. `same`: nothing of it was cut or turned, so what was found in it still lies where it was.
 #[tauri::command(async)]
-pub fn media_cut(req: tauri::ipc::Request<'_>) -> R<Clip> {
+pub fn media_cut(req: tauri::ipc::Request<'_>) -> R<Cut> {
     let _saving = saving();
     let h = |k: &str| req.headers().get(k).and_then(|v| v.to_str().ok()).map(crate::covers::percent_decode).unwrap_or_default();
     let tauri::ipc::InvokeBody::Raw(pic) = req.body() else { return Err("No picture data".into()) };
@@ -180,9 +276,23 @@ pub fn media_cut(req: tauri::ipc::Request<'_>) -> R<Clip> {
     if file.starts_with(dir.join("_review")) { return Err("Press Keep first, then edit it.".into()); }
     let film = file.extension().and_then(|e| e.to_str()).is_some_and(|e| ["mp4", "m4v", "mov", "webm", "mkv", "avi", "ogv", "gif"].iter().any(|k| e.eq_ignore_ascii_case(k)));
     if film { return Err("Only a photo can be edited.".into()); }
-    let to = save_beside(&file, pic, &thumbs_dir())?;
-    let md = fs::metadata(&to).map_err(|e| e.to_string())?;
-    Ok(clip(String::new(), &Kid { path: to, md }))
+    if h("over") != "1" { return Ok(Cut { clip: clip_of(save_beside(&file, pic, &thumbs_dir())?)?, kept: String::new() }); }
+    let (old, (day, time)) = (clip_of(file.clone())?, now());
+    let (to, kept) = save_over(&onedrive(), &file, pic, &thumbs_dir(), &day, &time)?;
+    let clip = clip_of(to)?;
+    follow(&h("kind"), &dir, &old, &clip, h("same") == "1");
+    Ok(Cut { clip, kept })
+}
+
+/// Undo of a save over the original: `path` is the edited one, `kept` the one before it in the bin.
+#[tauri::command(async)]
+pub fn media_uncut(kind: String, path: String, kept: String, same: bool) -> R<Clip> {
+    let _saving = saving();
+    let (dir, file) = crate::photos::own_file(&kind, &path)?;
+    let (old, (day, time)) = (clip_of(file.clone())?, now());
+    let clip = clip_of(save_back(&onedrive(), &file, &kept, &day, &time)?)?;
+    follow(&kind, &dir, &old, &clip, same);
+    Ok(clip)
 }
 
 #[cfg(test)]
@@ -191,19 +301,35 @@ mod tests {
     use std::time::{Duration, SystemTime};
 
     /// A photo as a phone writes it: a turn, a date, a camera, a place, a long maker's block and a small preview behind it.
-    fn phone_exif() -> Vec<u8> {
+    pub(super) fn phone_exif() -> Vec<u8> {
         let t = Tiff { b: &[], little: false };
         let tag = |id, kind, n, val: &[u8]| Tag { id, kind, n, val: val.to_vec() };
         let mut b = b"MM\0*\0\0\0\0".to_vec();
         let exif = t.write(&mut b, vec![tag(0x9003, 2, 20, b"2024:03:09 14:05:06\0"), tag(0x927C, 7, 900, &[7; 900]), tag(0xA002, 4, 1, &4032u32.to_be_bytes())]);
-        let gps = t.write(&mut b, vec![tag(1, 2, 2, b"S\0"), tag(2, 5, 3, &[0, 0, 0, 23, 0, 0, 0, 1, 0, 0, 0, 33, 0, 0, 0, 1, 0, 0, 0, 5, 0, 0, 0, 1])]);
+        let gps = t.write(&mut b, vec![tag(1, 2, 2, b"N\0"), tag(2, 5, 3, &[0, 0, 0, 51, 0, 0, 0, 1, 0, 0, 0, 30, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1])]);
         let top = t.write(&mut b, vec![tag(0x0110, 2, 9, b"Phone 12\0"), tag(0x0112, 3, 1, &6u16.to_be_bytes()), tag(0x8769, 4, 1, &exif.to_be_bytes()), tag(0x8825, 4, 1, &gps.to_be_bytes())]);
         b[4..8].copy_from_slice(&top.to_be_bytes());
         b.extend(b"SMALL PREVIEW");
         b
     }
-    fn jpeg(exif: &[u8]) -> Vec<u8> { [&[0xFF, 0xD8, 0xFF, 0xE1][..], &((exif.len() + 8) as u16).to_be_bytes(), b"Exif\0\0", exif, &[0xFF, 0xD9]].concat() }
+    pub(super) fn jpeg(exif: &[u8]) -> Vec<u8> { [&[0xFF, 0xD8, 0xFF, 0xE1][..], &((exif.len() + 8) as u16).to_be_bytes(), b"Exif\0\0", exif, &[0xFF, 0xD9]].concat() }
     const PAGE: &[u8] = &[0xFF, 0xD8, 0xFF, 0xE0, 0, 4, 1, 1, 0xFF, 0xD9];
+
+    #[test]
+    fn the_small_copy_of_a_photo_that_was_held_on_its_side_stands_up() {
+        let (w, h) = (80usize, 40usize); // red on the left and blue on the right, blue first in the bytes
+        let px: Vec<u8> = (0..w * h).flat_map(|i| if i % w < w / 2 { [0, 0, 255] } else { [255, 0, 0] }).collect();
+        let j = crate::review::with_com(|| crate::pc::bin::jpeg(&px, w, h)).unwrap();
+        let exif = phone_exif(); // held with the left side up
+        let f = std::env::temp_dir().join(format!("life-os-turned-{}.jpg", std::process::id()));
+        std::fs::write(&f, [&j[..2], &[0xFF, 0xE1], &((exif.len() + 8) as u16).to_be_bytes(), b"Exif\0\0", &exif, &j[2..]].concat()).unwrap();
+        std::fs::write(&f, crate::review::small(&f, 640).unwrap()).unwrap();
+        let (b, w, h) = crate::review::with_com(|| crate::review::colours(&f, 640)).unwrap();
+        let _ = std::fs::remove_file(&f);
+        assert_eq!((w, h), (40, 80));
+        let at = |x: usize, y: usize| { let p = &b[(y * w + x) * 3..][..3]; (p[2] > 150 && p[0] < 100, p[0] > 150 && p[2] < 100) };
+        assert_eq!((at(20, 10), at(20, 70)), ((true, false), (false, true)));
+    }
 
     #[test]
     fn date_and_place_stay_and_the_turn_and_the_preview_go() {
@@ -218,12 +344,15 @@ mod tests {
         let top = t.list(t.u32(4).unwrap() as usize, |_| true);
         assert_eq!(top.iter().map(|x| x.id).collect::<Vec<_>>(), [0x0110, 0x8769, 0x8825]);
         let gps = t.list(u32::from_be_bytes(top[2].val[..].try_into().unwrap()) as usize, |_| true);
-        assert_eq!((gps.len(), gps[0].val.as_slice(), gps[1].val[3], gps[1].val[11]), (2, &b"S\0"[..], 23, 33));
+        assert_eq!((gps.len(), gps[0].val.as_slice(), gps[1].val[3], gps[1].val[11]), (2, &b"N\0"[..], 51, 30));
     }
 
     #[test]
     fn a_picture_says_how_the_camera_was_held() {
         assert_eq!(turned(&jpeg(&phone_exif())), 6);
+        let shot = taken(&jpeg(&phone_exif()));
+        assert!(shot.at == 1_709_993_106_000 && !shot.fine && shot.place, "{shot:?}");
+        assert_eq!(taken(PAGE), Shot { at: 0, fine: false, place: false });
         let good = phone_exif();
         for cut in 0..good.len() { assert!((1..=8).contains(&turned(&jpeg(&good[..cut])))); }
         let as_said = |n: u16| { let t = Tiff { b: &[], little: false }; let mut b = b"MM\0*\0\0\0\0".to_vec(); let top = t.write(&mut b, vec![Tag { id: 0x0112, kind: 3, n: 1, val: n.to_be_bytes().to_vec() }]); b[4..8].copy_from_slice(&top.to_be_bytes()); turned(&jpeg(&b)) };
@@ -268,4 +397,46 @@ mod tests {
         assert_eq!(fs::read_dir(d.join("tmp")).unwrap().count(), 0);
         let _ = fs::remove_dir_all(&d);
     }
+    #[test]
+    fn a_save_over_the_photo_keeps_the_one_before_it() {
+        let od = std::env::temp_dir().join(format!("life-os-over-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&od);
+        let (dir, tmp) = (od.join("Photos"), od.join("tmp"));
+        fs::create_dir_all(&dir).unwrap();
+        let (a, h, was) = (dir.join("IMG_1.JPEG"), dir.join("IMG_2.heic"), jpeg(&phone_exif()));
+        for f in [&a, &h] { fs::write(f, &was).unwrap(); }
+        let then = SystemTime::UNIX_EPOCH + Duration::from_secs(1_600_000_000);
+        fs::File::options().write(true).open(&a).unwrap().set_modified(then).unwrap();
+        // the same name and day, and the old one whole in the bin
+        let (to, kept) = save_over(&od, &a, PAGE, &tmp, "2026-12-27", "10:00").unwrap();
+        assert_eq!((&to, fs::metadata(&to).unwrap().modified().unwrap()), (&a, then));
+        assert!(fs::read(&a).unwrap() != was && facts(&fs::read(&a).unwrap()).is_some());
+        assert_eq!(fs::read(od.join("_trash").join(&kept)).unwrap(), was);
+        // Undo
+        assert_eq!(save_back(&od, &a, &kept, "2026-12-27", "10:01").unwrap(), a);
+        assert_eq!(fs::read(&a).unwrap(), was);
+        // once more: it is not in the bin, so the photo stays as it is
+        assert!(save_back(&od, &a, &kept, "2026-12-27", "10:02").is_err());
+        assert_eq!(fs::read(&a).unwrap(), was);
+        // a HEIC becomes a JPEG, and never takes the place of another file
+        fs::write(dir.join("IMG_2.jpg"), "another").unwrap();
+        let (to, kept) = save_over(&od, &h, PAGE, &tmp, "2026-12-27", "10:03").unwrap();
+        assert_eq!((to.clone(), h.exists(), fs::read(dir.join("IMG_2.jpg")).unwrap()), (dir.join("IMG_2 (2).jpg"), false, b"another".to_vec()));
+        assert_eq!(save_back(&od, &to, &kept, "2026-12-27", "10:04").unwrap(), h);
+        assert!(!to.exists());
+        // no picture: nothing moves
+        assert!(save_over(&od, &a, b"<svg>", &tmp, "2026-12-27", "10:05").is_err());
+        assert_eq!((fs::read(&a).unwrap(), fs::read_dir(&tmp).unwrap().count()), (was, 0));
+        let _ = fs::remove_dir_all(&od);
+    }
+}
+
+/// For fuzz.rs: a photo as a phone writes it, and what reads one.
+#[cfg(test)]
+pub(crate) fn photo_made() -> Vec<u8> { tests::jpeg(&tests::phone_exif()) }
+#[cfg(test)]
+pub(crate) fn shake_bytes(g: &mut crate::fuzz::Gen, b: &[u8]) {
+    g.run("photo facts", || { turned(b); drop(dates(b)); drop(taken(b)); });
+    g.run("photo with_facts", || drop(with_facts(&photo_made(), facts(b))));
+    g.run("photo with_facts of it", || drop(with_facts(b, facts(&photo_made()))));
 }

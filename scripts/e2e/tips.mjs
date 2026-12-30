@@ -2,7 +2,7 @@
 // Usage: E2E_PORT=9411 node tips.mjs [path ...]
 import { connect, HELPERS } from "./cdp.mjs";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const PAGES = ["/", "/plan", "/overview/habits", "/plan/vision", "/plan/focus", "/fitness", "/wellbeing/self-care", "/wellbeing/meals", "/wellbeing/cleaning", "/money", "/shopping", "/shopping/have", "/plan/travel", "/learning", "/media/watch", "/media/read", "/media/games", "/media/music", "/photos/clips", "/photos", "/notes/lists", "/journal", "/notes", "/jarvis", "/journal/reset", "/overview/today", "/calendar/month", "/calendar/year"];
+const PAGES = ["/", "/plan", "/overview/habits", "/plan/focus", "/fitness", "/wellbeing/self-care", "/wellbeing/meals", "/money", "/shopping", "/travel", "/learning", "/media/watch", "/media/read", "/games", "/media/music", "/photos/clips", "/photos", "/notes/lists", "/journal", "/notes", "/jarvis", "/jarvis/brain", "/jarvis/settings", "/journal/reset", "/overview/today", "/calendar/month", "/calendar/year"];
 const c = await connect();
 const { ev, call } = c;
 await ev(HELPERS);

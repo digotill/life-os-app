@@ -71,7 +71,10 @@ function through(e: MouseEvent) {
 
 // ---- Pictures ----
 
-const FEW = 4, MOST = 12; // so many begin in one frame, and so many are on their way at once
+// So many begin in one frame, and so many are on their way at once. While nothing moves no frame can be lost, so more come together: a page
+// that waits for its pictures before it moves (motion.ts) starts sooner by that.
+const FEW = 4, MOST = 12, STILL = { few: 16, most: 32 };
+const stands = () => !moving.size && (document.documentElement.dataset.vt === undefined || document.documentElement.dataset.stands === undefined);
 const AHEAD = 300; // px beyond the screen
 type Wish = { src: string; /** undefined: nobody looked yet */ near?: boolean; busy: boolean };
 const line = new Map<HTMLImageElement, Wish>();
@@ -100,9 +103,10 @@ function give() {
   const boxes = [...moving.keys()], over = new Map(boxes.map((b) => [b, paceOf(b)]));
   const mine = (img: Element) => boxes.find((b) => b.contains(img));
   const waits = [...line].filter(([img, w]) => { if (w.near === false || w.busy) return false; const b = mine(img); return !b || over.get(b) === "slow" || over.get(b) === "still"; });
-  if (!waits.length || flying >= MOST) return;
+  const { few, most } = stands() ? STILL : { few: FEW, most: MOST };
+  if (!waits.length || flying >= most) return;
   const high = windowSize().h, at = waits.map(([img, w]) => { const b = boxOf(img); w.near ??= b.width > 0 && b.bottom > -AHEAD && b.top < high + AHEAD; return b; });
-  const next = inTurn(waits.map(([img]) => img), at).filter((i) => waits[i][1].near).slice(0, Math.min(FEW, MOST - flying));
+  const next = inTurn(waits.map(([img]) => img), at).filter((i) => waits[i][1].near).slice(0, Math.min(few, most - flying));
   for (const i of next) begin(...waits[i]);
   if (next.length && next.length < waits.length) soon();
 }

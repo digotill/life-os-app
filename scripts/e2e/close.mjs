@@ -20,7 +20,7 @@ const X = () => c.ev(`(() => { const b = T.box(document.querySelector("button.cl
 let bad = 0;
 const is = (ok, what) => { console.log(`${ok ? "PASS" : "FAIL"} ${what}`); if (!ok) bad++; };
 
-await c.ev(`(async () => { document.querySelector(".morning .go")?.click(); await T.sleep(1000); T.go("/journal"); await T.sleep(1500); })()`);
+await c.ev(`(async () => { T.go("/journal"); await T.sleep(1500); })()`);
 const had = fs.existsSync(day) ? fs.readFileSync(day) : null;
 if (had) fs.renameSync(day, day + ".had");
 fs.mkdirSync(day, { recursive: true }); // a folder of that name: Windows refuses the save

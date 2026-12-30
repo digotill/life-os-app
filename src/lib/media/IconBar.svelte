@@ -10,7 +10,7 @@
     live: "M12 9.6a2.4 2.4 0 1 1 0 4.8 2.4 2.4 0 0 1 0-4.8zM12 6.2a5.8 5.8 0 1 1 0 11.6 5.8 5.8 0 0 1 0-11.6zM12 2.8v.01M16.6 4v.01M20 7.4v.01M21.2 12v.01M20 16.6v.01M16.6 20v.01M12 21.2v.01M7.4 20v.01M4 16.6v.01M2.8 12v.01M4 7.4v.01M7.4 4v.01",
     close: "M6 6l12 12M18 6L6 18",
   };
-  export type Tool = { icon: keyof typeof ICONS; name: string; run: () => unknown; /** a star that is given */ on?: boolean; /** pressed once, and waits for the second press */ armed?: boolean };
+  export type Tool = { icon: keyof typeof ICONS; name: string; run: () => unknown; /** a star that is given */ on?: boolean };
 </script>
 
 <script lang="ts">
@@ -19,7 +19,7 @@
 
 <div class="tools">
   {#each tools as t (t.icon)}
-    <button class:on={t.on} class:armed={t.armed} aria-label={t.name} aria-pressed={t.on} onclick={t.run}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS[t.icon]} /></svg></button>
+    <button class:on={t.on} aria-label={t.name} aria-pressed={t.on} onclick={t.run}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={ICONS[t.icon]} /></svg></button>
   {/each}
 </div>
 
@@ -31,5 +31,4 @@
   svg { width: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   .on { color: var(--gold, var(--accent)); }
   .on svg { fill: currentColor; }
-  .armed, .armed:hover { color: var(--accent-ink); background: var(--accent); }
 </style>

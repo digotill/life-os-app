@@ -1,4 +1,4 @@
-// The screen stays on while a page needs it, such as Cook view. The lock belongs to the page: when the app stops or crashes,
+// The screen stays on while a page needs it, such as a recipe that is being cooked. The lock belongs to the page: when the app stops or crashes,
 // Windows and Android take it back by themselves. No Tauri or $lib imports, so `npm test` runs it.
 type Lock = { released?: boolean; release: () => Promise<unknown> };
 

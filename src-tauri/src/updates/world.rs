@@ -1,4 +1,4 @@
-//! News: the world and the picture of the day from Wikipedia, Brazil from Agência Brasil, the UK from the BBC, and other countries from a newsroom of theirs (countries.rs).
+//! News: the world from Wikipedia, Brazil from Agência Brasil, the UK from the BBC, and other countries from a newsroom of theirs (countries.rs).
 //! Wikipedia's editors discuss each story of "In the news", and "Current events" sorts the rest of the day, so people choose first.
 //! Wikipedia and Agência Brasil may be read by Claude. The BBC and the newsrooms of the others are links in their own order, and never leave this file but for the page.
 
@@ -29,9 +29,7 @@ pub const TOPICS: [&str; 11] = ["War", "Disasters", "World politics", "Politics"
 
 // ---- Wikipedia ----
 
-pub struct Shot { pub line: String, pub url: String, pub picture: String, pub credit: String }
-
-pub struct Wiki { pub stories: Vec<Raw>, pub picture: Option<Shot>, /** its front page did not come, only the lists of events */ pub half: bool, /** what the topics choose from: the same stories, and those of sport, art and science that are too small for the world */ pub sides: Vec<Raw> }
+pub struct Wiki { pub stories: Vec<Raw>, /** its front page did not come, only the lists of events */ pub half: bool, /** what the topics choose from: the same stories, and those of sport, art and science that are too small for the world */ pub sides: Vec<Raw> }
 
 /// Stories first by "In the news", then by the lists of today and yesterday.
 /// `home`: the countries whose news the page shows.
@@ -46,12 +44,12 @@ pub fn wikipedia(now: DateTime<Local>, home: &[&Country]) -> R<Wiki> {
     });
     if front.is_err() && lists.iter().all(Result::is_err) { return Err("no answer".into()); }
     let half = front.is_err();
-    let (news, picture) = front.map(|v| (in_the_news(&v), shot(&v["image"]))).unwrap_or_default();
+    let news = front.map(|v| in_the_news(&v)).unwrap_or_default();
     let events: Vec<Event> = lists.into_iter().filter_map(Result::ok).flatten().collect();
     let sides = news.iter().cloned().chain(events.iter().filter(|e| ["Sport", "Culture", "Science", "Money", "Health"].contains(&e.topic)).map(side)).collect();
     let events: Vec<Event> = events.into_iter().filter(|e| e.topic != "Sport").collect();
     let pages = intros(&events);
-    Ok(Wiki { stories: join(news, events, &pages, home), picture, half, sides })
+    Ok(Wiki { stories: join(news, events, &pages, home), half, sides })
 }
 
 /// An event with the name of what it belongs to: "2–1 in the final" says nothing without its cup.
@@ -82,16 +80,6 @@ fn in_the_news(v: &Value) -> Vec<Raw> {
             picture: link(&if big { net::wide(small, 960) } else { small.to_string() }), weight: 100,
         })
     }).take(8).collect()
-}
-
-/// The picture of the day with its author and licence. Without a licence it is not shown.
-fn shot(v: &Value) -> Option<Shot> {
-    let small = v["thumbnail"]["source"].as_str()?;
-    let big = v["image"]["width"].as_u64().is_some_and(|w| w > 1300);
-    let author = plain(v["artist"]["text"].as_str().or(v["artist"]["html"].as_str()).unwrap_or_default(), 80);
-    let licence = plain(v["license"]["type"].as_str()?, 40);
-    let line = sentences(&plain(v["description"]["html"].as_str().or(v["description"]["text"].as_str())?, 600), 1, 220).pop()?;
-    Some(Shot { line, url: link(v["file_page"].as_str()?)?, picture: link(&if big { net::wide(small, 1280) } else { small.to_string() })?, credit: if author.is_empty() { licence } else { format!("{author}, {licence}") } })
 }
 
 // ---- Wikipedia's "Current events" ----
@@ -272,7 +260,7 @@ pub fn brazil() -> R<Vec<Raw>> {
             "cultura" => ("Culture", 20), "educacao" => ("Society", 50), "pesquisa-e-inovacao" => ("Science", 45), _ => ("Society", 45),
         };
         if e.title.to_lowercase().contains("mega-sena") { return None; }
-        Some(Raw { id: net::id("b", &url), key: cut(&e.title, 80), url, source: "Agência Brasil".into(), topic: topic.into(), title: e.title.clone(), text: e.text(1500), picture: None, weight })
+        Some(Raw { id: net::id("b", &url), key: cut(&e.title, 80), url, source: "Agência Brasil".into(), topic: topic.into(), title: e.title.clone(), text: e.text(1500), picture: e.picture.clone(), weight })
     }).collect())
 }
 
@@ -298,7 +286,7 @@ fn touches(title: &str, c: &Country) -> Option<bool> {
 }
 
 /// Two of a country's newsroom at most: the first ones that touch life there, else its first one that is not small. The headline is a link, and its own
-/// short text is the only "more". `told` says whether a headline was on the page before.
+/// short text is the only "more". `picture` is still its address. `told` says whether a headline was on the page before.
 pub fn home(c: &Country, told: &dyn Fn(&str) -> bool) -> R<Vec<(Story, Vec<String>)>> {
     let room = c.room.as_ref().ok_or("no newsroom")?;
     let all = entries(&get(room.file, room.url, 4)?);
@@ -306,12 +294,14 @@ pub fn home(c: &Country, told: &dyn Fn(&str) -> bool) -> R<Vec<(Story, Vec<Strin
     let news: Vec<(Option<bool>, (Story, Vec<String>))> = all.iter().filter_map(|e| {
         let url = bare(&e.link).filter(|u| { let h = net::host(u); room.hosts.iter().any(|x| h == *x || h.ends_with(&format!(".{x}"))) && room.paths.iter().any(|p| u.contains(p)) })?;
         let more = e.text(300);
-        Some((touches(&e.title, c), (Story { id: net::id("u", &url), line: e.title.clone(), topic: c.name.into(), url, source: room.name.into(), ..Story::default() }, if more.is_empty() || more == e.title { vec![] } else { vec![more] })))
+        Some((touches(&e.title, c), (Story { id: net::id("u", &url), line: e.title.clone(), topic: c.name.into(), url, source: room.name.into(), picture: e.picture.clone().filter(|_| !deaths(&format!("{} {more}", e.title))), ..Story::default() }, if more.is_empty() || more == e.title { vec![] } else { vec![more] })))
     }).collect();
     let news: Vec<_> = news.into_iter().filter(|n| !told(&n.1.0.line)).collect();
     let some = |want: bool, n: usize| news.iter().filter(|x| x.0 == Some(want)).take(n).map(|x| x.1.clone()).collect::<Vec<_>>();
-    let big = some(true, 2);
-    Ok(if big.is_empty() { some(false, 1) } else { big })
+    // what touches life first, then what the newsroom itself puts on top
+    let mut out = some(true, super::HOME);
+    out.extend(some(false, super::HOME - out.len()));
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -327,10 +317,7 @@ mod tests {
         assert_eq!(n[0].title, "A landslide in Sampleland destroys two villages and at least 23 people are killed.");
         assert_eq!((n[0].key.as_str(), n[0].url.as_str()), ("2026 Sampleland landslide", "https://en.wikipedia.org/wiki/2026_Sampleland_landslide"), "the page in bold, not the first link");
         assert!(n[0].text.starts_with("On 21 December 2026") && n[0].picture.as_deref().unwrap().contains("/960px-"));
-        let p = shot(&v["image"]).unwrap();
-        assert_eq!((p.line.as_str(), p.credit.as_str()), ("A kingfisher dives into the River Sample.", "Ana Exemplo, CC BY-SA 4.0"));
-        assert!(p.picture.contains("/1280px-") && p.url.starts_with("https://commons.wikimedia.org/"));
-        for bad in [serde_json::json!({}), serde_json::json!({ "news": 5, "image": 5 }), serde_json::json!({ "news": [{}, { "story": "x", "links": [] }, null], "image": { "thumbnail": { "source": "http://x" } } })] { assert!(in_the_news(&bad).is_empty() && shot(&bad["image"]).is_none()); }
+        for bad in [serde_json::json!({}), serde_json::json!({ "news": 5 }), serde_json::json!({ "news": [{}, { "story": "x", "links": [] }, null] })] { assert!(in_the_news(&bad).is_empty()); }
     }
 
     #[test]
@@ -378,8 +365,9 @@ mod tests {
         assert_eq!(b[1].title, "Vacinação contra a gripe começa em janeiro em todo o país");
         assert!(b[1].text.contains("40 milhões de doses") && !b[1].text.contains('<'));
         let u = home(of("gb").unwrap(), &|_| false).unwrap();
-        assert_eq!(u.iter().map(|s| s.0.line.as_str()).collect::<Vec<_>>(), ["Trains return on the Sample line after a week", "Schools & colleges get a new timetable"], "in the BBC's order");
-        assert_eq!((u[0].0.url.as_str(), u[0].1.len(), u[0].0.picture.clone()), ("https://www.bbc.co.uk/news/articles/c0sample001o", 1, None));
+        assert_eq!(u.iter().map(|s| s.0.line.as_str()).collect::<Vec<_>>(), ["Trains return on the Sample line after a week", "Schools & colleges get a new timetable", "Third story"], "what touches life first, then in the BBC's order");
+        assert_eq!((u[0].0.url.as_str(), u[0].1.len(), u[0].0.picture.clone()), ("https://www.bbc.co.uk/news/articles/c0sample001o", 1, Some("https://ichef.bbci.co.uk/ace/standard/976/x.jpg".into())));
+        assert_eq!(b[0].picture.as_deref(), Some("https://imagens.ebc.com.br/x.jpg"));
         assert_eq!(home(of("gb").unwrap(), &|t| t.starts_with("Trains")).unwrap()[0].0.line, "Schools & colleges get a new timetable", "what was told makes room for the next one");
     }
 
@@ -412,4 +400,12 @@ mod tests {
         for yes in ["At least 23 people are killed.", "Dois mortos em acidente", "The DEATH of a king", "Três vítimas"] { assert!(deaths(yes), "{yes}"); }
         for no in ["A deadline for the deal", "Skills for the future", "Mortgage rates fall", "Vacinação começa"] { assert!(!deaths(no), "{no}"); }
     }
+}
+
+/// For fuzz.rs: the page of the day.
+#[cfg(test)]
+pub(super) fn shake(g: &mut crate::fuzz::Gen, t: &str) {
+    g.run("events of the day", || drop(events(t)));
+    g.run("newsroom", || drop(newsroom(t)));
+    g.run("deaths", || deaths(t));
 }

@@ -1,7 +1,7 @@
 // The Overview's pure helpers: due-soon list, gym week, the "how you are doing" line, countdowns, visit counts.
 // No Tauri or $lib imports, so `npm test` runs it.
 // @ts-expect-error node needs the .ts extension here and the app build does not allow it
-import { between, plus, monday, hm, finished } from "../plan-logic.ts";
+import { between, plus, monday, hm } from "../plan-logic.ts";
 // @ts-expect-error node needs the .ts extension here and the app build does not allow it
 import { inWords, nearDue, nearHref, nearTag, nearText, type Near } from "../near-logic.ts";
 // @ts-expect-error node needs the .ts extension here and the app build does not allow it
@@ -10,13 +10,13 @@ import { daysBetween, isLong, midnight, parseTime, type Timed } from "../calenda
 export type Due = { text: string; date: string; tag: string; href: string; days: number };
 type Task = { text: string; done: boolean; date: string | null; goal: string };
 
-/** Open dated items, the deadlines of unfinished goals and papers from `today - 3` (overdue shows) to `within` days ahead, soonest first.
+/** Open dated items, the last days of projects and papers from `today - 3` (overdue shows) to `within` days ahead, soonest first.
     A date whose reminder has just started comes last, and has a place also when the week is full. */
-export function dueSoon(tasks: Task[], goals: { title: string; by: string | null; steps?: { done: boolean }[] }[], today: string, within = 7, max = 5, near: Near[] = []): Due[] {
-  const kind = (g: string) => (g.startsWith("Goal") ? "/plan/goals" : g.startsWith("Project") ? "/plan/projects" : "/plan/todo");
+export function dueSoon(tasks: Task[], ends: { title: string; by: string }[], today: string, within = 7, max = 5, near: Near[] = []): Due[] {
+  const kind = (g: string) => (g.startsWith("Project") ? "/plan/projects" : "/plan/todo");
   const all = [
     ...tasks.filter((t) => !t.done && t.date).map((t) => ({ text: t.text, date: t.date!, tag: t.goal || "To-do", href: kind(t.goal) })),
-    ...goals.filter((g) => g.by && !finished({ steps: g.steps ?? [] })).map((g) => ({ text: g.title, date: g.by!, tag: "Goal deadline", href: "/plan/goals" })),
+    ...ends.map((p) => ({ text: p.title, date: p.by, tag: "Project", href: "/plan/projects" })),
   ];
   const rows = [
     ...all.map((d) => ({ ...d, days: between(today, d.date) })).filter((d) => d.days >= -3 && d.days <= within),
@@ -71,6 +71,21 @@ export function nowNext<E extends Timed>(events: E[], now: number): { ev: E; on:
   if (on && !(next && Date.parse(next.start) - now <= 600_000)) return { ev: on, on: true };
   const it = next ?? open[0];
   return it ? { ev: it, on: false } : null;
+}
+
+/** In the evening: the events of tomorrow, its hours before its whole days. Null while something of today still runs or comes. */
+export function tomorrowStarts<E extends Timed>(events: E[], now: number): E[] | null {
+  const today = midnight(new Date(now)), open = comingUp(events, now), hours = (ev: E) => !ev.all_day && !isLong(ev);
+  const day = (ev: E) => daysBetween(today, parseTime(ev.start, ev.all_day));
+  if (open.some((ev) => hours(ev) && day(ev) <= 0)) return null;
+  const next = open.filter((ev) => day(ev) === 1);
+  return [...next.filter(hours), ...next.filter((ev) => !hours(ev))];
+}
+
+/** What the first card shows: one event, and the next three small under it. `next` is there in the evening (`night`), when it is about tomorrow. */
+export function firstCard<E extends Timed & { id: string }>(events: E[], now: number, night: boolean): { next: E[] | null; pick: { ev: E; on: boolean } | null; rest: E[] } {
+  const next = night ? tomorrowStarts(events, now) : null, pick = next ? (next[0] ? { ev: next[0], on: false } : null) : nowNext(events, now);
+  return { next, pick, rest: (next ?? comingUp(events, now)).filter((e) => e.id !== pick?.ev.id).slice(0, 3) };
 }
 
 /** "Today", "Tomorrow", "in 3 days" or "2 days ago" for a day count. */

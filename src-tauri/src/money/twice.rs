@@ -51,7 +51,7 @@ fn copies(txs: &[Tx], at: &[usize], real: &dyn Fn(&str) -> bool) -> (Vec<usize>,
 pub(super) fn mark(txs: &mut [Tx], accounts: &[Account], said: &[Said], today: &str) {
     let real = |d: &str| said.iter().any(|s| s.what == "real" && s.from.as_str() <= d && d <= s.to.as_str());
     let sum = |at: &[usize]| at.iter().filter(|i| txs[**i].cur.is_empty() && txs[**i].cat != INTEREST).map(|i| txs[*i].amount).sum::<f64>();
-    let mut at: Vec<usize> = (0..txs.len()).collect();
+    let mut at: Vec<usize> = (0..txs.len()).filter(|i| !txs[*i].cash).collect();
     at.sort_by(|a, b| txs[*a].date.cmp(&txs[*b].date));
     let until = at.iter().rev().map(|i| txs[*i].date.as_str()).find(|d| *d <= today).unwrap_or("").to_string();
     // Only a balance of a day that the lines go on to can prove them. The end of a month is its last day, and the lines may end there.

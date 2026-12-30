@@ -9,6 +9,8 @@
   import { remember } from "$lib/remember";
   import { fade } from "svelte/transition";
   import { tick } from "svelte";
+  import { goto } from "$app/navigation";
+  import { page } from "$app/state";
   import { opensAt } from "$lib/shell/new.svelte";
   import Ring from "$lib/viz/Ring.svelte";
   import Strip from "$lib/viz/Strip.svelte";
@@ -17,6 +19,9 @@
   import Blocks from "$lib/life/Blocks.svelte";
   import ProblemBox from "$lib/life/ProblemBox.svelte";
   import Row from "$lib/life/Course.svelte";
+  import Trailer from "$lib/media/Trailer.svelte";
+  import Quiz from "$lib/life/theory/Quiz.svelte";
+  import { data, load as loadTheory } from "$lib/life/theory/store.svelte";
   import CourseSheet from "$lib/life/CourseSheet.svelte";
   import LessonSheet from "$lib/life/LessonSheet.svelte";
   import { Keeper } from "$lib/mind/keep.svelte";
@@ -26,14 +31,17 @@
   import { afterSwap } from "$lib/motion";
   import { onBack } from "$lib/ui/back";
   import { phone } from "$lib/phone";
-  import { index, lesson, mark, removeCourse, removeLesson, type Lesson, type Words } from "$lib/life/learning";
-  import { courseOf, readCount, resume, inSection, sectionsOf, setPlace, SECTIONS, type Course, type Progress } from "$lib/life/learning-logic";
+  import { openLink } from "$lib/home/home";
+  import { addTime, index, lesson, mark, removeCourse, removeLesson, type Lesson, type Words } from "$lib/life/learning";
+  import { courseOf, readCount, isAhead, resume, inSection, sectionsOf, setPlace, SECTIONS, type Course, type Progress } from "$lib/life/learning-logic";
+  import { ENOUGH, leftIn as minutesIn, leftOf, learned, long } from "$lib/life/times";
   import { examOf, need, paceLine, type Exam } from "$lib/life/pace";
   import { entries } from "$lib/projects";
   import { days, kindOf } from "$lib/projects/logic";
   import { ymd } from "$lib/plan-logic";
   import { closes } from "$lib/shell/first.svelte";
   import { inBox } from "$lib/shell/keep.svelte";
+  import { helper } from "$lib/mind/helper.svelte";
 
   const kept = remember("learning", () => ({ all, prog, exams }));
   let all: Course[] = $state.raw(kept.all ?? []);
@@ -130,6 +138,31 @@
     return () => window.removeEventListener("focus", f);
   });
 
+  // ---- How long it takes ----
+  const pc = $derived(learned(all, prog));
+  const about = $derived(new Map(all.map((c) => [c.id, minutesIn(c, pc.of(c.id), prog)])));
+  // The time with a lesson counts while it shows and something was touched in the last five minutes, until it is marked read.
+  let secs = 0, touched = 0;
+  const touch = () => (touched = Date.now());
+  /** Puts the time so far into the file. Under six seconds it was only a look. */
+  function keepTime() {
+    const k = key, min = Math.round(secs / 6) / 10;
+    secs = 0;
+    if (!k || min <= 0) return;
+    prog.time = { ...prog.time, [k]: (prog.time?.[k] ?? 0) + min };
+    addTime(k, min).catch((e) => (lost = `The time of this lesson is not saved: ${e}`));
+  }
+  $effect(() => {
+    if (!key) return;
+    touch();
+    const t = setInterval(() => {
+      if (document.visibilityState !== "visible" || !article?.checkVisibility()) { if (secs) keepTime(); return; }
+      if (isRead(key) || Date.now() - touched > 300_000) return;
+      if ((secs += 5) >= 120) keepTime();
+    }, 5000);
+    return () => clearInterval(t);
+  });
+
   const course = $derived(all.find((c) => c.id === courseId));
   const at = $derived(course ? course.lessons.findIndex((l) => l.key === key) : -1);
   const total = $derived(courses.reduce((n, c) => n + c.lessons.length, 0));
@@ -168,6 +201,7 @@
   });
 
   async function save(kind: "read" | "unread" | "answer" | "last", k: string) {
+    if (kind === "read") keepTime();
     if (kind === "unread") prog.read = prog.read.filter((x) => x !== k);
     const list = kind === "read" ? prog.read : kind === "answer" ? prog.answers : null;
     if (list) { if (!list.includes(k)) list.push(k); } else if (kind === "last") prog.last[courseOf(k)] = k;
@@ -179,6 +213,9 @@
     }
   }
 
+  /** The open lesson is really read: from now on it is where to go on. */
+  const goOn = () => { if (key && prog.last[courseOf(key)] !== key) save("last", key); };
+
   let asked = 0; // the lesson pressed last is the one that shows
   async function show(c: Course, k: string, done = false) {
     const mine = ++asked;
@@ -186,12 +223,13 @@
     try {
       const l = await lesson(k); // what is on the page stays until the lesson is here
       if (mine !== asked) return;
+      keepTime();
       if (done) keepPlace(true);
       courseId = opened = c.id; key = near = k; open = {}; cur = l; problem = "";
       try { localStorage.setItem(COURSE, c.id); } catch {}
     } catch (e) { if (mine === asked) problem = String(e); return; }
     finally { clearTimeout(wait); if (mine === asked) slow = false; }
-    save("last", k);
+    if (!isAhead(c, prog, k)) save("last", k);
     await tick();
     goTo(places()[k] ?? 0);
     article?.focus({ preventScroll: true }); // so the keys scroll the lesson, and a screen reader starts at its top
@@ -207,6 +245,7 @@
     const top = article.closest("main")!.getBoundingClientRect().top + 90;
     const n = done ? 0 : parts().findIndex((e) => e.getBoundingClientRect().bottom > top);
     if (!done && n < 1) return;
+    if (n * 2 >= parts().length) goOn();
     try { localStorage.setItem(PLACES, JSON.stringify(setPlace(places(), key, n))); } catch {}
   }
   function goTo(n: number) {
@@ -219,31 +258,50 @@
     main?.addEventListener("scroll", f, { passive: true });
     return () => { clearTimeout(t); main?.removeEventListener("scroll", f); };
   });
-  opensAt("lesson", async (k) => { await load(); const c = all.find((x) => x.lessons.some((l) => l.key === k)); if (c) show(c, k); });
+  let from = $state(""); // the page that opened the lesson, and gets the reader back
+  opensAt("lesson", async (k) => { from = page.url.searchParams.get("from") === "driving" ? "/learning/driving" : ""; await load(); const c = all.find((x) => x.lessons.some((l) => l.key === k)); if (c) show(c, k); });
   async function back(done = false) {
+    keepTime();
     if (done) keepPlace(true);
     const was = key;
     if (!courses.includes(course!)) pick("all"); // its course is in another kind than the one that shows
-    asked++; slow = false; key = ""; cur = null;
+    asked++; slow = false; key = from = ""; cur = null;
     await tick();
     document.querySelector(`[data-key="${was}"]`)?.scrollIntoView({ block: "center" }); // the list opens at the lesson that was open
+  }
+  /** Out of the lesson, to where it was opened. The list of the courses never flashes up on the way to another page. */
+  async function out(done = false) {
+    if (from) { keepTime(); if (done) keepPlace(true); await goto(from); }
+    await back(done);
   }
   async function step(d: -1 | 1) {
     if (!course) return;
     const n = course.lessons[at + d];
-    if (d === 1) save("read", key);
-    if (n) show(course, n.key, d === 1); else back(d === 1);
+    if (d === 1) { save("read", key); goOn(); }
+    if (n) show(course, n.key, d === 1); else out(d === 1);
   }
   // Android's Back: from the lesson to the courses, then the open course folds.
   const inCourse = $derived(phone.current && !!courseId), inLesson = $derived(phone.current && !!key);
   $effect(() => (inCourse ? onBack(() => (courseId = "")) : undefined));
-  $effect(() => (inLesson ? onBack(() => back()) : undefined));
+  $effect(() => (inLesson ? onBack(() => out()) : undefined));
   closes(() => key || courseId, async () => { if (key) await back(); courseId = ""; });
 
-  const reveal = (j: number) => { open[j] = true; save("answer", `${key}.${j}`); };
+  // The questions of a lesson of the driving course: they start on a press, so the keys 1 to 4 do nothing while one reads.
+  let asks = $state("");
+  const checks = $derived(key.startsWith("driving#") ? data.questions.filter((q) => q.lesson === key.slice(8)) : []);
+  $effect(() => { if (key.startsWith("driving#")) void loadTheory(); });
+  // "Ask Jarvis" knows the lesson, and what stands on the screen when a question goes out.
+  const inView = () => [...(article?.querySelectorAll<HTMLElement>(".lt, .blocks > *, .th, .prob, .quiz") ?? [])].filter((e) => { const r = e.getBoundingClientRect(), box = article!.closest("main")!.getBoundingClientRect(); return r.bottom > box.top + 80 && r.top < box.bottom; }).map((e) => e.innerText.replace(/\s+/g, " ").trim()).join("\n").slice(0, 2500);
+  $effect(() => {
+    helper.abouts["/learning"] = cur && key ? { name: cur.head.en || cur.head.title || "This lesson", lesson: key, page: () => `they read this part now:\n${inView()}`, asks: ["Explain this simply", "Give me an example", "Ask me a question"], note: "The lesson goes to Claude too." } : undefined;
+    return () => (helper.abouts["/learning"] = undefined);
+  });
+  const go = (e: Event, url: string) => { e.preventDefault(); openLink(url).catch((x) => (problem = String(x))); };
+
+  const reveal = (j: number) => { open[j] = true; save("answer", `${key}.${j}`); goOn(); };
 </script>
 
-<svelte:window onkeydown={(e) => e.key === "Escape" && key && !(e.target instanceof Element && e.target.closest("input, textarea, [contenteditable]")) && back()} />
+<svelte:window onpointermove={touch} onwheel={touch} onpointerdown={touch} onkeydown={(e) => { touch(); if (e.key === "Escape" && key && !(e.target instanceof Element && e.target.closest("input, textarea, [contenteditable]"))) out(); }} />
 
 {#if !cur}
   <header class="page-head"><div><h1 class="page-title rise">Learning</h1></div>{#if !loaded || all.length}<HeadArt name="empty/learning" />{/if}</header>
@@ -261,11 +319,11 @@
       {@const { c, l } = lead}
       {@const n = readCount(c, prog)}
       {@const p = paces.get(c.id)}
-      <section class="lead fill pane" data-tell="The lesson that comes next; press the button to read it." aria-label="The next lesson">
+      <section class="lead fill pane" aria-label="The next lesson">
         <div class="what">
           <span class="of">{c.name || c.id}</span>
           <h2 class="serif-i" class:long={lead.name.length > 34} class:longer={lead.name.length > 90}>{lead.name}</h2>
-          <p>Lesson {lead.at} of {c.lessons.length}{#if p}<span class="pace">{p.line}</span>{/if}</p>
+          <p>Lesson {lead.at} of {c.lessons.length}{#if !isRead(l.key)}<span class="takes">About {long(leftOf(l, pc.of(c.id), prog))}</span>{/if}{#if p}<span class="pace">{p.line}</span>{/if}</p>
           <button class="btn go" onclick={() => show(c, l.key)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3.2v9.6L12.6 8z" /></svg>Read it now</button>
         </div>
         <Ring value={n / c.lessons.length} size={phone.current ? 84 : 148} width={phone.current ? 9 : 14} title="{n} of {c.lessons.length} lessons read"><span class="pc">{Math.round((n / c.lessons.length) * 100)}%</span></Ring>
@@ -284,14 +342,15 @@
           {/if}
           <button class="btn new" onclick={newOne}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>New course</button>
         </header>
+        <p class="soft learns">{pc.from < ENOUGH ? "The times are a guess. They learn from every lesson you finish." : `The times are learned from the ${pc.from} lessons you finished.`}</p>
         <ul>
           {#each stands ? courses : courses.slice(0, 4) as c (c.id)}
-            <Row {c} {prog} open={courseId === c.id} {near} pace={paces.get(c.id)?.today ? paces.get(c.id)!.line : ""} ontoggle={() => { near = ""; courseId = courseId === c.id ? "" : c.id; }} onlesson={(k) => show(c, k)} onnew={() => write(`${c.id}#`)} onedit={() => (form = c.id)} />
+            <Row {c} {prog} by={pc.of(c.id)} left={about.get(c.id) ?? 0} open={courseId === c.id} {near} pace={paces.get(c.id)?.today ? paces.get(c.id)!.line : ""} ontoggle={() => { near = ""; courseId = courseId === c.id ? "" : c.id; }} onlesson={(k) => show(c, k)} onnew={() => write(`${c.id}#`)} onedit={() => (form = c.id)} />
           {/each}
         </ul>
       </section>
     {:else if !problem}
-      <div class="empty" data-tell="Your courses will stand here.">
+      <div class="empty">
         <Art name="empty/learning" width={250} />
         <p>{problems.length ? "No course can be read now." : "No courses yet. Make the first one."}</p>
         <button class="btn pri" onclick={newOne}>New course</button>
@@ -304,19 +363,19 @@
   {/each}
 {:else}
   {#key key}
-    <div class="lesson"><article class="pane bare" bind:this={article} tabindex="-1" data-tell="One lesson, with its tasks and problems." in:fade={{ duration: 160 }}>
+    <div class="lesson"><article class="pane bare" bind:this={article} tabindex="-1" in:fade={{ duration: 160 }}>
       <div class="bar">
-        <button class="btn" onclick={() => back()}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5L5.5 8l4.5 4.5" /></svg>All courses</button>
+        <button class="btn" onclick={() => out()}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M10 3.5L5.5 8l4.5 4.5" /></svg>{from ? "Driving test" : "All courses"}</button>
         {#if cur.own}<button class="btn" onclick={() => write(key)}>Edit lesson</button>{/if}
       </div>
       {#if course}
-        <div class="trail">{#if course.lessons.length <= 40}<Strip values={cells(course).v} titles={cells(course).t} today={at} label="Lesson {at + 1} of {course.lessons.length}" />{:else}<div class="line"><Meter value={(at + 1) / course.lessons.length} height={6} label="Lesson {at + 1} of {course.lessons.length}" /></div>{/if}<span class="meta">{course.name || course.id}, lesson {at + 1} of {course.lessons.length}</span></div>
+        <div class="trail">{#if course.lessons.length <= 40}<Strip values={cells(course).v} titles={cells(course).t} today={at} label="Lesson {at + 1} of {course.lessons.length}" />{:else}<div class="line"><Meter value={(at + 1) / course.lessons.length} height={6} label="Lesson {at + 1} of {course.lessons.length}" /></div>{/if}<span class="meta">{course.name || course.id}, lesson {at + 1} of {course.lessons.length}{isRead(key) ? "" : `. About ${long(leftOf(cur.head, pc.of(course.id), prog))}`}</span></div>
       {/if}
       {#if !cur.own}<div class="meta">{cur.head.id}{cur.head.video ? ` · ${cur.head.video}` : ""}</div>{/if}
       <h1 class="lt serif-i" class:long={(cur.head.en || cur.head.title).length > 34} class:longer={(cur.head.en || cur.head.title).length > 90}>{cur.head.en || cur.head.title || `Lesson ${at + 1}`}</h1>
       {#if cur.head.en && cur.head.title && cur.head.title !== cur.head.en}<div class="meta">{cur.head.title}</div>{/if}
       {#if cur.own?.video}<div class="video"><Blocks blocks={[{ p: cur.own.video }]} own /></div>{/if}
-      <Blocks blocks={cur.body} own={!!cur.own} />
+      <Blocks blocks={cur.body} own={!!cur.own || !!cur.sources} />
       {#if cur.own && !cur.own.text && !cur.tasks.length}<p class="soft">Nothing written yet.</p>{/if}
       {#if cur.tasks.length}
         <h2 class="th">Think it through <span class="meta">· {tasksShown} of {cur.tasks.length} answers seen</span></h2>
@@ -325,7 +384,7 @@
             <div class="tq"><Blocks blocks={t.ask ?? [{ p: `${j + 1}. ${t.q}` }]} own={!!cur.own} /></div>
             {#if t.code !== undefined}<Blocks blocks={[{ code: t.code }]} />{/if}
             {#if open[j]}
-              <div class="ans"><Blocks blocks={t.answer} own={!!cur.own} /></div>
+              <div class="ans"><Blocks blocks={t.answer} own={!!cur.own || !!cur.sources} /></div>
             {:else}
               <button class="btn sm" onclick={() => reveal(j)}>Show answer</button>
             {/if}
@@ -336,15 +395,25 @@
         <h2 class="th">Code it</h2>
         {#each cur.problems as p (p.id)}<ProblemBox {p} lesson={cur.head.en} />{/each}
       {/if}
+      {#if checks.length}
+        <h2 class="th">Check yourself</h2>
+        {#if asks === key}<Quiz questions={checks} starts />{:else}<button class="btn pri ask" onclick={() => (asks = key)}>Start the {checks.length} questions</button>{/if}
+      {/if}
+      {#if cur.sources?.length}
+        <h2 class="th">Sources</h2>
+        <ul class="sources">{#each cur.sources as s}<li><a href={s.url} onclick={(e) => go(e, s.url)}>{s.name}</a></li>{/each}</ul>
+        <p class="soft">Contains public sector information licensed under the Open Government Licence v3.0.</p>
+      {/if}
       <div class="pager">
         <button class="btn" onclick={() => step(-1)} disabled={at <= 0}>Previous</button>
-        <button class="btn" onclick={() => save(isRead(key) ? "unread" : "read", key)}>{isRead(key) ? "Mark as not read" : "Mark read"}</button>
+        <button class="btn" onclick={() => { if (isRead(key)) return void save("unread", key); save("read", key); goOn(); }}>{isRead(key) ? "Mark as not read" : "Mark read"}</button>
         <button class="btn pri" onclick={() => step(1)}>{at >= (course?.lessons.length ?? 0) - 1 ? "Done" : "Done, next lesson"}</button>
       </div>
     </article></div>
   {/key}
 {/if}
 
+<Trailer />
 {#if form}
   {#key form}<CourseSheet c={mine} {draft} sections={names} onclose={() => (form = "")} onmade={made} onchange={load} ondelete={() => mine && deleteCourse(mine)} />{/key}
 {/if}
@@ -371,18 +440,22 @@
   .all { margin-top: 32px; }
   .all header { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; }
   .all h2 { margin: 0; font-size: 21px; font-weight: 700; letter-spacing: -0.01em; }
+  .learns { margin: 4px 0 0; }
   .all ul { margin: 4px 0 0; padding: 0; list-style: none; }
   .seg { display: flex; flex-wrap: wrap; gap: 2px; margin-left: auto; padding: 4px; border-radius: 22px; background: var(--hover); }
   .seg button { min-height: 32px; padding: 4px 14px; border-radius: 999px; font-size: 14px; font-weight: 600; color: var(--ink-soft); transition: color 150ms var(--ease-out); }
   .seg span { min-width: 0; overflow-wrap: anywhere; }
   .all h2 ~ .new:nth-child(3) { margin-left: auto; }
   .seg .on { color: var(--ink); }
+  @media (min-width: 721px) and (max-width: 1250px) { .all header .new { margin-left: auto; } .seg { order: 1; } } /* too narrow for one line: the sections go below, not the button */
+  @media (min-width: 1251px) and (max-width: 1340px) { :global(.shell.side) .all header .new { margin-left: auto; } :global(.shell.side) .seg { order: 1; } } /* the menu at the side takes its width too */
   .empty { display: grid; justify-items: center; gap: 8px; padding: 26px 0 40px; text-align: center; }
   .empty p { margin: 0; font-size: 18px; color: var(--ink-soft); }
   .empty .btn { margin-top: 8px; }
 
   /* 60 to 80 letters on a line, by the font, and room between the lines, as a lesson can be very long. */
   .lesson { max-width: 660px; margin: 6px auto 30px; font-size: 16.5px; }
+  article { user-select: text; } /* to mark what is not clear, for Jarvis */
   article:focus-visible { outline: none; } /* it has the focus only so the keys scroll it */
   .bar { display: flex; justify-content: space-between; gap: 10px; }
   .video { margin-top: -4px; font-size: 15px; }
@@ -398,6 +471,9 @@
   .task { margin-bottom: 14px; }
   .tq { font-weight: 600; }
   .ans { padding: 6px 16px; border-radius: 14px; background: var(--accent-tint); }
+  .ask { min-height: 44px; }
+  .sources { margin: 0 0 10px; padding-left: 20px; font-size: 15px; line-height: 1.7; }
+  .sources a { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
   .pager { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 28px; }
   .pager .pri { margin-left: auto; }
   @media (max-width: 720px) {

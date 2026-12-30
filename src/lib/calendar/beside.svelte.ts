@@ -13,7 +13,7 @@ import { quietIn, type Quiet } from "./quiet";
 import type { CalendarStore, Ev } from "./store.svelte";
 import { todoTime, withTime, type TodoTime } from "./todo-time";
 
-/** A to-do with a date, a goal's step or a project's task. `key` names its line for good, `time` is its place in the day. */
+/** A to-do with a date, or a project's task. `key` names its line for good, `time` is its place in the day. */
 export type Due = { key: string; it: Task; name: string; time: TodoTime | null };
 
 export class Beside {
@@ -75,6 +75,8 @@ export class Beside {
     if (s !== null && !withTime(t.it.text, null)) return Promise.resolve(false);
     return this.#said(todoList.edit(t.key, text, date));
   };
+  /** Another day for a to-do, with its words and its time as they are. */
+  toDay = (t: Due, d: Date) => this.#said(todoList.edit(t.key, t.it.text, ymd(d)));
   #said = async (p: Promise<boolean>) => {
     const ok = await p;
     if (!ok) this.#cal.say(todoList.problem || "That to-do was not saved. It is as it was.");

@@ -1,7 +1,7 @@
 // Run: npm test.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { climb, setsOf, setsText, setText, liftAt, dropSet, before, typedKg, typedReps, fillWorkout, keptDate, liftsOf, numberOf, target, yearToo } from "../src/lib/gym/live.ts";
+import { afterSet, e1rm, moreKg, targetText, turnsOf, typedSecs, climb, setsOf, setsText, setText, liftAt, dropSet, before, typedKg, typedReps, fillWorkout, keptDate, liftsOf, numberOf, target, yearToo } from "../src/lib/gym/live.ts";
 
 const lift = (...done) => ({ sets: done.map((d) => ({ done: d })) });
 
@@ -96,11 +96,53 @@ test("a target keeps its weight and says what it cannot read", () => {
   const show = (t) => { const g = target(t); return `${g.sets.map((s) => `${s.kg}x${s.reps}`).join(" ")}${g.say ? ` | ${g.say}` : ""}`; };
   for (const [t, is] of [
     ["3x8 70kg", "70x8 70x8 70x8"], ["80kg 5x5", "80x5 80x5 80x5 80x5 80x5"], ["2x8, 70kg", "70x8 70x8"], ["2 x 5 @ 62,5 kg", "62.5x5 62.5x5"], ["2 sets of 8", "0x8 0x8"], ["2 x 70kg x 8", "70x8 70x8"],
-    ["2x8-12", "0x8 0x8 | 2x8-12"], ["to failure", "0x8 0x8 0x8 | to failure"], ["40kg x 10, 60kg x fail", "40x10 60x10 | 40kg x 10, 60kg x fail"], ["2x8 each side", "0x8 0x8 | 2x8 each side"], ["100kg", "100x8 100x8 100x8"], ["bw x 10, bw x 10", "0x10 0x10"], ["12 reps", "0x12"],
+    ["2x8-12", "0x8 0x8 | 2x8-12"], ["to failure", "0x8 0x8 0x8"], ["40kg x 10, 60kg x fail", "40x10 60x10"], ["3x8, slowly", "0x8 0x8 0x8 | 3x8, slowly"], ["2x8 each side", "0x8 0x8 | 2x8 each side"], ["100kg", "100x8 100x8 100x8"], ["bw x 10, bw x 10", "0x10 0x10"], ["12 reps", "0x12"],
   ]) assert.equal(show(t), is, t);
 });
 
 test("a day of a year ago says its year", () => {
   const o = { day: "numeric", month: "short" };
   assert.deepEqual([yearToo("2026-12-23", "2027-01-02", o), yearToo("2025-12-28", "2026-12-27", { ...o, weekday: "short" })], [o, { ...o, weekday: undefined, year: "numeric" }]);
+});
+
+test("a target knows times, kinds and its rest", () => {
+  const show = (t) => { const g = target(t); return g.sets.map((s) => `${s.kg || ""}${s.secs ? `${s.secs}s` : `x${s.reps}`}${s.kind ?? ""}`).join(" ") + (g.rest ? ` rest ${g.rest}` : "") + (g.superset ? " +" : "") + (g.say ? ` | ${g.say}` : ""); };
+  for (const [t, is] of [
+    ["3x45s", "45s 45s 45s"], ["2 x 1:30", "90s 90s"], ["10 min", "600s"], ["2x20kg x 30s", "2030s 2030s"], ["60s, 45s", "60s 45s"],
+    ["20kg x 10 warm-up, 60kg x 8, 60kg x 6 to failure, 40kg x 12 drop set", "20x10warm 60x8 60x6fail 40x12drop"], ["2x8, failure", "x8fail x8fail"], ["1x8 warm up", "x8warm"],
+    ["2x8 60kg, rest 2:00, superset", "60x8 60x8 rest 120 +"], ["1x5, rest 90", "x5 rest 90"], ["1x5, rest well", "x5 | 1x5, rest well"],
+  ]) assert.equal(show(t), is, t);
+  const back = (sets, more = {}) => { const line = targetText({ sets, ...more }), g = target(line); assert.deepEqual([g.sets.map((s) => ({ ...s })), g.rest, g.superset, g.say], [sets, more.rest ?? 0, !!more.superset, ""], line); return line; };
+  const s = (kg, reps, more = {}) => ({ kg, reps, ...more });
+  assert.equal(back([s(60, 8), s(60, 8), s(60, 8)], { rest: 120, superset: true }), "3x8 60kg, rest 2:00, superset");
+  assert.equal(back([s(0, 0, { secs: 45 }), s(0, 0, { secs: 45 })]), "2x45s");
+  assert.equal(back([s(20, 10, { kind: "warm" }), s(62.5, 8), s(62.5, 6, { kind: "fail" }), s(0, 12, { kind: "drop" }), s(10, 0, { secs: 90 })]), "20kg x 10 warm-up, 62.5kg x 8, 62.5kg x 6 failure, bw x 12 drop, 10kg x 90s");
+  assert.deepEqual(["45", "1:30", "2 min", "0", "1:75", "x"].map((t) => typedSecs(t, 7)), [45, 90, 120, 7, 7, 7]);
+});
+
+test("a superset goes on at once and rests after its round, a drop set never rests", () => {
+  const ex = (superset, ...sets) => ({ superset, sets: sets.map((s) => ({ done: s === 1, ...(s === "drop" ? { kind: "drop" } : {}) })) });
+  const pair = (a, b) => [ex(true, ...a), ex(false, ...b), ex(false, 0)];
+  assert.deepEqual([turnsOf(pair([0], [0]), 0), turnsOf(pair([0], [0]), 1), turnsOf(pair([0], [0]), 2)], [[0, 1], [0, 1], [2, 2]]);
+  assert.deepEqual(afterSet(pair([1, 0], [0, 0]), 0, 0), { next: 1, rest: false });
+  assert.deepEqual(afterSet(pair([1, 0], [1, 0]), 1, 0), { next: 0, rest: true });
+  assert.deepEqual(afterSet(pair([1, 1], [1, 1]), 1, 1), { next: 2, rest: true });
+  assert.deepEqual(afterSet([ex(false, 1, "drop")], 0, 0), { next: 0, rest: false });
+  assert.deepEqual(afterSet([ex(false, 1, 0)], 0, 0), { next: 0, rest: true });
+});
+
+test("more weight only when all of last time was done", () => {
+  const s = (kg, reps, kind) => ({ kg, reps, kind }), plan = [{ reps: 8 }, { reps: 8 }];
+  assert.equal(moreKg([s(20, 10, "warm"), s(60, 8), s(60, 9)], plan), 62.5);
+  assert.equal(moreKg([s(10, 8), s(10, 8)], plan), 11);
+  for (const last of [[s(60, 8), s(60, 7)], [s(60, 8)], [s(60, 8), s(55, 8)], [s(0, 12), s(0, 12)], []]) assert.equal(moreKg(last, plan), 0);
+});
+
+test("times and warm-ups in the words and the bests of a lift", () => {
+  assert.deepEqual([setText({ kg: 0, reps: 0, secs: 45 }), setText({ kg: 10, reps: 0, secs: 90 }), setText({ kg: 0, reps: 0, secs: 3725 })], ["0:45", "10 kg × 1:30", "1:02:05"]);
+  assert.equal(setsText([{ kg: 20, reps: 10, kind: "warm" }, { kg: 60, reps: 8 }, { kg: 60, reps: 8 }]), "2 × 8, 60 kg");
+  assert.equal(setsText([{ kg: 0, reps: 0, secs: 60 }, { kg: 0, reps: 0, secs: 60 }]), "2 × 1:00");
+  const all = [{ exercises: [{ name: "Plank", sets: [{ kg: 0, reps: 0, secs: 40 }, { kg: 0, reps: 0, secs: 60 }] }, { name: "Squat", sets: [{ kg: 200, reps: 8, kind: "warm" }, { kg: 80, reps: 8 }] }] }];
+  assert.deepEqual(liftsOf(all).map((l) => l.best), [{ kg: 0, reps: 0, secs: 60 }, { kg: 80, reps: 8 }]);
+  assert.deepEqual([climb(all, "Plank"), climb(all, "Squat")], [[60], [e1rm({ kg: 80, reps: 8 })]]);
 });

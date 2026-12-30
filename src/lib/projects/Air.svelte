@@ -65,7 +65,9 @@
 
   /** Over which project it is, and between which rows. */
   function look(now: number) {
-    const list = cards(), boxes = list.map((c) => c.getBoundingClientRect());
+    // Two columns stand side by side: only the lists of the one it is over, or next to.
+    const all = cards().map((c) => ({ c, b: c.getBoundingClientRect() })), far = (b: DOMRect) => Math.max(b.left - x, x - b.right, 0);
+    const least = Math.min(...all.map(({ b }) => far(b))), near = all.filter(({ b }) => far(b) === least), list = near.map(({ c }) => c), boxes = near.map(({ b }) => b);
     let i = boxes.findIndex((b) => y < b.bottom + 7);
     if (i < 0) i = list.length - 1;
     const card = list[i], box = boxes[i], id = card?.dataset.group;
@@ -77,10 +79,10 @@
     }
     resting = "";
     if (desk.group(id)?.is === "main") return spot(id, Infinity, 0); // it goes by date
-    const rows = [...card.querySelectorAll<HTMLElement>("[data-task]")].map((r) => r.getBoundingClientRect());
+    const there = [...card.querySelectorAll<HTMLElement>("[data-at]")], rows = there.map((r) => r.getBoundingClientRect()); // of a long list only the rows near by are there
     const n = rows.filter((r) => y > (r.top + r.bottom) / 2).length;
     const edge = n < rows.length ? rows[n].top : (rows.at(-1)?.bottom ?? card.querySelector("header")!.getBoundingClientRect().bottom);
-    spot(id, n, edge - box.top);
+    spot(id, n < there.length ? +there[n].dataset.at! : +(there.at(-1)?.dataset.at ?? -1) + 1, edge - box.top);
   }
   function spot(id: string, n: number, top: number) {
     const s = desk.spot, to = Math.round(top);

@@ -14,7 +14,6 @@
 .mny .of { font-weight: 400; color: var(--ink-soft); font-size: 12.5px; }
 .mny .x { flex: none; width: 24px; height: 24px; display: grid; place-items: center; border-radius: 50%; color: var(--ink-faint); }
 .mny .x:hover { background: var(--hover); color: var(--ink); }
-.mny .x.ask { width: auto; padding: 0 8px; border-radius: 12px; font-size: 12px; font-weight: 600; color: var(--accent); }
 .mny .x svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
 .mny .pad .sub { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 8px 0 4px; --sel-bg: var(--card-2); }
 .mny .pad .sub input.grow { flex: 1; min-width: 120px; }
@@ -27,7 +26,6 @@
 @media (max-width: 720px) {
   .mny .pad { padding: 14px; }
   .mny .x { width: 44px; height: 44px; }
-  .mny .x.ask { height: 44px; border-radius: 22px; }
   .mny .w.wide { flex: 1 1 100%; }
   .mny .chk { min-height: 44px; }
 }

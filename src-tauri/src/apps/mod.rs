@@ -8,11 +8,12 @@ pub(crate) mod find;
 mod ico;
 pub(crate) mod icons;
 pub(crate) mod installed;
-mod mine;
+pub(crate) mod mine;
 pub(crate) mod playtime;
 pub(crate) mod starts;
 pub(crate) mod updates;
-mod read;
+pub(crate) mod used;
+pub(crate) mod read;
 pub(crate) mod win;
 mod winget;
 
@@ -34,7 +35,7 @@ fn test() -> Option<String> {
 pub fn pretend() -> bool { test().is_some() }
 
 /// The background process. Each part waits for its own switch.
-pub fn start() { updates::start(); playtime::start(); }
+pub fn start() { updates::start(); playtime::start(); used::start(); }
 
 /// A switch of settings.json that is off until the user turns it on.
 fn on(key: &str) -> bool { crate::settings::read().get(key).and_then(|v| v.as_bool()).unwrap_or(false) }
@@ -99,3 +100,17 @@ mod tests {
         assert!(!all.contains("accept") && !all.contains("--all"), "{all}");
     }
 }
+
+/// For fuzz.rs: the files and answers of other programs, and the two files of this page.
+#[cfg(test)]
+pub(crate) fn shake(g: &mut crate::fuzz::Gen, t: &str) {
+    let w = g.word();
+    g.run("playtime", || drop(playtime::parse(t)));
+    g.run("winget", || drop(winget::pins(t)));
+    g.run("riot", || drop(find::riot_dir(t)));
+    g.run("gaming_root", || drop(find::gaming_root(t.as_bytes())));
+    g.run("command", || drop(installed::split(&w)));
+    mine::shake(g, t);
+}
+#[cfg(test)]
+pub(crate) fn shake_bytes(g: &mut crate::fuzz::Gen, b: &[u8]) { ico::shake_bytes(g, b); }

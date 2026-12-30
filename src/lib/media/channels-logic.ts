@@ -31,7 +31,7 @@ export function linkKind(pasted: string): { kind: "video" | "channel" | "playlis
 export function linkFor(pasted: string, what: "video" | "channel"): { link: string; problem: string } {
   const k = linkKind(pasted), link = pasted.trim();
   if (k.problem) return { link: "", problem: k.problem };
-  if (what === "video") return k.kind === "video" || k.kind === "both" ? { link, problem: "" } : { link: "", problem: "This is the link of a channel or playlist. Press Add, then Channel or playlist." };
+  if (what === "video") return k.kind === "video" || k.kind === "both" ? { link, problem: "" } : { link: "", problem: "This is the link of a channel or playlist. One video at a time, please." };
   return k.kind === "video" ? { link: "", problem: "This is the link of one video. Press Add, then Video." } : { link: k.kind === "both" ? k.list : link, problem: "" };
 }
 
@@ -120,14 +120,20 @@ export function checkedAt(at: number, now = new Date()) {
   return `Last check ${between(d, now) <= 0 ? time : `${ago(d.toISOString().slice(0, 16).replace("T", " "), now).toLowerCase()}, ${time}`}`;
 }
 
+const asFile = (v: Vid) => ({ name: v.title, sub: "", rel: v.rel, path: v.path, size: v.size, mtime: 0, kind: "mp4", bad: "", art: v.art });
+/** Every video of a channel or playlist that is on this computer, once, the newest first. */
+export function hereOf(view: View | undefined) {
+  const all = new Map([...(view?.sources ?? []).flatMap((s) => s.videos), ...(view?.others ?? [])].filter((v) => v.state === "here").map((v) => [v.id, v]));
+  return [...all.values()].sort((a, b) => b.at.localeCompare(a.at)).map(asFile);
+}
+
 /** What the player gets. */
 export const playable = (v: Vid, sub = "") => ({ name: v.title, sub, path: v.path, rel: v.rel });
 /** Begun and not finished videos for the banner: one by one for a channel, the whole list for a playlist. */
 export function begun(view: View | undefined, seen: Seen) {
   const has = (v: Vid) => !seen[v.rel]?.done && (seen[v.rel]?.pos ?? 0) >= 5 && v.state === "here";
-  const as = (v: Vid) => ({ name: v.title, sub: "", rel: v.rel, path: v.path, size: v.size, mtime: 0, kind: "mp4", bad: "", art: v.art });
   return (view?.sources ?? []).flatMap((s) => {
-    if (s.kind === "channel") return s.videos.filter(has).map((v) => ({ name: v.title, items: [as(v)], kind: "" }));
-    return s.videos.some(has) ? [{ name: s.name, items: s.videos.filter((v) => v.state === "here").map(as), kind: "" }] : [];
+    if (s.kind === "channel") return s.videos.filter(has).map((v) => ({ name: v.title, items: [asFile(v)], kind: "" }));
+    return s.videos.some(has) ? [{ name: s.name, items: s.videos.filter((v) => v.state === "here").map(asFile), kind: "" }] : [];
   });
 }

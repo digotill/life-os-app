@@ -6,7 +6,7 @@
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::path::{Path, PathBuf};
 
-use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW, LOAD_WITH_ALTERED_SEARCH_PATH};
+use windows_sys::Win32::System::LibraryLoader::{LoadLibraryExW, LOAD_WITH_ALTERED_SEARCH_PATH};
 
 pub const RATE: i32 = 16000;
 
@@ -124,45 +124,53 @@ fn dll_path() -> Option<PathBuf> {
     [exe_dir, speech].into_iter().map(|d| d.join(name)).find(|p| p.exists())
 }
 
-fn load_api() -> Result<&'static Api, String> {
-    static API: std::sync::OnceLock<Result<Api, String>> = std::sync::OnceLock::new();
-    API.get_or_init(|| {
+/// Adds one C function of the library to what stands in a struct.
+macro_rules! sherpa {
+    ($lib:expr, $name:literal) => {{
+        match unsafe { windows_sys::Win32::System::LibraryLoader::GetProcAddress($lib as _, concat!($name, "\0").as_ptr()) } {
+            Some(p) => unsafe { std::mem::transmute(p) },
+            None => return Err(format!("sherpa-onnx-c-api.dll has no {}", $name)),
+        }
+    }};
+}
+pub(crate) use sherpa;
+
+/// The library itself, loaded once. The voice that speaks (`voice/own.rs`) takes its functions from it too.
+pub(crate) fn library() -> Result<usize, String> {
+    static LIB: std::sync::OnceLock<Result<usize, String>> = std::sync::OnceLock::new();
+    LIB.get_or_init(|| {
         let path = dll_path().ok_or("sherpa-onnx-c-api.dll not found beside the exe or in %LOCALAPPDATA%\\LifeOSDesktop\\speech")?;
         let wide: Vec<u16> = path.as_os_str().to_string_lossy().encode_utf16().chain([0]).collect();
         // Altered search path: onnxruntime.dll is taken from the same folder, not the older copy in System32.
         let lib = unsafe { LoadLibraryExW(wide.as_ptr(), std::ptr::null_mut(), LOAD_WITH_ALTERED_SEARCH_PATH) };
-        if lib.is_null() {
-            return Err(format!("could not load {}", path.display()));
-        }
-        macro_rules! f {
-            ($name:literal) => {{
-                let p = unsafe { GetProcAddress(lib, concat!($name, "\0").as_ptr()) };
-                match p {
-                    Some(p) => unsafe { std::mem::transmute(p) },
-                    None => return Err(format!("{} has no {}", path.display(), $name)),
-                }
-            }};
-        }
+        if lib.is_null() { Err(format!("could not load {}", path.display())) } else { Ok(lib as usize) }
+    }).clone()
+}
+
+fn load_api() -> Result<&'static Api, String> {
+    static API: std::sync::OnceLock<Result<Api, String>> = std::sync::OnceLock::new();
+    API.get_or_init(|| {
+        let lib = library()?;
         Ok(Api {
-            create_recognizer: f!("SherpaOnnxCreateOfflineRecognizer"),
-            create_stream: f!("SherpaOnnxCreateOfflineStream"),
-            destroy_stream: f!("SherpaOnnxDestroyOfflineStream"),
-            accept: f!("SherpaOnnxAcceptWaveformOffline"),
-            decode: f!("SherpaOnnxDecodeOfflineStream"),
-            result: f!("SherpaOnnxGetOfflineStreamResult"),
-            destroy_result: f!("SherpaOnnxDestroyOfflineRecognizerResult"),
-            create_vad: f!("SherpaOnnxCreateVoiceActivityDetector"),
-            vad_accept: f!("SherpaOnnxVoiceActivityDetectorAcceptWaveform"),
-            vad_empty: f!("SherpaOnnxVoiceActivityDetectorEmpty"),
-            vad_front: f!("SherpaOnnxVoiceActivityDetectorFront"),
-            vad_pop: f!("SherpaOnnxVoiceActivityDetectorPop"),
-            vad_destroy_segment: f!("SherpaOnnxDestroySpeechSegment"),
-            vad_reset: f!("SherpaOnnxVoiceActivityDetectorReset"),
-            vad_flush: f!("SherpaOnnxVoiceActivityDetectorFlush"),
-            create_resampler: f!("SherpaOnnxCreateLinearResampler"),
-            destroy_resampler: f!("SherpaOnnxDestroyLinearResampler"),
-            resample: f!("SherpaOnnxLinearResamplerResample"),
-            resample_free: f!("SherpaOnnxLinearResamplerResampleFree"),
+            create_recognizer: sherpa!(lib, "SherpaOnnxCreateOfflineRecognizer"),
+            create_stream: sherpa!(lib, "SherpaOnnxCreateOfflineStream"),
+            destroy_stream: sherpa!(lib, "SherpaOnnxDestroyOfflineStream"),
+            accept: sherpa!(lib, "SherpaOnnxAcceptWaveformOffline"),
+            decode: sherpa!(lib, "SherpaOnnxDecodeOfflineStream"),
+            result: sherpa!(lib, "SherpaOnnxGetOfflineStreamResult"),
+            destroy_result: sherpa!(lib, "SherpaOnnxDestroyOfflineRecognizerResult"),
+            create_vad: sherpa!(lib, "SherpaOnnxCreateVoiceActivityDetector"),
+            vad_accept: sherpa!(lib, "SherpaOnnxVoiceActivityDetectorAcceptWaveform"),
+            vad_empty: sherpa!(lib, "SherpaOnnxVoiceActivityDetectorEmpty"),
+            vad_front: sherpa!(lib, "SherpaOnnxVoiceActivityDetectorFront"),
+            vad_pop: sherpa!(lib, "SherpaOnnxVoiceActivityDetectorPop"),
+            vad_destroy_segment: sherpa!(lib, "SherpaOnnxDestroySpeechSegment"),
+            vad_reset: sherpa!(lib, "SherpaOnnxVoiceActivityDetectorReset"),
+            vad_flush: sherpa!(lib, "SherpaOnnxVoiceActivityDetectorFlush"),
+            create_resampler: sherpa!(lib, "SherpaOnnxCreateLinearResampler"),
+            destroy_resampler: sherpa!(lib, "SherpaOnnxDestroyLinearResampler"),
+            resample: sherpa!(lib, "SherpaOnnxLinearResamplerResample"),
+            resample_free: sherpa!(lib, "SherpaOnnxLinearResamplerResampleFree"),
         })
     })
     .as_ref()
@@ -184,10 +192,12 @@ pub struct Decoded {
 pub struct Recognizer {
     api: &'static Api,
     ptr: P,
+    one: std::sync::Mutex<()>,
 }
 
-// The handle is only used from the dictation thread, or the test mode's one thread.
+// Alt+Space and the microphone of Jarvis share it (mod.rs, MODEL): `one` lets them in one after the other.
 unsafe impl Send for Recognizer {}
+unsafe impl Sync for Recognizer {}
 
 /// Threads for the encoder, at most 8; `LIFEOS_DICT_THREADS` overrides it for timing runs. On the laptop
 /// (8 cores) 8 kept up best: 0.43 s behind at most, against 0.99 s on 2 threads.
@@ -223,11 +233,12 @@ impl Recognizer {
         if ptr.is_null() {
             return Err(format!("sherpa-onnx could not load the model in {}", model_dir.display()));
         }
-        Ok(Self { api, ptr })
+        Ok(Self { api, ptr, one: std::sync::Mutex::new(()) })
     }
 
     pub fn transcribe(&self, samples: &[f32]) -> Decoded {
         let a = self.api;
+        let _one = self.one.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         unsafe {
             let s = (a.create_stream)(self.ptr);
             (a.accept)(s, RATE, samples.as_ptr(), samples.len() as i32);

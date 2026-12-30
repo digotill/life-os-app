@@ -1,4 +1,4 @@
-// What Overview decides about a day: what is left from yesterday, what was done, days away, moved to-dos, the piece of the board.
+// What Overview decides about a day: what is left from yesterday, what was done, days away, moved to-dos.
 // No Tauri or $lib imports, so `npm test` runs it.
 // @ts-expect-error node needs the .ts extension here and the app build does not allow it
 import { between, hm } from "../plan-logic.ts";
@@ -59,5 +59,18 @@ export function did(o: Done): string[] {
   return all.filter((t) => t.trim() && !seen.has(low(t)) && seen.add(low(t)));
 }
 
-/** One piece of the vision board, another one each day. */
-export const piece = <T>(tiles: T[], today: string): T | undefined => tiles[between("2026-01-01", today) % tiles.length];
+// ---- The evening ----
+
+/** From here on Overview is about what is still open and how tomorrow starts. */
+export const NIGHT = 20;
+export type Open = { kind: "top" | "todo" | "habit"; text: string; done: boolean; key?: string };
+/** What is still open today, each thing once: the Top 3, the to-dos of today, the habits. `keep` names what was ticked a moment ago: it stays. */
+export function stillOpen(o: { today: string; top: Line[]; tasks: (Line & { date: string | null; key: string })[]; habits: string[]; ticked: string[]; keep: string[] }): Open[] {
+  const did = new Set(o.ticked.map(low)), keep = new Set(o.keep.map(low)), seen = new Set<string>();
+  const all: Open[] = [
+    ...o.top.map((t) => ({ kind: "top" as const, text: t.text, done: t.done })),
+    ...o.tasks.filter((t) => t.date === o.today).map((t) => ({ kind: "todo" as const, text: t.text, done: t.done, key: t.key })),
+    ...o.habits.map((h) => ({ kind: "habit" as const, text: h, done: did.has(low(h)) })),
+  ];
+  return all.filter((x) => x.text.trim() && !seen.has(low(x.text)) && seen.add(low(x.text))).filter((x) => !x.done || keep.has(low(x.text)));
+}

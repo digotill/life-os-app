@@ -23,6 +23,11 @@ pub struct Quality {
     /// Height in pixels, 0 for the screen's own; never above the screen's.
     pub height: u32,
     pub fps: u32,
+    /// How much of the usual bit rate, in per cent: 50, 100 or 200.
+    pub rate: u32,
+}
+impl Quality {
+    fn kbps(self, w: u32, h: u32, fps: u32) -> u32 { kbps(w, h, fps) * self.rate / 100 }
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -66,8 +71,7 @@ fn source(e: Encoder, w: u32, h: u32, fps: u32) -> String {
     }
 }
 
-fn codec(e: Encoder, w: u32, h: u32, fps: u32) -> Vec<String> {
-    let rate = kbps(w, h, fps);
+fn codec(e: Encoder, w: u32, h: u32, fps: u32, rate: u32) -> Vec<String> {
     let peak = rate * 3 / 2;
     let head = match e {
         Encoder::Amf => "-c:v h264_amf -usage transcoding -quality speed -rc vbr_peak",
@@ -96,7 +100,7 @@ pub fn args(e: Encoder, q: Quality, screen: (u32, u32, u32), inputs: &[Input]) -
         _ => push(&mut a, &["-filter_complex", "[1:a]aresample=48000[s];[2:a]aresample=48000,highpass=f=80[m];[s][m]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,alimiter=limit=0.97:level=0[a]", "-map", "0:v", "-map", "[a]"]),
     }
     push(&mut a, &["-fps_mode", "cfr", "-r", &fps.to_string()]);
-    a.extend(codec(e, w, h, fps));
+    a.extend(codec(e, w, h, fps, q.kbps(w, h, fps)));
     push(&mut a, &["-bsf:v", "h264_metadata=video_full_range_flag=0:colour_primaries=1:transfer_characteristics=1:matrix_coefficients=1"]);
     if !inputs.is_empty() { push(&mut a, &["-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-ac", "2"]); }
     // Room for packets while the muxer waits on the live sound: with the default the capture stalls and frames repeat.
@@ -144,7 +148,7 @@ pub fn encoder() -> Result<Encoder, String> {
     let exe = ffmpeg()?;
     for e in [Encoder::Amf, Encoder::MediaFoundation, Encoder::X264] {
         let child = Command::new(&exe).args(["-hide_banner", "-loglevel", "error", "-nostdin", "-f", "lavfi", "-i", &source(e, 1280, 720, 30), "-frames:v", "1"])
-            .args(codec(e, 1280, 720, 30)).args(["-f", "null", "-"]).creation_flags(NO_WINDOW).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+            .args(codec(e, 1280, 720, 30, 8000)).args(["-f", "null", "-"]).creation_flags(NO_WINDOW).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
         let Ok(mut child) = child else { continue };
         contain(&child);
         if wait(&mut child, Duration::from_secs(20)) { *found = Some(e); return Ok(e); }
@@ -189,11 +193,8 @@ pub struct Session {
     threads: Vec<JoinHandle<()>>,
     pipes: Vec<String>,
     errors: Arc<Mutex<VecDeque<String>>>,
-    /// True closes the microphone while the session goes on.
-    hush: Arc<AtomicBool>,
     pub started: Instant,
     pub quality: Quality,
-    pub mic: bool,
     pub seconds: u32,
     /// The screen it records: a change needs a new session.
     screen: (u32, u32, u32),
@@ -204,10 +205,17 @@ fn ring_bytes(kbps: u32, seconds: u32) -> usize {
     ((u64::from(kbps) + 160) * 125 * u64::from(seconds + 10) * 5 / 4) as usize
 }
 
+/// MB of a file of so many seconds.
+fn weight_on(screen: (u32, u32, u32), q: Quality, seconds: u32) -> u64 {
+    let (w, h, fps) = size(q, screen.0, screen.1, screen.2);
+    ((u64::from(q.kbps(w, h, fps)) + 160) * 125 * u64::from(seconds)) >> 20
+}
+pub fn weight(q: Quality, seconds: u32) -> u64 { weight_on(screen(), q, seconds) }
+
 /// MB of memory while clips are ready, and MB more while one is saved, in tens. ffmpeg itself took about 200 at 1080p.
 fn cost_on(screen: (u32, u32, u32), q: Quality, seconds: u32) -> [u64; 2] {
     let (w, h, fps) = size(q, screen.0, screen.1, screen.2);
-    let rate = kbps(w, h, fps);
+    let rate = q.kbps(w, h, fps);
     let tens = |bytes: u64| ((bytes >> 20) + 5) / 10 * 10;
     [200 + tens(ring_bytes(rate, seconds) as u64), tens((u64::from(rate) + 160) * 125 * u64::from(seconds))]
 }
@@ -223,20 +231,20 @@ impl Session {
         let (exe, enc, screen) = (ffmpeg()?, encoder()?, screen());
         let name = format!(r"\\.\pipe\lifeos-rec-{}-{}", std::process::id(), RUN.fetch_add(1, Relaxed));
         let (w, h, fps) = size(quality, screen.0, screen.1, screen.2);
-        let ring = Ring::new(ring_bytes(kbps(w, h, fps), seconds)).ok_or("Not enough memory for a clip this long. Pick a shorter one or a smaller picture")?;
+        let ring = Ring::new(ring_bytes(quality.kbps(w, h, fps), seconds)).ok_or("Not enough memory for a clip this long. Pick a shorter one or a smaller picture")?;
         let inputs: Vec<Input> = [false, true].into_iter().filter(|&m| !m || mic).map(|m| sound::input(m, format!("{name}-{}", u8::from(m)))).collect();
         let pipes = inputs.iter().map(|i| sound::pipe(&i.pipe)).collect::<Result<Vec<_>, _>>()?;
         let mut child = Command::new(exe).args(args(enc, quality, screen, &inputs)).creation_flags(NO_WINDOW | ABOVE_NORMAL)
             .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().map_err(|e| format!("ffmpeg did not start: {e}"))?;
         contain(&child);
         let shared = Arc::new(Shared { ring: Mutex::new(ring), rec: Mutex::new(None), read: AtomicU32::new(0) });
-        let (stop, hush) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
+        let stop = Arc::new(AtomicBool::new(false));
         let errors = Arc::new(Mutex::new(VecDeque::new()));
         let mut threads = vec![];
         let names: Vec<String> = inputs.iter().map(|i| i.pipe.clone()).collect();
-        for ((input, pipe), mic) in inputs.into_iter().zip(pipes).zip([false, true]) {
-            let (stop, hush) = (stop.clone(), if mic { hush.clone() } else { Arc::default() });
-            threads.push(std::thread::spawn(move || sound::serve(&input, pipe, stop, hush)));
+        for (input, pipe) in inputs.into_iter().zip(pipes) {
+            let stop = stop.clone();
+            threads.push(std::thread::spawn(move || sound::serve(&input, pipe, stop)));
         }
         let (mut out, into) = (child.stdout.take().ok_or("No picture from ffmpeg")?, shared.clone());
         threads.push(std::thread::spawn(move || {
@@ -262,7 +270,7 @@ impl Session {
                 }
             }));
         }
-        Ok(Session { child, pulse: Pulse::default(), shared, stop, threads, pipes: names, errors, hush, started: Instant::now(), quality, mic, seconds, screen })
+        Ok(Session { child, pulse: Pulse::default(), shared, stop, threads, pipes: names, errors, started: Instant::now(), quality, seconds, screen })
     }
 
     /// False once ffmpeg has ended.
@@ -273,9 +281,6 @@ impl Session {
 
     /// True when the main screen is not the one this session started with. Another refresh rate counts only when it changes the video.
     pub fn stale(&self) -> bool { other_screen(self.quality, self.screen, screen()) }
-
-    /// Closes the microphone at once, also in the middle of a recording, or opens it again.
-    pub fn hush(&self, quiet: bool) { self.hush.store(quiet, Relaxed); }
 
     pub fn has_picture(&self) -> bool { self.shared.read.load(Relaxed) > 0 }
 
@@ -374,7 +379,7 @@ mod tests {
 
     #[test]
     fn sizes_rates_and_levels() {
-        let q = |height, fps| Quality { height, fps };
+        let q = |height, fps| Quality { height, fps, rate: 100 };
         assert_eq!(size(q(1080, 30), 2880, 1800, 120), (1728, 1080, 30));
         assert_eq!(size(q(0, 60), 2560, 1440, 240), (2560, 1440, 60));
         assert_eq!(size(q(1440, 60), 1920, 1080, 60), (1920, 1080, 60));
@@ -382,6 +387,9 @@ mod tests {
         assert_eq!(kbps(2880, 1800, 60), 31104);
         assert_eq!(cost_on((2880, 1800, 120), q(1080, 30), 30), [250, 30]);
         assert_eq!(cost_on((2880, 1800, 120), q(0, 60), 120), [810, 450]);
+        // Twice the bit rate is twice the file, near enough.
+        let of = |rate| weight_on((2880, 1800, 120), Quality { rate, ..q(1080, 30) }, 60);
+        assert_eq!((of(50), of(100), of(200)), (29, 58, 115));
         assert_eq!(level(1728, 1080, 30, 12_000), Some(40));
         assert_eq!(level(2880, 1800, 60, 46_000), Some(52));
     }
@@ -424,7 +432,7 @@ mod tests {
     #[test]
     fn the_video_is_mapped_first_and_sound_only_when_there_is_some() {
         let input = |pipe: &str| Input::test(pipe);
-        let q = Quality { height: 720, fps: 30 };
+        let q = Quality { height: 720, fps: 30, rate: 100 };
         let none = args(Encoder::Amf, q, (1920, 1080, 60), &[]).join(" ");
         assert!(none.contains(" -xerror "), "a lost picture ends the recorder");
         assert!(!other_screen(q, (2880, 1800, 120), (2880, 1800, 60)) && other_screen(q, (2880, 1800, 120), (1920, 1200, 120)));

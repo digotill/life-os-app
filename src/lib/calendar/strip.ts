@@ -18,6 +18,7 @@ export class Strip {
   /** Changes the page with `change` and lets it come in from its side. `dir`: 1 is later. */
   async run(box: HTMLElement, dir: number, change: () => Promise<unknown>) {
     const here = this.#s.to, tops = new Map<HTMLElement, number>();
+    const hours = [...box.querySelectorAll<HTMLElement>("[data-hour]")].map((e) => [e, e.getBoundingClientRect().top] as const);
     for (const win of box.querySelectorAll<HTMLElement>("[data-strip]")) {
       const live = win.querySelector<HTMLElement>(":scope > [data-pane]");
       if (!live) continue;
@@ -50,6 +51,10 @@ export class Strip {
       const live = win.querySelector<HTMLElement>(":scope > [data-pane]");
       if (live && !this.#rows.has(win)) this.#rows.set(win, { win, live, old: [] });
     }
+    // The row over the hours is as high as the day needs, so the hours stand elsewhere now: they glide there from beside the old page.
+    // Counted, not measured: TimeGrid makes an hour taller only when the browser has told it the new room.
+    const by = hours.map(([e, top]) => { const r = e.closest(".scroll")!; return top - r.getBoundingClientRect().top - (Number(e.dataset.hour) * (r.clientHeight - 4)) / 24; });
+    hours.forEach(([e], i) => { e.getAnimations().forEach((a) => a.id === "hour" && a.cancel()); if (Math.abs(by[i]) >= 1) e.animate({ transform: [`translateY(${by[i].toFixed(2)}px)`, "none"] }, { id: "hour", duration: 300, easing: "cubic-bezier(0.23, 1, 0.32, 1)" }); });
     const t = now();
     this.#s.go(here + Math.sign(dir), t);
     const wide = Math.max(1, ...[...this.#rows.keys()].map((w) => w.clientWidth));

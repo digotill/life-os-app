@@ -35,16 +35,15 @@ export function stepOf(view: CalView, day: Date, dir: number): Date {
   return new Date(day.getFullYear() + dir, day.getMonth(), Math.min(day.getDate(), last));
 }
 
-const EVERY_MS = 320; // one view for one turn of the wheel, however long it is
 
-/** Turns the small parts of a wheel or a pinch into steps: 1 is wider, -1 narrower, 0 is nothing yet. */
-export function wheelSteps() {
+/** Turns the small parts of a wheel into steps: 1 is on or wider, -1 back or narrower, 0 is nothing yet. One step in `every` ms, however long the wheel turns, and only after `far`. */
+export function wheelSteps(far = 4, every = 320) {
   let sum = 0, last = -Infinity, seen = -Infinity;
   return (delta: number, now: number): -1 | 0 | 1 => {
     if (now - seen > 200 || Math.sign(delta) !== Math.sign(sum)) sum = 0; // a new turn, or the other way
     seen = now;
     sum += delta;
-    if (Math.abs(sum) < 4 || now - last < EVERY_MS) return 0;
+    if (Math.abs(sum) < far || now - last < every) return 0;
     last = now;
     const dir = sum > 0 ? 1 : -1;
     sum = 0;

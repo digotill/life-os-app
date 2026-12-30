@@ -2,19 +2,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
-import { hit, wordsOf } from "../src/lib/settings/find.ts";
-import { choices, ids, label, PALETTES, poolOf } from "../src/lib/palettes.ts";
+import { choices, ids, label, PALETTES } from "../src/lib/palettes.ts";
 import { samePath } from "../src/lib/pc/capture-logic.ts";
 
 const read = (f) => readFileSync(new URL(`../src/${f}`, import.meta.url), "utf8");
-
-test("a row stays when it or the names above it have every word", () => {
-  const row = " Capture Clip Press the key after a good moment";
-  assert.deepEqual(wordsOf("  Clip  KEY "), ["clip", "key"]);
-  assert.ok(hit(wordsOf("KEY capt"), row));
-  assert.ok(!hit(wordsOf("key colour"), row));
-  assert.deepEqual(wordsOf("   "), []); // then there is no search
-});
 
 test("a palette that left the list stays for whoever has it, and nobody else gets it", () => {
   const ten = PALETTES.map((p) => p.id);
@@ -22,7 +13,6 @@ test("a palette that left the list stays for whoever has it, and nobody else get
   assert.deepEqual(choices("cream").map((p) => p.id), ten);
   assert.deepEqual(choices("olive", "clay", "olive").map((p) => p.id), [...ten, "clay", "olive"]);
   assert.equal(label("indigo"), "Indigo");
-  assert.deepEqual([poolOf(""), poolOf("clay,rose"), poolOf("clay,plum,honey,none")], [ten, ten, ["honey", "plum"]]);
 });
 
 test("each palette, also one that left, has its colours, and app.html knows the same ids", () => {
@@ -32,15 +22,30 @@ test("each palette, also one that left, has its colours, and app.html knows the 
   assert.deepEqual([now.split(" "), left.split(" ")], [PALETTES.map((p) => p.id), ids.slice(PALETTES.length)]);
 });
 
+/** The pages with settings, each with the files its rows are in. */
+const PLACES = {
+  "/settings": ["routes/settings/+page.svelte", "lib/settings/Backup.svelte", "lib/settings/HomeFolder.svelte", "lib/settings/Health.svelte", "lib/life/WhereRow.svelte"],
+  "/pc/settings": ["lib/settings/PcParts.svelte", "lib/settings/Capture.svelte", "lib/settings/Dictation.svelte", "lib/settings/Dictionary.svelte", "lib/settings/PillSays.svelte", "lib/settings/OnTop.svelte"],
+  "/jarvis/settings": ["routes/jarvis/settings/+page.svelte", "lib/settings/ClaudeKey.svelte", "lib/settings/MakeFolders.svelte"],
+};
+
 test("every link to a part of Settings leads to one", () => {
-  const page = read("routes/settings/+page.svelte"), parts = new Set([...page.matchAll(/<Part id="(\w+)"/g)].map((m) => m[1]));
+  const ids = Object.fromEntries(Object.entries(PLACES).map(([p, files]) => [p, new Set([...files.map(read).join("").matchAll(/\bid="s-(\w+)"/g)].map((m) => m[1]))]));
+  assert.ok(["app", "data", "about", "dict"].every((id) => ids["/settings"].has(id)) && ids["/pc/settings"].has("words") && ["key", "make", "remembers"].every((id) => ids["/jarvis/settings"].has(id)));
   for (const f of readdirSync(new URL("../src", import.meta.url), { recursive: true }).map((f) => f.replaceAll("\\", "/")).filter((f) => /\.(svelte|ts)$/.test(f) && f !== "lib/moved.ts"))
-    for (const [, id] of read(f).matchAll(/\/settings#s-(\w+)/g)) assert.ok(parts.has(id) || (f === "lib/moved.ts" && ["jarvis", "key", "make", "shopping"].includes(id)), `${f}: ${id}`);
-  // What went to the page of Jarvis: its rows have the names that the links use.
-  const rows = ["lib/mind/Setup.svelte", "lib/settings/ClaudeKey.svelte", "lib/settings/MakeFolders.svelte"].map(read).join("");
-  for (const f of ["lib/moved.ts", "lib/ui/KeyLink.svelte", "lib/shopping/Said.svelte", "lib/make/OpenIn.svelte"]) {
-    const ids = [...read(f).matchAll(/\/jarvis#s-(\w+)/g)].map((m) => m[1]);
-    assert.ok(ids.length && ids.every((id) => rows.includes(`id="s-${id}"`)), `${f}: ${ids}`);
+    for (const [, page, id] of read(f).matchAll(/["'`]((?:\/pc|\/jarvis)?\/settings)#s-(\w+)/g)) assert.ok(ids[page].has(id), `${f}: ${page} ${id}`);
+});
+
+test("each switch of settings.json stands in one place", () => {
+  const seen = {};
+  for (const f of readdirSync(new URL("../src", import.meta.url), { recursive: true }).map((f) => f.replaceAll("\\", "/")).filter((f) => f.endsWith(".svelte")))
+    for (const [row] of read(f).matchAll(/<Switch\b[^\n]*/g)) for (const [, key] of row.matchAll(/\bon=\{!?prefs\.(\w+)\}/g)) (seen[key] ??= []).push(f);
+  assert.ok(seen.claude && seen.jarvis && seen.jarvisMemory && seen.sounds, Object.keys(seen).join());
+  assert.deepEqual(Object.entries(seen).filter(([, at]) => at.length > 1), []);
+  assert.deepEqual([seen.claude, seen.jarvis, seen.live, seen.slash].flat(), Array(4).fill("lib/settings/Dictation.svelte"));
+  for (const part of ["OnTop", "Dictation", "Dictionary", "ClaudeKey", "MakeFolders", "Remembers", "WhereRow"]) {
+    const at = readdirSync(new URL("../src", import.meta.url), { recursive: true }).filter((f) => f.endsWith(".svelte") && new RegExp(`<${part}\\b`).test(read(f.replaceAll("\\", "/"))));
+    assert.equal(at.length, 1, `${part}: ${at}`);
   }
 });
 
@@ -52,7 +57,7 @@ test("the last file is found, whichever way its path is written", () => {
 test("dictation has one switch, and its words stand only in its own file", () => {
   const rust = readFileSync(new URL("../src-tauri/src/dictation/mod.rs", import.meta.url), "utf8"), page = read("routes/settings/+page.svelte");
   assert.match(rust, /pub const ON: bool = (true|false);/);
-  assert.match(read("lib/settings/PcParts.svelte"), /\{#if info\?\.dictation\}\s*<Part id="talk"/);
+  assert.match(read("lib/settings/PcParts.svelte"), /\{#if info\?\.dictation\}\s+<section class="card" id="s-talk">/);
   for (const f of ["lib/settings/PillSays.svelte", "lib/settings/ClaudeKey.svelte"]) assert.doesNotMatch(read(f), /dictat|Alt( \+ |<\/kbd>)/, f);
 });
 

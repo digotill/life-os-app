@@ -2,7 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { plain } from "../src/lib/calendar/note.ts";
-import { thereWords } from "../src/lib/calendar/there.ts";
+import { dayAhead, thereAt, thereWords } from "../src/lib/calendar/there.ts";
 import { copyWords, countWords, sharedWords, trouble } from "../src/lib/calendar/copy-words.ts";
 import { freeColor } from "../src/lib/calendar/colors.ts";
 import { easter, holidays, quietIn, quietOn, dayOf, periodName, periodTitle } from "../src/lib/calendar/quiet.ts";
@@ -119,6 +119,8 @@ test("one turn of the wheel is one view, small parts add up", () => {
   assert.equal(turn(100, 330), 1);
   assert.equal(turn(-100, 700), -1);
   assert.deepEqual([turn(1, 2000), turn(1, 2016), turn(1, 2032), turn(1, 2048)], [0, 0, 0, 1], "two fingers on a touchpad come in small parts");
+  const page = wheelSteps(50, 420);
+  assert.deepEqual([page(20, 0), page(20, 16), page(20, 32), page(100, 300), page(100, 460)], [0, 0, 1, 0, 1], "a plain scroll needs more, and turns one page at a time");
 });
 
 test("a note with marks of a web page is shown as words, with the address of its links", () => {
@@ -142,6 +144,14 @@ test("an event from another zone also says its time there, and the day when it i
   if (new Date(2026, 11, 8).getTimezoneOffset() !== 180) assert.match(says, /^In Sao Paulo: .*09:00 to 10:30$/);
   assert.match(thereWords("Pacific/Kiritimati", t("2026-12-08T12:00:00Z"), t("2026-12-08T13:00:00Z")), /^In Kiritimati: Wed 02:00 to 03:00$/);
   assert.match(thereWords("+05:30", t("2026-12-08T04:30:00Z"), t("2026-12-08T05:30:00Z")), /^(At \+05:30 from UTC: 10:00 to 11:00|)$/);
+});
+
+test("a late evening made far away counts its days by its own clock", () => {
+  // 02:00 in Kiritimati is the day before in every other zone but its neighbours, and 23:30 in Pago Pago the day after.
+  const here = ymd(new Date("2027-01-05T12:00:00Z"));
+  assert.equal(dayAhead("Pacific/Kiritimati", "2027-01-05T12:00:00Z"), here === "2027-01-06" ? 0 : 1);
+  assert.equal(dayAhead("Pacific/Pago_Pago", "2027-01-05T10:30:00Z"), ymd(new Date("2027-01-05T10:30:00Z")) === "2027-01-04" ? 0 : -1);
+  assert.deepEqual([dayAhead("", "2027-01-05T12:00:00Z"), dayAhead(undefined, "2027-01-05"), dayAhead("Nowhere/Land", "2027-01-05T12:00:00Z")], [0, 0, 0]);
 });
 
 test("the card says what the button does, whose calendars stop, and each fault by its name", () => {
@@ -189,4 +199,10 @@ test("his own Easter holiday takes the place of the one the app works out", () =
   const mine = { id: "e", title: "-Easter holiday", start: "2027-03-20", end: "2027-04-05", all_day: true };
   const names = quietIn([mine], [], new Date(2027, 0, 1), new Date(2028, 0, 1)).quiet.map((q) => q.name);
   assert.ok(names.includes("Easter holiday") && !names.includes("Easter"));
+});
+
+test("a list says the time of an event's own clock, and nothing when it is the clock here", () => {
+  const at = new Date("2026-12-08T12:00:00Z");
+  assert.equal(thereAt("Pacific/Kiritimati", at), "Wed 02:00 in Kiritimati");
+  assert.deepEqual([thereAt("", at), thereAt(undefined, at), thereAt(Intl.DateTimeFormat().resolvedOptions().timeZone, at)], ["", "", ""]);
 });

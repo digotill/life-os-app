@@ -59,7 +59,7 @@ fn words(v: Option<&Value>) -> String {
     match v { Some(Value::String(s)) => s.trim().into(), Some(Value::Number(n)) => n.to_string(), _ => String::new() }
 }
 /// The first picture address in `"a.jpg"`, `["a.jpg"]` or `{ "url": "a.jpg" }`.
-fn image(v: Option<&Value>) -> String {
+pub(crate) fn image(v: Option<&Value>) -> String {
     match v { Some(Value::Array(a)) => image(a.first()), Some(Value::Object(o)) => image(o.get("url").or(o.get("contentUrl"))), v => words(v) }
 }
 /// The price and its currency from an offer, a list of offers or an offer that holds others.
@@ -161,7 +161,7 @@ pub(crate) fn look(link: &str) -> R<Seen> {
 
 /// The picture in the folder `dir` under a free name, "" when the shop gives none that is a picture.
 pub(crate) fn keep_picture(dir: &Path, name: &str, url: &str) -> String {
-    let stem = crate::vision::photo_name(&format!("{name}.jpg")).map(|n| n.trim_end_matches(".jpg").to_string()).unwrap_or_else(|_| "thing".into());
+    let stem = crate::pictures::photo_name(&format!("{name}.jpg")).map(|n| n.trim_end_matches(".jpg").to_string()).unwrap_or_else(|_| "thing".into());
     let taken = |n: &str| ["jpg", "png", "webp", "gif"].iter().any(|x| dir.join(format!("{n}.{x}")).exists());
     let free = (1..).map(|n| if n == 1 { stem.clone() } else { format!("{stem} {n}") }).find(|n| !taken(n)).unwrap_or_default();
     net::picture(dir, &free, url).and_then(|p| Path::new(&p).file_name().map(|f| f.to_string_lossy().into_owned())).unwrap_or_default()
@@ -218,4 +218,12 @@ mod tests {
         for bad in ["http://shop.example/a", "https://127.0.0.1/a", "https://localhost/a", "file:///c:/x", ""] { assert!(look(bad).is_err(), "{bad}"); }
         let _ = std::fs::remove_dir_all(&d);
     }
+}
+
+/// For fuzz.rs: the page of a shop.
+#[cfg(test)]
+pub(crate) fn shake(g: &mut crate::fuzz::Gen, t: &str) {
+    let w = g.word();
+    g.run("shop page", || drop(seen(t, "https://shop.example/a")));
+    g.run("shop price", || drop(price(&w, "GBP")));
 }

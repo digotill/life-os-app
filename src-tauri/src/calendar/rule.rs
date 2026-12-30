@@ -21,9 +21,9 @@ fn weekday(s: &str) -> R<Weekday> { NAMES.iter().position(|n| n.eq_ignore_ascii_
 /// "20261214", "20261214T225959" or "20261214T225959Z".
 fn end(s: &str) -> R<End> {
     let bad = || format!("Life OS does not know the last day {s}");
-    if let Some(utc) = s.strip_suffix(['Z', 'z']) { return NaiveDateTime::parse_from_str(utc, "%Y%m%dT%H%M%S").map(|t| End::Moment(t.and_utc().timestamp())).map_err(|_| bad()); }
-    if s.contains(['T', 't']) { return NaiveDateTime::parse_from_str(s, "%Y%m%dT%H%M%S").map(End::Wall).map_err(|_| bad()); }
-    NaiveDate::parse_from_str(s, "%Y%m%d").ok().and_then(|d| d.and_hms_opt(23, 59, 59)).map(End::Wall).ok_or_else(bad)
+    if let Some(utc) = s.strip_suffix(['Z', 'z']) { return NaiveDateTime::parse_from_str(utc, "%Y%m%dT%H%M%S").ok().filter(crate::notes::real).map(|t| End::Moment(t.and_utc().timestamp())).ok_or_else(bad); }
+    if s.contains(['T', 't']) { return NaiveDateTime::parse_from_str(s, "%Y%m%dT%H%M%S").ok().filter(crate::notes::real).map(End::Wall).ok_or_else(bad); }
+    NaiveDate::parse_from_str(s, "%Y%m%d").ok().filter(crate::notes::real).and_then(|d| d.and_hms_opt(23, 59, 59)).map(End::Wall).ok_or_else(bad)
 }
 
 pub fn parse(text: &str) -> R<Rule> {
@@ -32,7 +32,7 @@ pub fn parse(text: &str) -> R<Rule> {
     for part in text.split_once(':').filter(|(k, _)| k.eq_ignore_ascii_case("RRULE")).map_or(text, |(_, r)| r).split(';').filter(|p| !p.is_empty()) {
         let (k, v) = part.split_once('=').ok_or(format!("Life OS does not know the rule {part}"))?;
         let odd = |_| format!("Life OS does not know the rule {part}");
-        let list = || v.split(',').map(|n| n.trim().parse::<i32>().map_err(odd)).collect::<R<Vec<i32>>>();
+        let list = || v.split(',').map(|n| n.trim().parse::<i32>().map_err(odd).map(|n| n.clamp(-9999, 9999))).collect::<R<Vec<i32>>>();
         match k.to_ascii_uppercase().as_str() {
             "FREQ" => { known = true; r.freq = match v.to_ascii_uppercase().as_str() { "DAILY" => Freq::Day, "WEEKLY" => Freq::Week, "MONTHLY" => Freq::Month, "YEARLY" => Freq::Year, _ => return Err(format!("Life OS does not know the rule {part}")) } }
             "INTERVAL" => r.every = v.parse::<u32>().map_err(odd)?.max(1),
@@ -56,7 +56,7 @@ pub fn parse(text: &str) -> R<Rule> {
 fn month_len(y: i32, m: u32) -> u32 { (28..=31).rev().find(|d| NaiveDate::from_ymd_opt(y, m, *d).is_some()).unwrap_or(28) }
 /// Is `d` the nth of its weekday between these two days? A minus counts from the end, 0 is every one.
 fn nth(d: NaiveDate, n: i32, from: NaiveDate, to: NaiveDate) -> bool {
-    n == 0 || (n > 0 && (d - from).num_days() / 7 == i64::from(n - 1)) || (n < 0 && (to - d).num_days() / 7 == i64::from(-n - 1))
+    n == 0 || (n > 0 && (d - from).num_days() / 7 == i64::from(n - 1)) || (n < 0 && (to - d).num_days() / 7 == -i64::from(n) - 1)
 }
 
 impl Rule {
@@ -66,17 +66,18 @@ impl Rule {
         let (from, to) = match self.freq {
             Freq::Day => { let d = first.checked_add_signed(Duration::days(step))?; (d, d) }
             Freq::Week => {
-                let monday = first - Duration::days(i64::from(first.weekday().days_since(self.week_start)));
+                let monday = first.checked_sub_signed(Duration::days(i64::from(first.weekday().days_since(self.week_start))))?;
                 let d = monday.checked_add_signed(Duration::days(step * 7))?;
-                (d, d + Duration::days(6))
+                (d, d.checked_add_signed(Duration::days(6))?)
             }
             Freq::Month => {
                 let m = i64::from(first.year()) * 12 + i64::from(first.month0()) + step;
                 let (y, m) = (i32::try_from(m.div_euclid(12)).ok()?, m.rem_euclid(12) as u32 + 1);
                 (NaiveDate::from_ymd_opt(y, m, 1)?, NaiveDate::from_ymd_opt(y, m, month_len(y, m))?)
             }
-            Freq::Year => { let y = first.year() + i32::try_from(step).ok()?; (NaiveDate::from_ymd_opt(y, 1, 1)?, NaiveDate::from_ymd_opt(y, 12, 31)?) }
+            Freq::Year => { let y = first.year().checked_add(i32::try_from(step).ok()?)?; (NaiveDate::from_ymd_opt(y, 1, 1)?, NaiveDate::from_ymd_opt(y, 12, 31)?) }
         };
+        if !crate::notes::real(&from) { return None; } // a repeat ends with the year 9999
         let in_month = |d: NaiveDate| (d.with_day(1).unwrap_or(d), d.with_day(month_len(d.year(), d.month())).unwrap_or(d));
         let by_day = !self.week_days.is_empty();
         let mut days: Vec<NaiveDate> = from.iter_days().take_while(|d| *d <= to).filter(|d| {

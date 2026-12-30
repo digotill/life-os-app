@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { SERVICES, kindOf, countryOf, offered, serviceOf, isInfo, waysTo, lineOf, joint, nextLine, nextOf, before, atWords, isDue, question, askedFrom, alsoCalled, placeOf, about } from "../src/lib/media/where-logic.ts";
+import { SERVICES, kindOf, countryOf, serviceOf, isInfo, waysTo, lineOf, joint, nextLine, nextOf, atWords, isDue, question, askedFrom, alsoCalled, placeOf, about } from "../src/lib/media/where-logic.ts";
 import { COUNTRIES, isCountry } from "../src/lib/updates/countries.ts";
 
 const l = (service, url = "", more = {}) => ({ service, url, how: "", country: "", lang: "", note: "", ...more });
@@ -29,23 +29,15 @@ test("the clock says the country until one is picked", () => {
   assert.equal(countryOf("br", "Europe/London"), "br");
 });
 
-test("Settings offers what is in the country, the free ones first", () => {
-  for (const { id: c } of COUNTRIES) for (const p of ["watch", "read"]) {
-    const free = offered(p, c).map((s) => s.free);
-    assert.deepEqual(free, [...free].sort((a, b) => b - a), `${p} ${c}`);
-  }
-  assert.ok(ids(offered("watch", "gb")).includes("iplayer") && !ids(offered("watch", "br")).includes("iplayer") && ids(offered("watch", "br")).includes("globoplay"));
-  assert.deepEqual(COUNTRIES.filter((c) => ids(offered("watch", c.id)).includes("joyn")).map((c) => c.id), ["de"], "a service of one country");
-  assert.ok(ids(offered("read", "gb")).includes("mangaplus") && !ids(offered("read", "gb")).includes("netflix"));
-});
-
-test("a ticked service comes first, the others behind it", () => {
+test("a service ticked long ago comes first, the others behind it", () => {
   const t = f({ links: [l("netflix", NF), l("crunchyroll", CR)] });
   const w = waysTo(t, gb(["netflix"]));
-  assert.deepEqual([ids(w.mine), ids(w.rest)], [["netflix"], ["crunchyroll"]]);
+  assert.deepEqual([ids(w.mine), ids(w.rest)], [["netflix", "crunchyroll"], []]);
   assert.deepEqual(ids(waysTo(t, gb(["netflix", "crunchyroll"])).mine), ["crunchyroll", "netflix"], "the order of the list");
   assert.deepEqual(ids(waysTo(t, gb(["netflix", "crunchyroll"], { last: "netflix" })).mine), ["netflix", "crunchyroll"], "the one used last");
-  assert.deepEqual(ids(waysTo(t, gb(["disney"])).mine), []);
+  assert.deepEqual(ids(waysTo(t, gb([])).mine), ["crunchyroll", "netflix"], "nothing ticked: all that have it");
+  const far = waysTo(f({ links: [l("hbo"), l("netflix", NF)] }), gb([]));
+  assert.deepEqual([ids(far.mine), ids(far.rest)], [["netflix"], ["hbo"]], "one that is perhaps in another country is no button");
 });
 
 test("the nearest link wins: the episode, the title, a search, the front page", () => {
@@ -61,10 +53,10 @@ test("the nearest link wins: the episode, the title, a search, the front page", 
 
 test("the country decides who counts", () => {
   const t = f({ kind: "series", links: [l("netflix", "", { how: "sub", country: "gb" }), l("globoplay", "", { how: "sub", country: "br" })], others: [{ name: "Sky Go", how: "sub", country: "gb" }] });
-  assert.deepEqual(ids(waysTo(t, gb()).rest), ["netflix"]);
-  assert.deepEqual([ids(waysTo(t, { country: "br", ticked: [] }).rest), waysTo(t, { country: "br", ticked: [] }).names], [["globoplay"], []]);
+  assert.deepEqual(ids(waysTo(t, gb()).mine), ["netflix"]);
+  assert.deepEqual([ids(waysTo(t, { country: "br", ticked: [] }).mine), waysTo(t, { country: "br", ticked: [] }).names], [["globoplay"], []]);
   const m = f({ kind: "manga", links: [l("viz", "https://www.viz.com/x"), l("mangaplus", "https://mangaplus.shueisha.co.jp/titles/2", { lang: "pt" })] });
-  assert.deepEqual([ids(waysTo(m, gb()).rest), ids(waysTo(m, { country: "br", ticked: [] }).rest)], [["viz"], ["mangaplus"]]);
+  assert.deepEqual([ids(waysTo(m, gb()).mine), ids(waysTo(m, { country: "br", ticked: [] }).mine)], [["viz"], ["mangaplus"]]);
 });
 
 test("no ads comes before ads, and a shop counts only when nobody streams it", () => {
@@ -75,22 +67,16 @@ test("no ads comes before ads, and a shop counts only when nobody streams it", (
   assert.deepEqual([ids(shop.mine), shop.mine[0].note, shop.pay, shop.names], [["apple"], "To rent", true, ["Sky Store"]]);
 });
 
-test("the line names who has it when the ticked services do not", () => {
+test("the line names who has it when no button opens it", () => {
   const say = (t, o) => { const x = lineOf(t, waysTo(t, o), o), n = x.who.map((w) => w.name ?? w); return `${x.text}${n.length ? " " : ""}${n.map((w, i) => joint(i, n.length) + w).join("")}${x.end}`; };
   const t = f({ links: [l("netflix", NF), l("crunchyroll", CR)], others: [{ name: "Bilibili TV", how: "", country: "" }] });
-  assert.equal(say(t, gb(["disney"])), "None of your services has it. Crunchyroll and Netflix do.", "a name from another country only counts when it is all there is");
+  assert.equal(say(t, gb(["disney"])), "", "Crunchyroll and Netflix have a button");
   const hulu = { name: "Hulu", how: "", country: "" };
-  assert.equal(say(f({ others: [hulu] }), gb(["disney"])), "None of your services has it. Hulu does, maybe not in the UK.");
+  assert.equal(say(f({ others: [hulu] }), gb(["disney"])), "You can watch it on Hulu, maybe not in the UK.");
   assert.equal(say(f({ others: [hulu, { ...hulu, name: "iQ" }] }), { country: "br", ticked: [] }), "You can watch it on Hulu and iQ, maybe not in Brazil.");
-  assert.equal(say(f({ kind: "movie", links: [l("netflix", "", { country: "gb", how: "sub" })], others: [{ name: "Sky Go", how: "sub", country: "gb" }] }), gb(["disney"])), "None of your services has it. Netflix and Sky Go do.");
-  assert.equal(say(f({ links: [l("netflix", NF), l("hbo")] }), gb(["disney"])), "None of your services has it. Netflix does.");
   assert.equal(waysTo(f({ links: [l("hbo", "", { note: "Dub" })] }), gb(["hbo"])).mine[0].note, "Maybe not in the UK", "named with a link for another country");
   const dub = (...n) => waysTo(f({ links: n.map((note) => l("netflix", NF, { note })) }), gb(["netflix"])).mine[0].note;
   assert.deepEqual([dub("Dub"), dub("Dub", "Sub")], ["Dub", ""], "a note counts when it is true for all of it");
-  assert.equal(say(f({ links: [l("netflix", NF)] }), gb(["disney"])), "None of your services has it. Netflix does.");
-  assert.equal(say(t, gb([])), "You can watch it on Crunchyroll and Netflix.");
-  assert.equal(say(t, gb(["mangaplus"])), "You can watch it on Crunchyroll and Netflix.", "a reading service is none for a film");
-  assert.equal(say(t, gb(["netflix"])), "");
   assert.equal(say(f(), gb(["netflix"])), "AniList names no service for it.");
   assert.equal(say(f({ kind: "movie" }), { country: "br", ticked: [] }), "No service has it in Brazil now.");
   assert.equal(say(f({ kind: "movie", others: [{ name: "Sky Store", how: "rent", country: "gb" }] }), gb([])), "Nobody streams it in the UK. You can rent or buy it on Sky Store.");
@@ -106,7 +92,6 @@ test("the next episode goes over to the next season and stops at the end", () =>
   assert.deepEqual(nextOf(f({ kind: "series" }), at(4, 9)), at(4, 10), "no seasons known: just one more");
   assert.deepEqual([nextOf(f()), nextOf(f(), at(0, 11)), nextOf(f(), at(0, 12)), nextOf(f({ count: 0 }), at(0, 400))], [at(0, 1), at(0, 12), null, at(0, 401)]);
   assert.equal(nextOf(f({ kind: "movie" })), null);
-  assert.deepEqual([before(s, at(2, 1)), before(s, at(1, 1)), before(f(), at(0, 5))], [at(1, 8), at(1, 0), at(0, 4)]);
   assert.deepEqual([atWords("series", at(2, 4)), atWords("anime", at(0, 5)), atWords("manga", at(0, 12))], ["season 2 episode 4", "episode 5", "chapter 12"]);
 });
 

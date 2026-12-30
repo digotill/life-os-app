@@ -12,6 +12,7 @@
   import type { Beside, Due } from "./beside.svelte";
   import TimeField from "./TimeField.svelte";
   import { TODO_LEN } from "./todo-time";
+  import { undo } from "$lib/undo.svelte";
   import { under } from "./under";
 
   let { due, day, by, beside, free, onclose }: {
@@ -26,14 +27,15 @@
   const [s0, e0] = start();
   // svelte-ignore state_referenced_locally
   let on = $state(day);
-  let s = $state(s0), e = $state(Math.min(1440, e0 > s0 ? e0 : s0 + TODO_LEN));
+  const e00 = Math.min(1440, e0 > s0 ? e0 : s0 + TODO_LEN);
+  let s = $state(s0), e = $state(e00);
   let badS = $state(false), badE = $state(false);
   const ok = $derived(!badS && !badE && e > s && e <= 1440);
   const text = (v: string) => (v ? fmtDate(new Date(`${v}T00:00`), { weekday: "short", day: "numeric", month: "short" }) : "");
 
   const file = $derived(encodeURIComponent(due.it.file));
-  const href = $derived(!due.it.goal ? "/plan/todo" : /^(projects|work)\//.test(due.it.file) ? `/plan/projects?project=${file}` : `/plan/goals?goal=${file}`);
-  const where = $derived(!due.it.goal ? "Open To-do" : due.it.goal.startsWith("Goal") ? "Open the goal" : "Open the project");
+  const href = $derived(due.it.goal ? `/plan/projects?project=${file}` : "/plan/todo");
+  const where = $derived(due.it.goal ? "Open the project" : "Open To-do");
 
   // `due` is gone once the card is closed, so it is read before.
   function put(from: number | null, to?: number) { const t = due; onclose(); beside.place(t, on, from, to); }
@@ -49,10 +51,17 @@
     return () => { if (was?.isConnected) was.focus({ preventScroll: true }); };
   });
   $effect(() => onBack(onclose));
-  const outside = (ev: PointerEvent) => !(ev.target as HTMLElement).closest(".todocard, .selmenu") && onclose();
+  const outside = (ev: PointerEvent) => !(ev.target as HTMLElement).closest(".todocard, .selmenu") && away();
+  /** Leaving the card saves what was changed in it. Escape does not. */
+  function away() {
+    const now = [+on, s, e].join() !== [+day, s0, e00].join();
+    if (now && ok) return put(s, e);
+    onclose();
+    if (now || badS || badE) undo.problem = "The new time is not saved. It was not right yet.";
+  }
 </script>
 
-<svelte:window onpointerdown={outside} onscrollcapture={(ev) => !phone.current && !(ev.target as HTMLElement).closest?.(".selmenu") && onclose()} />
+<svelte:window onpointerdown={outside} onscrollcapture={(ev) => !phone.current && !(ev.target as HTMLElement).closest?.(".selmenu") && away()} />
 
 <!-- svelte-ignore a11y_no_noninteractive_element_to_interactive_role -->
 <form bind:this={card} class="todocard float" tabindex="-1" role="dialog" aria-label="To-do: {due.name}" use:portal use:under={by} transition:pop onsubmit={save}

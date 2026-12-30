@@ -1,13 +1,15 @@
-//! The review of new photos (the page Photos, Review): what a Google Takeout holds waits in `<user folder>\Life OS Desktop review`, on this computer and
-//! outside of OneDrive, until he keeps or deletes it. `read.rs` gets the zips ready, `google.rs` knows Google's names, `prints.rs` makes the
-//! fingerprints, `book.rs` remembers each thing, `moves.rs` keeps, deletes and hides.
+//! New photos on their way into Photos: what a Google Takeout and the old Camera Roll hold is unpacked into `<user folder>\Life OS Desktop review`, on
+//! this computer and outside of OneDrive, and goes from there into the library by itself. `read.rs` gets the zips ready and leaves out what
+//! is there already, `google.rs` knows Google's names, `prints.rs` makes the fingerprints, `book.rs` remembers each thing, `all.rs` moves them.
+//! There was a page with this name, where he looked at each one first. What waited there goes the same way now.
 //!
-//! The old Camera Roll of OneDrive comes the same way: its photos are copied here, and the folder itself is only read.
-//!
+//! - The Camera Roll is only read: its photos are copied here, once he turned that on, and its screenshots go to Screenshots > Phone. From
+//!   then on what is new in it comes by itself while the window is open (`follow`).
 //! - What waits here is nowhere else: no command of this module is on the list for the phone (link/table.rs), no file of the folder is served
 //!   to one (link/routes.rs), and Search, the assistant and the picture of the day read the library and the data folder, never this one.
 //! - No name goes into a log or an error.
 
+mod all;
 mod book;
 mod google;
 mod moves;
@@ -18,14 +20,15 @@ mod swap;
 mod tests;
 
 use crate::hide::Home;
-use crate::library::{kids, text, thumb_key, thumbs_dir, with_thumbs, Clip};
-use crate::photos::Preview;
-use book::{is_rel, Book, Thing};
-use moves::{Pasts, Undone, Went};
+use crate::notes;
+use crate::library::{thumbs_dir, Clip};
+#[cfg(test)]
+use crate::library::{kids, text, thumb_key};
+use all::{Added, Far, Move};
+use book::Book;
 use prints::Prints;
 use read::{lock, End, Run, Step};
 use serde::Serialize;
-use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
@@ -34,6 +37,11 @@ use std::thread;
 use std::time::Duration;
 
 pub(crate) use prints::{calm, small, with_com};
+pub(crate) use prints::{colours, size_of as whole};
+#[cfg(test)]
+pub(crate) fn scene(seed: u32, w: usize, h: usize) -> Vec<u8> { prints::tests::scene(seed, w, h, 1) }
+#[cfg(test)]
+pub(crate) fn made(seed: u32, w: usize, h: usize) -> Vec<u8> { prints::tests::jpeg(seed, w, h, 1) }
 
 type R<T> = Result<T, String>;
 
@@ -44,7 +52,7 @@ pub(crate) const FOLDER: &str = "Life OS Desktop review";
 
 /// The folders all this works in. A test has its own.
 /// `roll` is the old Camera Roll and `trash` the bin of OneDrive, where what he deleted before may still lie.
-pub struct Dirs { wait: PathBuf, zips: PathBuf, roll: PathBuf, trash: PathBuf, small: PathBuf, prints: PathBuf, home: Home }
+pub struct Dirs { /** the Camera Roll comes in too */ phone: bool, wait: PathBuf, zips: PathBuf, roll: PathBuf, trash: PathBuf, small: PathBuf, prints: PathBuf, home: Home }
 
 /// The user's folder, and whether this is a window on a copy of the data (scripts/e2e/launch.sh): its LOCALAPPDATA is not the one of the
 /// user. Such a window gets the `home` beside it, so a test never sees the real Downloads or what really waits.
@@ -59,11 +67,14 @@ impl Dirs {
         let var = |n: &str| std::env::var(n).unwrap_or_default();
         let (profile, copy) = home_of(&var("USERPROFILE"), &var("LOCALAPPDATA"));
         let known = if copy { String::new() } else { crate::pc::storage::places::folder(&windows_sys::Win32::UI::Shell::FOLDERID_Downloads) };
-        Self { wait: profile.join(FOLDER), zips: if known.is_empty() { profile.join("Downloads") } else { known.into() }, roll: roll(), trash: crate::library::onedrive().join("_trash"), small: thumbs_dir().with_file_name("review"), prints: prints::file(), home: Home::here() }
+        Self { phone: phone(), wait: profile.join(FOLDER), zips: if known.is_empty() { profile.join("Downloads") } else { known.into() }, roll: roll(), trash: crate::library::onedrive().join("_trash"), small: thumbs_dir().with_file_name("review"), prints: prints::file(), home: Home::here() }
     }
 }
 
-/// Where phones of before saved their photos. Nothing goes there any more, and nothing in it is ever changed.
+/// He turned it on: what the phone saves to the Camera Roll comes into Photos by itself.
+fn phone() -> bool { crate::settings::read()["phone_photos"] == true }
+
+/// Where OneDrive on the phone saves its photos. They are only read here: each is copied, and nothing in the folder is ever changed.
 pub(crate) fn roll() -> PathBuf { crate::library::onedrive().join(r"02_Files\Pictures\Camera Roll") }
 
 /// A test build that serves its pages without a window (`--link-test`). Only there the commands answer to a page that comes over the link.
@@ -73,9 +84,26 @@ pub(crate) fn trial() -> bool { TRIAL.load(SeqCst) }
 
 fn film(path: &str) -> bool { crate::photoadd::film(Path::new(path)) }
 
-/// Files came back from the bin on another page, so the folder is looked at again.
-static CHANGED: AtomicBool = AtomicBool::new(false);
-pub(crate) fn changed() { CHANGED.store(true, SeqCst); }
+/// These came back from the bin on another page, by their full paths. He wants them, so they go into Photos: after a moment, so a live photo
+/// that comes in two halves goes as one.
+pub(crate) fn came_back(path: &str) {
+    static CAME: Mutex<Vec<String>> = Mutex::new(vec![]);
+    let d = Dirs::here();
+    let mut l = lock(&CAME);
+    l.push(book::rel_of(&d.wait, path));
+    if l.len() > 1 { return; } // a thread waits already
+    let _ = thread::Builder::new().name("photos-back".into()).spawn(|| {
+        loop { let n = lock(&CAME).len(); thread::sleep(Duration::from_secs(2)); if lock(&CAME).len() == n { break; } }
+        let _one = notes::take(notes::lock_here(ONE), 600_000);
+        let d = Dirs::here();
+        let Ok(b) = book(&d) else { return };
+        lock(b).look();
+        let rels = std::mem::take(&mut *lock(&CAME));
+        mover(&d, b, &|| true, &|_| {}).all(&now(), Some(&rels), usize::MAX, u64::MAX);
+    });
+}
+/// The folder or its bin was changed by the page Bin: what is known of it is looked up again.
+pub(crate) fn changed() { let d = Dirs::here(); if d.wait.is_dir() && let Ok(b) = book(&d) { lock(b).look(); } }
 pub(crate) fn folder() -> PathBuf { Dirs::here().wait }
 pub(crate) fn downloads() -> PathBuf { Dirs::here().zips }
 
@@ -83,7 +111,17 @@ static GOING: AtomicBool = AtomicBool::new(false);
 static STOP: AtomicBool = AtomicBool::new(false);
 /// How far it is, and why it ended when it did not come to the end.
 static STEP: Mutex<(Step, String)> = Mutex::new((Step { zip: 0, of: 0, done: 0, all: 0 }, String::new()));
-static PAST: Mutex<Option<Pasts>> = Mutex::new(None);
+
+/// The same for the way into Photos. `was`: how the last one ended.
+static MOVING: AtomicBool = AtomicBool::new(false);
+static HALT: AtomicBool = AtomicBool::new(false);
+static MOVED: Mutex<(Far, Added)> = Mutex::new((Far { done: 0, all: 0 }, Added { n: 0, better: 0, twice: 0, stayed: 0, bytes: 0, why: String::new() }));
+/// Only one program moves at a time: the window, or one without a window (`outside`).
+const ONE: &str = "LifeOSDesktop-photos-in";
+/// The length of the list of moves when the folder was looked at last.
+static LONG: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn now() -> String { chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string() }
 
 fn book(d: &Dirs) -> R<&'static Mutex<Book>> {
     static BOOK: OnceLock<Mutex<Book>> = OnceLock::new();
@@ -100,15 +138,17 @@ fn prints_here(d: &Dirs) -> &'static Mutex<Prints> {
 
 // ---- What the page shows ----
 
-/// `zips` files of Google with `bytes` lie in Downloads and were not read yet, `spent` were. `waiting` things wait, `larger` more are in the
-/// library already in a smaller size, `have` are there and are not shown, `twice` stood in the zips more than once.
+/// `zips` files of Google with `bytes` lie in Downloads and were not read yet, `spent` were. `waiting` things wait, `have` are in the library
+/// already, `twice` stood in the zips more than once.
 #[derive(Serialize, Default, Debug, PartialEq)]
 pub struct State {
-    /// Of the old Camera Roll: how many were not looked at yet, and how many of them lie only in the cloud. Those are never downloaded.
+    /// Of the Camera Roll: how many were not looked at yet, and how many of them lie only in the cloud. Those are fetched as they are read.
     pub roll: usize, pub cloud: usize, /** nothing of it was looked at yet */ pub roll_new: bool,
-    pub zips: usize, pub bytes: u64, pub spent: usize, pub freed: u64, pub waiting: usize, pub larger: usize, pub marks: usize, pub have: usize, pub twice: usize, pub bad: usize,
+    pub zips: usize, pub bytes: u64, pub spent: usize, pub freed: u64, pub waiting: usize, pub have: usize, pub twice: usize, pub bad: usize,
     /// Zips that could not be read, by name.
     pub broken: Vec<String>,
+    /// On the way into Photos: `moved` of `to_move`. `came`: some came that way before. `stayed`: why the last run could not take all.
+    pub moving: bool, pub moved: usize, pub to_move: usize, pub came: bool, pub stayed: String,
     pub others: usize, pub kinds: Vec<String>, pub going: bool, pub zip: usize, pub of: usize, pub done: usize, pub all: usize, pub why: String,
 }
 
@@ -117,7 +157,7 @@ fn state_of(b: &Book, zips: &[read::Zip]) -> State {
     for z in zips {
         match b.zips.get(&z.key) { None => { s.zips += 1; s.bytes += z.size; } Some((name, _, true)) => s.broken.push(name.clone()), Some(_) => { s.spent += 1; s.freed += z.size; } }
     }
-    for t in b.waiting() { match &t.twin { Some(w) if w.sure => s.larger += 1, w => { s.waiting += 1; s.marks += usize::from(w.is_some()); } } }
+    s.waiting = b.waiting().count();
     s
 }
 
@@ -127,124 +167,18 @@ pub fn review_state() -> R<State> {
     let (zips, roll) = (read::zips(&d.zips), read::rolled(&d.roll));
     if zips.is_empty() && roll.is_empty() && !d.wait.is_dir() { return Ok(State::default()); }
     let b = book(&d)?;
-    let mut s = { let mut b = lock(b); if CHANGED.swap(false, SeqCst) { b.look(); } State { cloud: roll.iter().filter(|f| f.cloud && !b.is_done(&f.id())).count(), roll: roll.iter().filter(|f| !f.cloud && !b.is_done(&f.id())).count(), roll_new: !roll.iter().any(|f| b.is_done(&f.id())), ..state_of(&b, &zips) } };
+    let mut s = { let mut b = lock(b); let long = all::long(&d); if !MOVING.load(SeqCst) && LONG.swap(long, SeqCst) != long { b.look(); } State { cloud: roll.iter().filter(|f| f.cloud && !b.is_done(&f.id())).count(), roll: roll.iter().filter(|f| !b.is_done(&f.id())).count(), roll_new: !roll.iter().any(|f| b.is_done(&f.id())), ..state_of(&b, &zips) } };
     // It was at work when the app was closed.
     if !GOING.load(SeqCst) && d.wait.join(NOTE).is_file() { begin(); }
+    else if !MOVING.load(SeqCst) && d.wait.join(ADDING).is_file() { add(fs::read_to_string(d.wait.join(ADDING)).unwrap_or_default()); }
     s.going = GOING.load(SeqCst);
     let (step, why) = lock(&STEP).clone();
     (s.zip, s.of, s.done, s.all, s.why) = (step.zip, step.of, step.done, step.all, why);
-    if s.zips + s.waiting > 0 || s.going { index(); }
+    let (far, was) = lock(&MOVED).clone();
+    (s.moving, s.moved, s.to_move, s.came) = (MOVING.load(SeqCst), far.done, far.all, all::long(&d) > 0);
+    if !s.moving && was.stayed > 0 { s.stayed = was.why; }
+    if s.zips > 0 || s.going { index(); }
     Ok(s)
-}
-
-/// One thing on the wall. `pile`: more shots of the same moment have this number, and the sharpest one comes first.
-#[derive(Serialize, Debug, PartialEq)]
-pub struct Item {
-    pub rel: String, pub film: String, pub at: i64, pub size: u64, pub mtime: u64, pub key: String, pub thumb: bool, pub w: u32, pub h: u32, pub dated: bool, pub shot: bool, pub pile: usize,
-    /// In the library: one that looks the same, whether it is sure, and whether this one is clearly larger.
-    pub twin: Option<book::Twin>,
-}
-/// `root` is the waiting folder and `small` the one of the small copies.
-#[derive(Serialize, Debug)]
-pub struct List { pub root: String, pub small: String, pub items: Vec<Item> }
-
-/// A picture of the screen, by its name. An iPhone gives its photos and those the same name, but only those are PNGs.
-fn shot(rel: &str) -> bool {
-    let low = rel.rsplit('/').next().unwrap_or_default().to_lowercase();
-    ["screenshot", "screen shot", "schermafbeelding", "schermopname", "bildschirmfoto", "captura de", "capture d"].iter().any(|w| low.contains(w)) || low.starts_with("img_") && low.ends_with(".png")
-}
-
-/// Which of these belong to one moment, 0 for one that stands alone: at most 10 seconds after another one of the pile, and nearly the same
-/// picture. The edited copy of a photo is always with it. `all` is in the order of time.
-fn piles(all: &[&Thing]) -> Vec<usize> {
-    let stem = |t: &Thing| google::parts(&t.rel).0.to_lowercase();
-    let (mut of, mut n) = (vec![0usize; all.len()], 0);
-    let names: HashMap<String, usize> = all.iter().enumerate().map(|(i, t)| (stem(t), i)).collect();
-    let mut join = |of: &mut Vec<usize>, i: usize, j: usize| {
-        let was = (of[i], of[j]);
-        match was { (0, 0) => { n += 1; of[i] = n; of[j] = n; } (0, p) => of[i] = p, (p, 0) => of[j] = p, (p, q) if p != q => for x in of.iter_mut() { if *x == q { *x = p; } }, _ => {} }
-    };
-    for i in 0..all.len() {
-        if film(&all[i].rel) || !all[i].dated { continue; }
-        for j in (0..i).rev().take_while(|j| (all[i].at - all[*j].at).abs() <= 10).take(60) {
-            if !film(&all[j].rel) && all[j].dated && all[i].look.far(&all[j].look).is_some_and(|n| n <= prints::ALIKE) { join(&mut of, i, j); break; }
-        }
-        if let Some(j) = google::edited(&stem(all[i])).and_then(|s| names.get(&s)).copied().filter(|j| *j != i) { join(&mut of, i, j); }
-    }
-    of
-}
-
-fn list_of(b: &Book, small: &HashMap<String, bool>) -> Vec<Item> {
-    let mut all: Vec<&Thing> = b.waiting().collect();
-    all.sort_by(|a, c| c.dated.cmp(&a.dated).then(c.at.cmp(&a.at)).then_with(|| crate::library::natural(&a.rel, &c.rel)));
-    let pile = piles(&all);
-    let mut v: Vec<(usize, &Thing)> = pile.into_iter().zip(all).collect();
-    // A pile stands where its newest one does, the sharpest first.
-    let mut first: HashMap<usize, usize> = HashMap::new();
-    for (i, (p, _)) in v.iter().enumerate() { if *p > 0 { first.entry(*p).or_insert(i); } }
-    let mut order: Vec<(usize, std::cmp::Reverse<u32>, usize)> = v.iter().enumerate().map(|(i, (p, t))| if *p > 0 { (first[p], std::cmp::Reverse(t.look.sharp), i) } else { (i, std::cmp::Reverse(0), i) }).collect();
-    order.sort();
-    let mut taken: Vec<Option<(usize, &Thing)>> = v.drain(..).map(Some).collect();
-    order.into_iter().filter_map(|(_, _, i)| taken[i].take()).filter_map(|(pile, t)| {
-        let (size, mtime) = b.file(&t.rel)?;
-        let key = thumb_key(&text(&b.dir.join(&t.rel)), size, mtime);
-        let film = if b.file(&t.film).is_some() { t.film.clone() } else { String::new() }; // it may still be in the bin
-        Some(Item { rel: t.rel.clone(), film, at: t.at, size, mtime, thumb: small.contains_key(&format!("{key}.jpg")), key, w: t.look.w, h: t.look.h, dated: t.dated, shot: shot(&t.rel), pile, twin: t.twin.clone() })
-    }).collect()
-}
-
-/// All that waits, newest first, those without a day last.
-#[tauri::command(async)]
-pub fn review_list(app: tauri::AppHandle) -> R<List> {
-    let d = Dirs::here();
-    let mut b = lock(book(&d)?);
-    b.look();
-    let _ = fs::create_dir_all(&d.small);
-    for dir in kids(&d.wait).into_iter().filter(|k| k.md.is_dir()).map(|k| k.path).chain([d.small.clone()]) { crate::library::allow(&app, &dir); }
-    let items = list_of(&b, &crate::previews::there(&d.small));
-    moves::sweep(&d.small, &items.iter().map(|i| i.key.as_str()).collect());
-    Ok(List { root: text(&d.wait), small: text(&d.small), items })
-}
-
-/// The ones of the library that were in the zips too.
-#[tauri::command(async)]
-pub fn review_have() -> R<Vec<Clip>> {
-    let d = Dirs::here();
-    let have: HashSet<String> = lock(book(&d)?).have.iter().cloned().collect();
-    let all = crate::photos::scan_library(&d.home.photos).into_iter().filter(|c| have.contains(&book::rel_of(&d.home.photos, &c.path))).collect();
-    Ok(with_thumbs(all, &d.home.thumbs, &crate::previews::there(&d.home.thumbs)))
-}
-
-/// The one of the library that looks the same, for the large view. `w` is 0 when it lies only in the cloud.
-#[derive(Serialize, Debug)]
-pub struct Old { #[serde(flatten)] pub clip: Clip, pub w: u32, pub h: u32 }
-#[tauri::command(async)]
-pub fn review_twin(rel: String) -> R<Old> {
-    let d = Dirs::here();
-    let twin = lock(book(&d)?).get(&rel).and_then(|t| t.twin.clone()).ok_or("It has no other one")?;
-    let p = d.home.photos.join(&twin.rel);
-    let k = kids(p.parent().unwrap_or(&p)).into_iter().find(|k| k.path == p).ok_or("That one is not in Photos any more")?;
-    let clip = with_thumbs(vec![crate::library::clip(String::new(), &k)], &d.home.thumbs, &crate::previews::there(&d.home.thumbs)).remove(0);
-    let (w, h) = prints::size(&clip).unwrap_or_default();
-    Ok(Old { clip, w, h })
-}
-
-/// The small copy of one that waits, or with `full` a JPEG of the whole picture for a viewer that cannot show it.
-pub fn review_small(rel: String, full: bool) -> R<Preview> {
-    let d = Dirs::here();
-    if !is_rel(&rel) { return Err("That is not in the review".into()); }
-    let src = d.wait.join(&rel);
-    fs::create_dir_all(&d.small).map_err(|e| e.to_string())?;
-    let out = if full {
-        let md = fs::metadata(&src).map_err(|_| "That photo is not there any more")?;
-        let out = d.small.join(format!("{}-full.jpg", thumb_key(&text(&src), md.len(), crate::library::mtime(&md))));
-        if !out.is_file() { crate::photos::make_preview(&src, &out, true, false)?; }
-        out
-    } else { crate::previews::of(&src, &d.small, false)? };
-    let (w, h) = crate::photos::jpeg_size(&fs::read(&out).map_err(|e| e.to_string())?).unwrap_or((0, 0));
-    // It was hidden, kept or deleted while its copy was made: no copy of it stays.
-    if !src.is_file() { let _ = fs::remove_file(&out); return Err("That photo is not there any more".into()); }
-    Ok(Preview { path: text(&out), w, h })
 }
 
 // ---- Getting ready ----
@@ -268,11 +202,43 @@ fn begin() {
         let end = Run { d: &d, book: b, prints: prints_here(&d), go: &|| !STOP.load(SeqCst), tell: &|s| lock(&STEP).0 = s, free: &free }.all();
         let _ = fs::remove_file(d.wait.join(NOTE));
         lock(&STEP).1 = match end { End::Done | End::Stopped => String::new(), End::Room(n) => format!("The disk is nearly full. Make {} GB free, then go on.", n.div_ceil(1 << 30)), End::Failed(why) => why };
+        // What came goes into Photos at once: nobody has to look at it first.
+        if lock(&STEP).1.is_empty() { drop(_over); add(String::new()); }
     });
 }
 
 #[tauri::command(async)]
 pub fn review_start() -> R<()> { book(&Dirs::here())?; begin(); Ok(()) }
+
+/// Whether the Camera Roll has something new, and nothing in it changed since the last look: OneDrive may still be bringing it.
+fn settled(d: &Dirs, b: &Mutex<Book>, last: &mut Vec<String>) -> bool {
+    let new: Vec<String> = { let l = read::rolled(&d.roll); let b = lock(b); l.iter().map(read::File::id).filter(|id| !b.is_done(id)).collect() };
+    let still = !new.is_empty() && new == *last;
+    *last = new;
+    still
+}
+/// Before the bin is emptied, and once at each start: what he deleted must not come back from the Camera Roll later.
+pub(crate) fn remember() {
+    let d = Dirs::here();
+    if let Ok(b) = book(&d) { let _ = read::remember(&d, b); }
+}
+/// Each minute, while the window is open. What could not be read, as without the internet, is tried again after a quarter of an hour.
+pub(crate) fn follow() {
+    let _ = thread::Builder::new().name("phone-photos".into()).spawn(|| {
+        thread::sleep(Duration::from_secs(30));
+        remember();
+        let (mut last, mut tried) = (vec![], (vec![], std::time::Instant::now()));
+        loop {
+            thread::sleep(Duration::from_secs(60));
+            if !phone() || GOING.load(SeqCst) || MOVING.load(SeqCst) || crate::apps::win::saver() { continue; }
+            let d = Dirs::here();
+            let Ok(b) = book(&d) else { continue };
+            if !settled(&d, b, &mut last) || (last == tried.0 && tried.1.elapsed() < Duration::from_secs(900)) { continue; }
+            tried = (last.clone(), std::time::Instant::now());
+            begin();
+        }
+    });
+}
 
 /// Ends after the piece that is being read. What is ready stays.
 #[tauri::command]
@@ -290,7 +256,7 @@ fn index() {
         let list = crate::photos::scan_library(&d.home.photos);
         // Something else is going on, such as a film or a game: it waits. With nothing left to look at it ends.
         let go = || loop {
-            if !GOING.load(SeqCst) && lock(b).waiting().next().is_none() && read::zips(&d.zips).is_empty() { return false; }
+            if !GOING.load(SeqCst) && read::zips(&d.zips).is_empty() { return false; }
             if trial() || crate::previews::free() { return true; }
             thread::sleep(Duration::from_secs(30));
         };
@@ -302,33 +268,94 @@ fn index() {
     });
 }
 
-// ---- Keep, delete, hide ----
+// ---- Into Photos ----
 
-fn press<T>(f: impl FnOnce(&Dirs, &mut Book, &mut Pasts) -> R<T>) -> R<T> {
-    let d = Dirs::here();
-    let mut b = lock(book(&d)?);
-    f(&d, &mut b, lock(&PAST).get_or_insert_default())
+/// Lies in the waiting folder while things go into Photos, with the name of the run, so it goes on after a restart.
+const ADDING: &str = "adding";
+
+/// While he uses the laptop it rests as long as it worked.
+fn rest(took: Duration) { if !trial() && crate::apps::win::idle() < Duration::from_secs(60) { thread::sleep(took); } }
+fn mover<'a>(d: &'a Dirs, book: &'a Mutex<Book>, go: &'a dyn Fn() -> bool, tell: &'a dyn Fn(Far)) -> Move<'a> { Move { d, book, go, tell, rest: &rest } }
+
+/// Does one long thing at a time on a thread of its own: all into Photos, or back.
+fn apart(f: impl FnOnce(&Dirs, &Mutex<Book>, &dyn Fn() -> bool, &dyn Fn(Far)) -> Added + Send + 'static) {
+    if MOVING.swap(true, SeqCst) { return; }
+    HALT.store(false, SeqCst);
+    *lock(&MOVED) = Default::default();
+    let _ = thread::Builder::new().name("photos-in".into()).spawn(|| {
+        struct Over;
+        impl Drop for Over { fn drop(&mut self) { MOVING.store(false, SeqCst); } }
+        let _over = Over;
+        let d = Dirs::here();
+        let Ok(b) = book(&d) else { return };
+        let Some(_one) = notes::take(notes::lock_here(ONE), 0) else { lock(&MOVED).1 = Added { stayed: 1, why: "Another Life OS moves photos now. Try again later".into(), ..Added::default() }; return };
+        lock(b).look();
+        let was = f(&d, b, &|| !HALT.load(SeqCst), &|far| lock(&MOVED).0 = far);
+        LONG.store(all::long(&d), SeqCst);
+        lock(&MOVED).1 = was;
+    });
 }
 
-/// Moves things into the library, and into an album when it has a name.
-#[tauri::command(async)]
-pub fn review_keep(rels: Vec<String>, album: String) -> R<Went> { press(|d, b, p| moves::keep(d, b, p, &rels, &album)) }
-#[tauri::command(async)]
-pub fn review_delete(rels: Vec<String>) -> R<Went> { press(|d, b, p| moves::delete(d, b, p, &rels)) }
-/// Needs a PIN to be set, not the private part open: hiding is always safe.
-#[tauri::command(async)]
-pub fn review_hide(rels: Vec<String>) -> R<Went> { crate::private::need_pin()?; press(|d, b, p| moves::hide(d, b, p, &rels)) }
-/// Of those that are clearly larger than the one in the library: how many, and the bytes of the old ones and of the new ones.
-#[tauri::command(async)]
-pub fn review_better() -> R<(usize, u64, u64)> { let d = Dirs::here(); let b = lock(book(&d)?); Ok(swap::sizes(&d, &b)) }
-/// Each takes the place of the one it is the same picture as. `seen`: he looked at both side by side and says so himself.
-#[tauri::command(async)]
-pub fn review_replace(rels: Vec<String>, seen: bool) -> R<swap::Swapped> {
-    let d = Dirs::here();
-    // To compare takes its time: nothing waits for the book meanwhile.
-    let all = moves::things(&*lock(book(&d)?), &rels)?;
-    let looked = swap::compare(&d, &all, seen);
-    press(|d, b, p| swap::replace(d, b, p, looked))
+/// All that waits goes into Photos. `run` is empty for a new one.
+fn add(run: String) {
+    apart(|d, b, go, tell| {
+        let run = if run.trim().is_empty() { now() } else { run };
+        let _ = fs::write(d.wait.join(ADDING), &run);
+        let was = mover(d, b, go, tell).all(&run, None, usize::MAX, u64::MAX);
+        let _ = fs::remove_file(d.wait.join(ADDING));
+        let keys: Vec<String> = lock(b).waiting().filter_map(|t| moves::small(&d.small, &d.wait.join(&t.rel))).map(|p| crate::library::stem(&p)).collect();
+        moves::sweep(&d.small, &keys.iter().map(String::as_str).collect());
+        was
+    });
 }
+
 #[tauri::command(async)]
-pub fn review_undo(undo: usize) -> R<Undone> { press(|d, b, p| moves::undo(d, b, p, undo)) }
+pub fn review_add() -> R<()> { book(&Dirs::here())?; add(String::new()); Ok(()) }
+/// Ends after the few that go now. The others wait.
+#[tauri::command]
+pub fn review_add_stop() { HALT.store(true, SeqCst); }
+/// All that came this way waits again. What he moved, renamed or deleted since stays as it is.
+#[tauri::command(async)]
+pub fn review_add_back() -> R<()> {
+    book(&Dirs::here())?;
+    apart(|d, b, go, tell| { let (n, stayed) = mover(d, b, go, tell).back(""); Added { n, stayed, why: "They were moved, renamed or deleted since".into(), ..Added::default() } });
+    Ok(())
+}
+/// The pictures and films that came this way, by their path in the library.
+#[tauri::command(async)]
+pub fn review_came() -> Vec<String> { all::came(&Dirs::here()) }
+
+/// The same without a window, for a first try with a few. What it did stands in `last run.txt` in the waiting folder.
+///   life-os.exe --photos-wait                  how many wait, and their size
+///   life-os.exe --photos-in 200                the 200 newest
+///   life-os.exe --photos-in all [30]           all, or until about 30 GB went
+///   life-os.exe --photos-back last | all | "2027-03-01 10:30:00"
+pub fn outside(a: &[String]) -> i32 {
+    let d = Dirs::here();
+    let said = (|| -> R<String> {
+        let b = Mutex::new(Book::open(&d.wait).map_err(|e| e.to_string())?);
+        let word = a.get(1).map(String::as_str).unwrap_or_default();
+        if a.first().is_some_and(|x| x == "--photos-wait") {
+            let b = lock(&b);
+            let (n, bytes, larger) = b.waiting().fold((0, 0, 0), |x, t| (x.0 + 1, x.1 + moves::files(t).filter_map(|f| b.file(f)).map(|f| f.0).sum::<u64>(), x.2 + usize::from(t.twin.as_ref().is_some_and(|w| w.larger))));
+            return Ok(format!("{n} wait, {bytes} bytes. {larger} look the same as one in Photos and are larger."));
+        }
+        let _one = notes::take(notes::lock_here(ONE), 0).ok_or("Life OS moves photos now. Try again later.")?;
+        let tell = |f: Far| if f.done % 1000 == 0 || f.done == f.all { let _ = fs::write(d.wait.join("last run.txt"), format!("{} of {} done\r\n", f.done, f.all)); };
+        let m = mover(&d, &b, &|| true, &tell);
+        if a.first().is_some_and(|x| x == "--photos-back") {
+            let run = match word { "last" => all::last(&d)?, "all" => String::new(), "" => return Err("Say which: last, all, or the time it began.".into()), w => w.into() };
+            let (n, stayed) = m.back(&run);
+            return Ok(format!("{n} wait again, {stayed} stayed where they are."));
+        }
+        let most = if word == "all" { usize::MAX } else { word.parse().map_err(|_| "Say how many, or all.")? };
+        let room = match a.get(2) { Some(g) => g.parse::<u64>().map_err(|_| "The size is a number of GB.")? << 30, None => u64::MAX };
+        let run = now();
+        let s = m.all(&run, None, most, room);
+        Ok(format!("Run {run}: {} are in Photos now, {} bytes. {} of them took the place of a smaller one. {} were there twice and went to the bin of Review. {} stayed. {}", s.n, s.bytes, s.better, s.twice, s.stayed, s.why))
+    })();
+    let (text, code) = match said { Ok(t) => (t, 0), Err(e) => (format!("Failed: {e}"), 1) };
+    println!("{text}");
+    if d.wait.is_dir() { let _ = fs::write(d.wait.join("last run.txt"), format!("{text}\r\n")); }
+    code
+}

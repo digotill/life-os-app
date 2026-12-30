@@ -286,8 +286,14 @@ fn times() -> (u64, u64) {
     (time(idle) as u64, (time(kernel) + time(user)) as u64) // the kernel's time has the idle time in it
 }
 
+/// How much of the time between two looks the cores were at work, in percent.
+fn busy(was: (u64, u64), now: (u64, u64)) -> f64 {
+    let all = now.1.saturating_sub(was.1).max(1) as f64;
+    (100.0 - now.0.saturating_sub(was.0) as f64 / all * 100.0).clamp(0.0, 100.0)
+}
+
 /// Windows' own counters for the disks and the graphics chip, by their English names. Dropping it ends them.
-struct Counters { query: PDH_HQUERY, disk: [PDH_HCOUNTER; 3], gpu: PDH_HCOUNTER }
+struct Counters { query: PDH_HQUERY, disk: [PDH_HCOUNTER; 3], gpu: PDH_HCOUNTER, heat: PDH_HCOUNTER }
 // SAFETY: a query has no thread of its own, and only the holder of the lock uses it.
 unsafe impl Send for Counters {}
 impl Drop for Counters { fn drop(&mut self) { unsafe { PdhCloseQuery(self.query) }; } }
@@ -296,11 +302,15 @@ impl Drop for Counters { fn drop(&mut self) { unsafe { PdhCloseQuery(self.query)
 const NO_CAP: u32 = 0x8000;
 
 impl Counters {
-    fn new() -> Option<Counters> {
+    fn new() -> Option<Counters> { Counters::of(true) }
+    /// `disks`: what the disks do. Without it: how warm the laptop is.
+    fn of(disks: bool) -> Option<Counters> {
         let mut query = null_mut();
         if unsafe { PdhOpenQueryW(null(), 0, &mut query) } != 0 { return None; }
         let add = |path: &str| { let mut c = null_mut(); if unsafe { PdhAddEnglishCounterW(query, wide(path).as_ptr(), 0, &mut c) } == 0 { c } else { null_mut() } };
-        let c = Counters { query, disk: [add(r"\PhysicalDisk(*)\% Idle Time"), add(r"\PhysicalDisk(_Total)\Disk Read Bytes/sec"), add(r"\PhysicalDisk(_Total)\Disk Write Bytes/sec")], gpu: add(r"\GPU Engine(*)\Utilization Percentage") };
+        let disk = if disks { [add(r"\PhysicalDisk(*)\% Idle Time"), add(r"\PhysicalDisk(_Total)\Disk Read Bytes/sec"), add(r"\PhysicalDisk(_Total)\Disk Write Bytes/sec")] } else { [null_mut(); 3] };
+        let heat = if disks { null_mut() } else { add(r"\Thermal Zone Information(*)\High Precision Temperature") };
+        let c = Counters { query, disk, gpu: add(r"\GPU Engine(*)\Utilization Percentage"), heat };
         unsafe { PdhCollectQueryData(query) }; // speeds need two looks
         Some(c)
     }
@@ -378,7 +388,7 @@ impl Meter {
         let all = now.1.saturating_sub(self.times.1).max(1) as f64;
         let (gpu, each) = self.counters.as_ref().map(|c| rules::graphics(&c.many(c.gpu))).unwrap_or_default();
         let mut whole = Whole {
-            cpu: (100.0 - now.0.saturating_sub(self.times.0) as f64 / all * 100.0).clamp(0.0, 100.0), cpu_name: self.chips.0.clone(), gpu_name: self.chips.1.clone(), battery: battery(),
+            cpu: busy(self.times, now), cpu_name: self.chips.0.clone(), gpu_name: self.chips.1.clone(), battery: battery(),
             net_down: down as f64 / seconds, net_up: up as f64 / seconds, ..Default::default()
         };
         (whole.mem, whole.mem_total) = memory();
@@ -403,6 +413,27 @@ impl Meter {
         self.known.retain(|id, _| self.used.contains_key(id));
         (self.times, self.net) = (now, net);
         (whole, procs)
+    }
+}
+
+// ---- The card on Overview ----
+
+/// Three numbers and nothing about any program, so a look costs next to nothing.
+#[derive(Serialize)]
+pub struct Pulse { /** percent */ pub cpu: f64, pub mem: f64, /** None: Windows does not count it. */ pub gpu: Option<f64>, /** Degrees; None: the laptop says none. */ pub warm: Option<f64> }
+
+/// Outlives the meter, so the number does not go each time the page is left.
+static HEAT: std::sync::Mutex<rules::Heat> = std::sync::Mutex::new(rules::Heat { first: None, moved: false });
+
+pub struct Light { times: (u64, u64), counters: Option<Counters> }
+impl Light {
+    pub fn new() -> Light { Light { times: times(), counters: Counters::of(false) } }
+    pub fn look(&mut self) -> Pulse {
+        let (was, (used, total)) = (std::mem::replace(&mut self.times, times()), memory());
+        if let Some(c) = &self.counters { unsafe { PdhCollectQueryData(c.query) }; }
+        let read = |of: fn(&Counters) -> PDH_HCOUNTER| self.counters.as_ref().filter(|c| !of(c).is_null()).map(|c| c.many(of(c)));
+        let warm = read(|c| c.heat).and_then(|all| rules::warmest(&all)).filter(|t| HEAT.lock().unwrap_or_else(|e| e.into_inner()).moves(*t));
+        Pulse { cpu: busy(was, self.times), mem: used as f64 / total.max(1) as f64 * 100.0, gpu: read(|c| c.gpu).map(|all| rules::graphics(&all).0), warm }
     }
 }
 
@@ -433,6 +464,18 @@ fn windows() -> Vec<(HWND, u32)> {
 pub fn ask(ids: &[Id]) -> usize {
     use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
     windows().into_iter().filter(|(h, pid)| ids.iter().any(|i| i.0 == *pid) && unsafe { PostMessageW(*h, WM_CLOSE, 0, 0) } != 0).count()
+}
+
+/// As an administrator: may open the processes of the system too, as the Task Manager does.
+pub fn may_debug() {
+    use windows_sys::Win32::Security::*;
+    let mut token = null_mut();
+    if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &mut token) } == 0 { return; }
+    let token = Open(token);
+    let mut p = TOKEN_PRIVILEGES { PrivilegeCount: 1, Privileges: [LUID_AND_ATTRIBUTES { Luid: Default::default(), Attributes: SE_PRIVILEGE_ENABLED }] };
+    unsafe {
+        if LookupPrivilegeValueW(null(), wide("SeDebugPrivilege").as_ptr(), &mut p.Privileges[0].Luid) != 0 { AdjustTokenPrivileges(token.0, 0, &p, 0, null_mut(), null_mut()); }
+    }
 }
 
 /// Ends one process, when its number still belongs to the same one: `fits` sees its path through the same handle that ends it.

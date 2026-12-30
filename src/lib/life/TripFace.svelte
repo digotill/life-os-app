@@ -6,14 +6,26 @@
   import { pickCover, wideOf } from "$lib/media/covers.svelte";
   import { onPhone } from "$lib/phone";
   import { countdown, goingHome, tripDays } from "./life-logic";
+  import { tick } from "svelte";
+  import { hold } from "$lib/mind/autosave";
+  import { takeFocus } from "$lib/run";
   import PopUp from "./PopUp.svelte";
   import type { Trip } from "./life";
 
-  let { t, today, away, range, children }: { t: Trip; today: string; away: boolean; range: string; /** its buttons */ children: Snippet } = $props();
+  let { t, today, away, range, onname, children }: { t: Trip; today: string; away: boolean; range: string; /** a new name; false when it was not saved */ onname: (name: string) => Promise<boolean>; /** its buttons */ children: Snippet } = $props();
   const on = $derived(away ? tripDays(t, today) : null);
   const kept = $derived(keptAs("place", t.file)), photo = $derived(wideOf(kept)); // only what he chose himself
   let broken = $state(""), here = $state("");
   const change = () => pickCover(kept, "place", true, t.name);
+  // A press on the name writes it anew.
+  let name = $state<string | null>(null), field = $state<HTMLElement>(), nameAt = $state<HTMLButtonElement>();
+  async function rename(back: boolean) {
+    const to = name?.trim();
+    if (name === null || (to && to !== t.name && !(await onname(to)))) return;
+    name = null;
+    if (back) { await tick(); nameAt?.focus(); }
+  }
+  $effect(() => { if (field) return hold(() => rename(false).then(() => name === null)); });
   const n = $derived(on ? on.left : countdown(t, today));
 
   // The layers follow the mouse by 6 px at most, the front one the furthest.
@@ -27,7 +39,7 @@
 </script>
 
 <div class="room">
-  <section class="face" data-tell="Your trip, its dates and the days until it starts." aria-label="The trip {t.name}" onpointermove={lean} onpointerleave={() => (tilt = "")}>
+  <section class="face" aria-label="The trip {t.name}" onpointermove={lean} onpointerleave={() => (tilt = "")}>
     <div class="sky" role="presentation" oncontextmenu={(e) => { e.preventDefault(); change(); }}>
       <PopUp {t} {tilt} />
       {#if photo && broken !== photo}<img src={photo} alt="" class:in={here === photo} draggable="false" decoding="async" onload={() => (here = photo)} onerror={() => (broken = photo)} />{/if}
@@ -38,7 +50,11 @@
     <div class="stub">
       <div class="who">
         {#if on}<span class="eyebrow">{goingHome(t, today) ? "Nearly home time" : "On your trip"}</span>{/if}
-        <h2 class="serif-i" class:long={t.name.length > 22} class:longer={t.name.length > 60}>{t.name}</h2>
+        {#if name !== null}
+          <form onsubmit={(e) => { e.preventDefault(); void rename(true); }}><input class="field" bind:this={field} bind:value={name} aria-label="Name of the trip" use:takeFocus onfocus={(e) => e.currentTarget.select()} onblur={() => rename(false)} onkeydown={(e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); name = null; tick().then(() => nameAt?.focus()); } }} /></form>
+        {:else}
+          <h2 class="serif-i" class:long={t.name.length > 22} class:longer={t.name.length > 60}><button bind:this={nameAt} aria-label="Rename {t.name}" onclick={() => (name = t.name)}>{t.name}<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 13l.7-2.8L10.6 3.3a1.2 1.2 0 0 1 1.7 0l.4.4a1.2 1.2 0 0 1 0 1.7L5.8 12.3z" /></svg></button></h2>
+        {/if}
         <p>{range}</p>
       </div>
       {#if n !== null}
@@ -65,6 +81,9 @@
   .who { min-width: 0; }
   .eyebrow { display: block; margin-bottom: 4px; }
   h2 { margin: 0; font-size: 40px; line-height: 1.05; color: var(--accent); overflow-wrap: anywhere; text-wrap: balance; }
+  h2 button { padding: 0; border-radius: 8px; font: inherit; color: inherit; letter-spacing: inherit; line-height: inherit; text-align: left; cursor: text; }
+  h2 svg { width: 16px; height: 16px; margin-left: 8px; vertical-align: baseline; fill: none; stroke: var(--ink-faint); stroke-width: 1.3; stroke-linejoin: round; }
+  .who input { width: 100%; min-height: 44px; font-size: 20px; }
   h2.long { font-size: 30px; line-height: 1.1; }
   h2.longer { font-size: 22px; line-height: 1.15; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; line-clamp: 5; overflow: hidden; }
   p { margin: 0; }

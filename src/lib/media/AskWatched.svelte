@@ -1,16 +1,21 @@
 <!-- The quiet question when the user comes back from a service: "Watched episode 5?", one press. It asks at the first return after a few minutes,
-     never over a film or a dialog, and is gone after a day. -->
+     never over a film or a dialog, goes by itself so it covers nothing for long, and is gone after a day. Watch asks for films and
+     episodes, Read for chapters. -->
 <script lang="ts">
   import { fly } from "svelte/transition";
   import { undo } from "$lib/undo.svelte";
   import { after, drop, loadPlaces, yes } from "./where.svelte";
-  import { isDue, question } from "./where-logic";
+  import { isDue, pageOf, question } from "./where-logic";
 
-  let now = $state(Date.now());
+  let { page }: { page: "watch" | "read" } = $props();
+  const STAYS = 15_000; // then it waits for the next return
+  let now = $state(Date.now()), over = $state(false);
   loadPlaces(); // how far the user is, for the whole page
-  const back = () => { if (document.visibilityState === "visible") { now = Date.now(); loadPlaces(); } };
-  const a = $derived(isDue(after.asked, now) ? after.asked : undefined);
+  const back = () => { if (document.visibilityState === "visible") { now = Date.now(); over = false; loadPlaces(); } };
+  const a = $derived(isDue(after.asked, now) && pageOf(after.asked!.kind) === page ? after.asked : undefined);
   let busy = $state(false), problem = $state("");
+  const shows = $derived(!!a && !over && !undo.key);
+  $effect(() => { if (!shows || busy || problem) return; const t = setTimeout(() => (over = true), STAYS); return () => clearTimeout(t); });
   async function sure() {
     if (!a || busy) return;
     busy = true; problem = "";
@@ -22,7 +27,7 @@
 <svelte:window onfocus={back} />
 <svelte:document onvisibilitychange={back} />
 
-{#if a && !undo.key}
+{#if a && shows}
   <div class="ask float" role="group" aria-label={question(a)} in:fly={{ y: 16, duration: 240 }} out:fly={{ y: 16, duration: 150 }}>
     <span class="text">
       <strong role="status">{question(a)}</strong>

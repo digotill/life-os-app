@@ -67,6 +67,7 @@ pub(crate) fn settle() {
 /// The window and the background process both count, so the save lock holds the file. A count that fails stops no answer.
 fn add(f: &Path, month: &str, name: &str, s: Sum) {
     let _one = saving();
+    if read(f).is_err() { return; } // held for a moment: one question is not counted, the month stays
     let mut m = load(f, month);
     let e = m.by.entry(name.into()).or_default();
     *e = Sum { asks: e.asks + s.asks, read: e.read + s.read, wrote: e.wrote + s.wrote, searches: e.searches + s.searches, dollars: e.dollars + s.dollars };
@@ -104,6 +105,15 @@ mod tests {
         assert!(lines(load(&f, "2027-01")).is_empty());
         std::fs::write(&f, "{\"month\":").unwrap();
         assert!(lines(load(&f, "2026-12")).is_empty(), "a broken count is a new one");
+        let _ = std::fs::remove_file(&f);
+    }
+
+    #[test]
+    fn a_count_that_cannot_be_read_is_not_started_again() {
+        let f = std::env::temp_dir().join(format!("lifeos-used-held-{}.json", std::process::id()));
+        std::fs::write(&f, [0xFF, 0xFE, 0x00]).unwrap(); // not readable, as a file that another program holds
+        add(&f, "2026-12", "Jarvis", Sum::default());
+        assert_eq!(std::fs::read(&f).unwrap(), [0xFF, 0xFE, 0x00]);
         let _ = std::fs::remove_file(&f);
     }
 

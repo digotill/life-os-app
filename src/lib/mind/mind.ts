@@ -25,7 +25,8 @@ export const notesSave = (file: string, title: string, body: string, pinned: boo
 export const notesMtime = (file: string) => invoke<number>("notes_mtime", { file });
 export const notesArchive = (file: string, title: string) => invoke<string>("notes_archive", { file }).then(undoAway(`notes/${file}.md`, title || file));
 
-export const resetRead = (date: string) => invoke<Reset>("reset_read", { date });
+/** A step that was written twice by hand is one step: the page finds it by its words. */
+export const resetRead = (date: string) => invoke<Reset>("reset_read", { date }).then((r) => ({ ...r, checklist: r.checklist.filter((t, i, all) => all.findIndex((x) => x.text === t.text) === i) }));
 /** The steps every week starts from, in reset.md. */
 export const resetStepAdd = (name: string) => invoke<void>("reset_step_add", { name });
 export const resetStepRename = (old: string, name: string) => invoke<void>("reset_step_rename", { old, new: name });

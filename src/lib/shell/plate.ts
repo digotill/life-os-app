@@ -6,6 +6,7 @@
 //   a picture:  data-pic on its box in both. It flies by itself over the plate, whole all the way, so no empty box stands in between.
 // One number says how all of it looks, 0 is the card and 1 the window, so a turn halfway goes on from where it is and with its speed.
 // It hears of the way in and out by the events of the window's own transition, whichever that is.
+import { onceDrawn } from "$lib/evenly";
 import { onScreen } from "$lib/media/fly";
 import { between, corners, drawn, fit, mixBox, mixPose, now, part, run, spring, through, type Pose, type Rect, type Way } from "$lib/media/unfold";
 import { here } from "./keep.svelte";
@@ -81,9 +82,12 @@ export function grows(node: HTMLElement, id: string | undefined) {
     const a = opens && from ? through(from.at, own, x) : place, b = !opens && from ? through(from.at, place, 1 - x) : own;
     const s = spring(x, from?.v ?? 0, opens ? 1 : 0), r0 = round(to, 18), r1 = round(sheet, 24);
 
-    const { root, plate, parts: plates } = layPlate(own, r1, getComputedStyle(layer).zIndex, "float", (root) => layer.before(root));
+    const mine = !layer.matches(".clear"); // a window with a ground of its own keeps that one: two of them made the page black
+    const { root, plate, parts: plates } = layPlate(own, r1, opens && !mine ? "0" : getComputedStyle(layer).zIndex, "float", (root) => (opens && !mine ? sheet : layer).before(root)); // over the window's own ground, or that darkens the plate too
+    // A blur over the light ground of the window went past white and turned blue while it moved: there the plate is flat until it stands.
+    if (!mine && document.documentElement.dataset.scheme !== "dark") Object.assign((plate.lastElementChild as HTMLElement).style, { background: "var(--glass-solid)", backdropFilter: "none" });
     const ground = box({ position: "absolute", inset: "0", background: "var(--scrim)", boxShadow: "var(--over) var(--scrim)" });
-    root.prepend(ground);
+    if (mine) root.prepend(ground);
     veil?.cancel();
     veil = undefined;
     // The words go along with the plate and are as much smaller as it is, both ways the same: none hangs over it and none is stretched. The
@@ -109,10 +113,11 @@ export function grows(node: HTMLElement, id: string | undefined) {
     const pic = sheet.scrollTop < 1 ? to.querySelector<HTMLElement>("[data-pic]") : null;
     const runs = run([
       ...plates(a, b, r0),
-      [ground, (x) => ({ opacity: part(x, 0, 0.9) })],
+      ...(mine ? [[ground, (x: number) => ({ opacity: part(x, 0, 0.9) })] as [HTMLElement, (x: number) => Keyframe]] : []),
       [to, (x) => ({ opacity: 1 - there(x) })],
       ...parts.flatMap((w): [HTMLElement, (x: number) => Keyframe][] => (pic && w.matches("[data-pic]") ? [flies(w, pic), [w, () => ({ opacity: 0 })]] : [[w, words(w)]])),
     ], s);
+    if (opens && !from) onceDrawn(runs);
     let done = false, off = () => {};
     const start = rectOf(to);
     const t: Trip = { card: to, a, b, way: { spring: s, runs }, shift: [0, 0], end: () => {
@@ -128,10 +133,11 @@ export function grows(node: HTMLElement, id: string | undefined) {
     } };
     /** A press on the plate on its way back is a press on its card: it turns round. */
     function press(e: MouseEvent) {
-      const { at } = seen(t);
+      const { at } = seen(t), over = (e.target as Element).closest?.("[aria-modal=true]");
+      if (over && !layer.contains(over) && !over.contains(to!)) return; // a window that opened meanwhile, such as Cook, lies over the plate
       if (!e.detail || e.clientX < at.left || e.clientY < at.top || e.clientX > at.left + at.width || e.clientY > at.top + at.height) return;
       e.stopPropagation(); e.preventDefault();
-      (to!.matches("button") ? to! : to!.querySelector<HTMLElement>("button"))?.click();
+      (to!.matches("button") ? to! : to!.querySelector<HTMLElement>("[data-opens]") ?? to!.querySelector<HTMLElement>("button"))?.click();
     }
     /** The page is his again: it can scroll, and the plate belongs to its card. One that is gone takes the plate along. */
     function follow() {

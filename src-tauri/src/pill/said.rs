@@ -1,7 +1,7 @@
 //! What the pill said, newest first: the bell lists it under "Earlier", and a reminder looks here so that it is not said
 //! again after a restart. On this computer only: `%LOCALAPPDATA%\LifeOSDesktop\said.json`.
 
-use super::note::{Kind, Note, Open, MISSED};
+use super::note::{Kind, Note, Open, PLAYED};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -20,22 +20,26 @@ pub struct Said {
     pub at: u64,
     /// False: the pill never got to show it.
     pub shown: bool,
+    /// The window in front was Life OS: it says this one, large, in its middle.
+    #[serde(default)]
+    pub here: bool,
 }
 
 fn path() -> PathBuf { crate::settings::path().with_file_name("said.json") }
 
 fn read_in(p: &Path) -> Vec<Said> { crate::notes::read(p).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default() }
 
-/// Answers to a key and device notes are no news once they showed. The line that counts the late ones counts these very notes.
-fn worth(n: &Note, shown: bool) -> bool { n.topic != MISSED && (!shown || !n.answer && n.kind != Kind::Device) }
+/// Answers to a key and device notes are no news once they showed. The card after a game tells of these very notes.
+fn worth(n: &Note, shown: bool) -> bool { n.topic != PLAYED && (!shown || !n.answer && n.kind != Kind::Device) }
 
 fn add_in(p: &Path, notes: &[(Note, bool)], now: u64) -> Result<(), String> {
     let new = notes.iter().rev().filter(|(n, shown)| worth(n, *shown)).map(|(n, shown)| Said {
-        topic: n.topic.clone(), kind: n.kind, title: n.title.clone(), line: n.line.clone(), at: now, shown: *shown,
+        topic: n.topic.clone(), kind: n.kind, title: n.title.clone(), line: n.line.clone(), at: now, shown: *shown, here: n.here,
         page: match &n.open { Open::Page(p) => p.clone(), _ => String::new() },
     });
     let mut all: Vec<Said> = new.collect();
     if all.is_empty() { return Ok(()); }
+    crate::notes::read(p)?; // held for a moment: what was said is not written over
     all.extend(read_in(p).into_iter().filter(|s| now.saturating_sub(s.at) < DAYS * 86_400_000));
     all.truncate(KEEP);
     crate::notes::write_atomic(p, &serde_json::to_string(&all).map_err(|e| e.to_string())?)
@@ -54,6 +58,15 @@ pub fn pill_said() -> Vec<Said> { read_in(&path()) }
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_list_that_cannot_be_read_stays() {
+        let p = std::env::temp_dir().join(format!("lifeos-said-held-{}.json", std::process::id()));
+        std::fs::write(&p, [0xFF, 0xFE, 0x00]).unwrap(); // not readable, as a file that another program holds
+        assert!(add_in(&p, &[(Note::new(Kind::Script, "s", "A script waits"), true)], 1).is_err());
+        assert_eq!(std::fs::read(&p).unwrap(), [0xFF, 0xFE, 0x00]);
+        let _ = std::fs::remove_file(&p);
+    }
 
     #[test]
     fn the_list_is_newest_first_short_and_without_answers() {

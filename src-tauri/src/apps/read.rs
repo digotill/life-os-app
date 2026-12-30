@@ -36,13 +36,19 @@ fn links(dir: &Path, deep: bool, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// The shortcuts of the Start menu.
+fn menu() -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    for v in ["APPDATA", "ProgramData"] { links(&var(v).join(r"Microsoft\Windows\Start Menu\Programs"), true, &mut files); }
+    files
+}
+
 pub fn world() -> World {
     let mine = mine::read();
     let mut folders: Vec<(PathBuf, bool)> = games_folders().into_iter().map(|f| (f, false)).collect();
     folders.extend(mine.folders.iter().map(|f| (PathBuf::from(f), true)));
     if super::test().is_some() { return World { folders, pretend: true, ..Default::default() }; }
-    let mut files = Vec::new();
-    for v in ["APPDATA", "ProgramData"] { links(&var(v).join(r"Microsoft\Windows\Start Menu\Programs"), true, &mut files); }
+    let mut files = menu();
     for v in ["USERPROFILE", "OneDrive", "PUBLIC"] { links(&var(v).join("Desktop"), false, &mut files); }
     let windows = var("SystemRoot").to_string_lossy().into_owned();
     let mut path: Vec<PathBuf> = std::env::split_paths(&var("PATH")).filter(|p| p.is_absolute() && !within(&p.to_string_lossy(), &windows) && !p.to_string_lossy().to_lowercase().contains("windowsapps")).collect();

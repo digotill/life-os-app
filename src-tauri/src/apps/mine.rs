@@ -87,16 +87,30 @@ fn seen_file() -> PathBuf { super::home().join("games-seen.json") }
 /// Where a program was when it ran as a game. One that moved away is left out by the finder.
 pub fn seen() -> Vec<Seen> { std::fs::read_to_string(seen_file()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default() }
 
-pub fn remember(exe: &str, name: &str) {
-    let mut all = seen();
+pub fn remember(exe: &str, name: &str) { remember_in(&seen_file(), exe, name) }
+fn remember_in(f: &std::path::Path, exe: &str, name: &str) {
+    let Ok(text) = notes::read(f) else { return }; // held for a moment: the list is not written over
+    let mut all: Vec<Seen> = serde_json::from_str(&text).unwrap_or_default();
     if all.iter().any(|s| s.exe.eq_ignore_ascii_case(exe)) { return; }
     all.push(Seen { exe: exe.into(), name: name.into() });
-    if let Ok(t) = serde_json::to_string_pretty(&all) { let _ = notes::write_atomic(&seen_file(), &t); }
+    if let Ok(t) = serde_json::to_string_pretty(&all) { let _ = notes::write_atomic(f, &t); }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_list_of_games_that_cannot_be_read_stays() {
+        let f = std::env::temp_dir().join(format!("lifeos-seen-{}.json", std::process::id()));
+        let _ = std::fs::remove_file(&f);
+        remember_in(&f, r"D:\a.exe", "A");
+        assert!(std::fs::read_to_string(&f).unwrap().contains("a.exe"));
+        std::fs::write(&f, [0xFF, 0xFE, 0x00]).unwrap(); // not readable, as a file that another program holds
+        remember_in(&f, r"D:\b.exe", "B");
+        assert_eq!(std::fs::read(&f).unwrap(), [0xFF, 0xFE, 0x00]);
+        let _ = std::fs::remove_file(&f);
+    }
 
     #[test]
     fn a_choice_is_one_line_and_the_rest_stays() {
@@ -115,4 +129,13 @@ mod tests {
         assert_eq!(parse(&change(own, FOLDERS, r"D:\Old Games", true)).folders, [r"D:\Old Games"]);
         assert_eq!(change(&change(own, FOLDERS, r"D:\Old Games", true), FOLDERS, r"d:\old games\", true), change(own, FOLDERS, r"D:\Old Games", true));
     }
+}
+
+/// For fuzz.rs: what this module does with the text of a file.
+#[cfg(test)]
+pub(super) fn shake(g: &mut crate::fuzz::Gen, t: &str) {
+    let w = g.word();
+    g.run("mine", || drop(parse(t)));
+    g.edit("mine on", t, 1, || Ok(change(t, "Hidden", &w, true)));
+    g.edit("mine off", t, 1, || Ok(change(t, "Hidden", &w, false)));
 }

@@ -1,7 +1,7 @@
 // PC > Storage: where the blocks stand, the move into one, the bar, and the words.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { BLOCKS, SMALL, columns, cut, crumb, far, hidden, hole, holds, inner, lines, made, next, outer, picture, pieces, place, places, sentence, share, warns } from "../src/lib/pc/storage-logic.ts";
+import { BLOCKS, SMALL, columns, cut, crumb, far, hidden, hole, holds, inApps, inner, lines, made, next, outer, picture, pieces, place, places, sentence, share, warns } from "../src/lib/pc/storage-logic.ts";
 
 const GB = 1024 ** 3;
 const item = (key, size, more = {}) => ({ key, chain: key, name: key, size: size * GB, files: 1, block: "documents", path: `C:\\${key}`, app: null, cloud: false, closed: false, why: null, ...more });
@@ -108,12 +108,12 @@ test("the page says when, how much and what is missing", () => {
   assert.equal(made(at(2026, 11, 23, 23, 50), now), "yesterday at 23:50");
   assert.equal(made(at(2026, 11, 14, 8, 0), now), "10 days ago");
   const s = { disks: [{ id: "C:", name: "", total: 1000 * GB, free: 400 * GB }], disk: "C:", at: at(2026, 11, 24, 9, 5), part: false, looking: null, blocks: [], unseen: 12 * GB, shut: 1841, charger: true, error: null };
-  assert.equal(sentence(s, now), "400 GB of 1000 GB are free. Last look today at 9:05.");
-  assert.match(sentence({ ...s, looking: { bytes: 300 * GB, files: 12345, quiet: false } }, now), /Looking: 12,345 files so far, 300 GB\.$/);
+  assert.equal(sentence(s, now), "Last checked today at 9:05.");
+  assert.match(sentence({ ...s, looking: { bytes: 300 * GB, files: 12345, quiet: false } }, now), /^Looking: 12,345 files so far, 300 GB\.$/);
   assert.match(sentence({ ...s, at: 0, part: true }, now), /only a part/);
   assert.equal(far({ ...s, looking: { bytes: 300 * GB, files: 1, quiet: true } }), 0.5);
   assert.equal(far(s), 0);
-  assert.equal(hidden(s), "12 GB could not be seen: 1,841 folders are shut to Life OS.");
+  assert.equal(hidden(s), "Windows keeps 12 GB to itself.");
   assert.equal(hidden({ ...s, unseen: 5 }), "");
   assert.deepEqual([share(1, 1000), share(500, 1000), share(0, 1000), share(1, 0)], ["<1%", "50%", "0%", "0%"]);
   assert.equal(place("C:\\Users\\test\\a.txt"), "C:\\Users\\test");
@@ -126,4 +126,9 @@ test("the question names the size, the other computers and a full bin", () => {
   assert.equal(warns(a), "2.0 GB, 1,200 files.");
   assert.match(warns({ ...a, cloud: true }), /other computers too/);
   assert.match(warns({ ...a, folder: false, crowded: true }), /^2\.0 GB\. The bin is nearly full/);
+});
+
+test("an app of the picture leads to itself among the apps, the block of all apps to the list", () => {
+  assert.equal(inApps({ name: "Paint & Draw", app: "m64:Paint" }), "/pc/apps?app=Paint%20%26%20Draw");
+  assert.equal(inApps({ name: "", app: null }), "/pc/apps");
 });

@@ -110,6 +110,15 @@ fn bought_and_let_go_come_back_to_the_letter() {
         assert_eq!(back(&t, 15, &new, raw).unwrap(), LIST);
         assert!(back(&t, 15, &new, "- [ ] Another").is_err() && back(LIST, 15, &new, raw).is_err());
     }
+    // Wanted again, whatever way it went: the day goes, every other word stays, and Undo gives the line back to the letter.
+    for done in ["- [x] Headphones · £80 · added 2026-12-13 · got 2026-12-20 · why: calls · size: M", "- [x] Headphones · £80 · added 2026-12-13 · let go 2026-12-20 · why: calls · size: M", "* [x] Headphones · £80 · added 2026-12-13 · why: calls · size: M"] {
+        let was = LIST.replace(raw, done);
+        let (t, new) = again(&was, 15, done).unwrap();
+        assert_eq!((new.as_str(), thing(0, &new).unwrap().state.as_str()), ("- [ ] Headphones · £80 · added 2026-12-13 · why: calls · size: M", ""));
+        assert_eq!(t, was.replace(done, &new));
+        assert!(again(&t, 15, &new).is_err(), "twice");
+        assert_eq!(back(&t, 15, &new, done).unwrap(), was);
+    }
     // A tick by hand is a bought one without a day, and a box that was opened again is wanted again.
     assert_eq!((thing(0, "- [x] A").unwrap().state.as_str(), thing(0, "- [ ] A · got 2026-12-01").unwrap().state.as_str()), ("got", ""));
 }
@@ -133,7 +142,7 @@ fn albums_are_made_named_and_put_in_order() {
     for no in ["", "tech", "WEAR", &"x".repeat(61)] { assert!(album_add(LIST, no).is_err(), "{no}"); }
     // A new name keeps what the album does, also in a file where it only had the name.
     let (t, _) = album_rename("# Shopping\n\n## Clothes\n\n- [ ] Hat\n", "clothes", "Wardrobe").unwrap();
-    assert_eq!((t.as_str(), seen(&t).albums[0].role.as_str()), ("# Shopping\n\n## Wardrobe\n\nBought things also go to closet.md.\n\n- [ ] Hat\n", "clothes"));
+    assert_eq!((t.as_str(), seen(&t).albums[0].role.as_str()), ("# Shopping\n\n## Wardrobe\n\nThe clothes you have are in closet.md.\n\n- [ ] Hat\n", "clothes"));
     assert!(album_rename(LIST, "Tech", "Wear").is_err() && album_rename(LIST, "Tech", "TECH").unwrap().0.contains("## TECH\n"));
     let order = |t: &str| seen(t).albums.iter().map(|a| a.name.clone()).collect::<Vec<_>>().join(" ");
     let first = album_move(LIST, "Food", Some("Wear")).unwrap();
@@ -185,29 +194,6 @@ fn an_album_goes_with_its_things_or_without_and_comes_back() {
     assert_eq!((last.name.as_str(), last.role.as_str(), last.open), ("Groceries", "groceries", 1));
     change(&d, |t| album_rename(t, "Groceries", "Food")).unwrap();
     assert_eq!(load(&d).unwrap().albums.pop().unwrap().name, "Food");
-    fs::remove_dir_all(&d).unwrap();
-}
-
-#[test]
-fn got_it_goes_to_the_closet_only_for_clothes() {
-    let d = dir("got");
-    fs::create_dir_all(d.join("shopping")).unwrap();
-    fs::create_dir_all(d.join("closet")).unwrap();
-    fs::write(d.join("shopping/Linen dress.jpg"), "new").unwrap();
-    fs::write(d.join("closet/Linen dress.jpg"), "another").unwrap();
-    let closet = "# Closet\n\n## Items\n\n- Cream knit [Tops]\n\n## Wishlist\n\n## Outfits\n\n- mine\n";
-    write_atomic(&d.join("closet.md"), closet).unwrap();
-    write_atomic(&d.join(FILE), LIST).unwrap();
-    let raw = &seen(LIST).albums[0].things[0].raw;
-    let g = got(&d, 8, raw, "Dresses", now()).unwrap();
-    assert_eq!((g.piece.as_str(), g.photo.as_str()), ("- Linen dress [Dresses] · photo Linen dress 2.jpg", "Linen dress 2.jpg"));
-    assert!(g.now.starts_with("- [x] Linen dress · £45") && g.now.contains("got 2026-12-20"));
-    assert!(read(&d.join("closet.md")).unwrap().contains("- Cream knit [Tops]\n- Linen dress [Dresses] · photo Linen dress 2.jpg\n"));
-    ungot(&d, 8, raw, &g).unwrap();
-    assert_eq!((read(&d.join("closet.md")).unwrap().as_str(), text(&d).unwrap().as_str(), d.join("closet/Linen dress 2.jpg").exists(), d.join("closet/Linen dress.jpg").exists()), (closet, LIST, false, true));
-    let g = got(&d, 15, "- [ ] Headphones · £80 · added 2026-12-13 · why: calls", "", now()).unwrap();
-    assert_eq!((g.piece.as_str(), read(&d.join("closet.md")).unwrap().as_str()), ("", closet));
-    assert!(got(&d, 15, "- [ ] gone", "", now()).is_err());
     fs::remove_dir_all(&d).unwrap();
 }
 

@@ -62,7 +62,7 @@
   const more = () => { const c = mine?.find(isClip); goto(c ? "/photos/clips" : "/photos/screenshots", c ? { state: { clips: { game: groupOf(c.game) } } as App.PageState } : {}); };
 </script>
 
-<section class="card caps" data-tell="What you captured in this game; press one to see it." aria-label="Your clips and screenshots" bind:this={box}>
+<section class="card caps" aria-label="Your clips and screenshots" bind:this={box}>
   <header><h2 class="media-h">Your clips and screenshots{#if mine?.length}<span class="n">{mine.length}</span>{/if}</h2>{#if mine?.length}<button class="btn sm" onclick={more}>Show all</button>{/if}</header>
   {#if problem && !mine}<p role="alert">{problem}</p>
   {:else if mine && !mine.length}<p>What you capture while you play stands here.</p>

@@ -7,8 +7,10 @@
   import Skeleton from "$lib/ui/Skeleton.svelte";
   import { takeOwn } from "./wall.svelte";
 
-  let { onback, ontaken, onsay }: { onback: () => void; ontaken: () => void; onsay: (text: string) => void } = $props();
+  let { on, onback, ontaken, onsay }: { /** your own picture is the wallpaper now */ on: boolean; onback: () => void; ontaken: () => void; onsay: (text: string) => void } = $props();
   let list = $state<Clip[] | null>(null);
+  const KEY = "wall.mine"; // which one was taken, kept on this computer
+  let taken = $state(localStorage.getItem(KEY));
   let busy = $state(""); // the key of the one that is made ready
   let file = $state<HTMLInputElement>();
   const film = (c: Clip) => /\.mp4$/i.test(c.path);
@@ -20,7 +22,7 @@
       if (!live) return;
       list = l;
       const done = (key: string, path: string) => { const c = list?.find((c) => c.key === key); if (c) c.thumb = path; };
-      const seen = { has: () => true };
+      const seen = new Set(l.map((c) => c.key));
       for (const v of [false, true]) { const some = l.filter((c) => film(c) === v && !c.cloud); if (some.length) stops.push(makeThumbs(some, v, seen, Object.fromEntries(some.filter((c) => c.thumb).map((c) => [c.key, 1])), done, () => {})); }
     }, (e) => { if (live) { list = []; onsay(String(e)); } });
     return () => { live = false; stops.forEach((s) => s()); };
@@ -31,6 +33,7 @@
     busy = key;
     try {
       const wide = await takeOwn(src, moving);
+      localStorage.setItem(KEY, (taken = key));
       ontaken();
       if (wide < 2880) onsay(`This picture is ${wide} wide. A larger one looks sharper.`);
       else if (moving) onsay("A moving wallpaper shows as a still picture.");
@@ -54,7 +57,7 @@
   {#each { length: 6 } as _}<div class="tile"><i><Skeleton h={62} /></i></div>{/each}
 {:else}
   {#each list as c (c.key)}
-    <button class="tile" aria-busy={busy === c.key} disabled={!!busy && busy !== c.key} onclick={() => take(c.key, url(c.path), film(c))}>
+    <button class="tile" aria-pressed={on && taken === c.key} aria-busy={busy === c.key} disabled={!!busy && busy !== c.key} onclick={() => take(c.key, url(c.path), film(c))}>
       <i style:background-image={c.thumb ? `url("${url(c.thumb)}")` : undefined}>{#if !c.thumb}<svg viewBox="0 0 16 16"><path d={c.cloud ? "M4.6 12.2a2.8 2.8 0 0 1 .2-5.6 3.6 3.6 0 0 1 6.9.8 2.5 2.5 0 0 1-.3 4.8z" : film(c) ? "M6 4.5v7l5.5-3.5z" : "M3 11.5l3.4-3.6 2.4 2.4 1.7-1.6L13 11.5"} /></svg>{/if}</i>
       <span>{busy === c.key ? (c.cloud ? "Comes from OneDrive…" : "Making it ready…") : c.name}</span>
     </button>

@@ -1,7 +1,7 @@
 // Run: npm test.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { byAisle, atHome, canCook, clock, minutesOf, missing, needText, sameKey, stillHome, thing, timesIn, usualShop } from "../src/lib/wellbeing/meals-logic.ts";
+import { byAisle, atHome, clock, inBook, minutesOf, missing, needText, saidOf, sameKey, stillHome, thing, timesIn, usualShop } from "../src/lib/wellbeing/meals-logic.ts";
 import fs from "node:fs";
 import { stayAwake } from "../src/lib/wellbeing/awake.ts";
 
@@ -38,14 +38,20 @@ test("one list of names for this page and wellbeing.rs", () => {
   assert.notEqual(sameKey("cloves"), sameKey("garlic"));
 });
 
-test("what can be cooked now comes first, and says what to buy", () => {
+test("the recipe book: favourites first, then the order he picked, and a search in all of it", () => {
   const kitchen = [got("Cupboard", "Rice"), got("Dinner", "Eggs"), got("Cupboard", "Milk", true), got("Lunch", "Tomato soup"), got("My notes", "Beans")];
-  const all = [dish("Toast"), dish("Chilli", "Beans", "100 g rice", "Peppers", "Onions"), dish("Pancakes", "2 eggs", "Milk"), dish("Tomato soup", "Tomatoes"), dish("Egg rice", "1 egg", "Rice", "Water")];
-  const texts = (day) => canCook(all, kitchen, day).map((c) => `${c.recipe.name}: ${needText(c.recipe, c.needs)}`);
-  assert.deepEqual(texts(0), ["Tomato soup: You have it all", "Egg rice: You have it all", "Pancakes: Buy milk", "Chilli: Buy 3 things", "Toast: "]);
-  assert.equal(texts(4)[0], "Egg rice: You have it all", "another one on another day");
+  const own = (d, time, mtime, star = false, tags = []) => ({ ...d, time, mtime, star, tags });
+  const all = [own(dish("Toast"), 5, 9), own(dish("Chilli", "Beans", "100 g rice", "Peppers", "Onions"), 45, 3, true, ["batch"]), own(dish("Pancakes", "2 eggs", "Milk"), 20, 7), own(dish("Tomato soup", "Tomatoes"), null, 5), own(dish("Egg rice", "1 egg", "Rice", "Water"), 15, 1)];
+  const names = (by, q) => inBook(all, kitchen, by, q).map((c) => c.recipe.name).join();
+  assert.equal(names("name"), "Chilli,Egg rice,Pancakes,Toast,Tomato soup");
+  assert.equal(names("time"), "Chilli,Toast,Egg rice,Pancakes,Tomato soup");
+  assert.equal(names("new"), "Chilli,Toast,Pancakes,Tomato soup,Egg rice");
+  assert.deepEqual(inBook(all, kitchen, "home").map((c) => `${c.recipe.name}: ${needText(c.recipe, c.needs)}`), ["Chilli: Buy 3 things", "Egg rice: You have it all", "Tomato soup: You have it all", "Pancakes: Buy milk", "Toast: "]);
+  assert.deepEqual([names("name", "egg"), names("name", "BATCH onion"), names("name", "zebra")], ["Egg rice,Pancakes", "Chilli", ""]);
   assert.equal(needText(all[1], missing(all[1], atHome([got("Cupboard", "beans"), got("Snacks", "Rice")]))), "Buy peppers and onions");
-  assert.deepEqual(canCook([], [], 3), []);
+  // What is on the list is no longer said to be bought, and a ticked thing is bought, not on the list.
+  const needs = [{ text: "2 lemons" }, { text: "Rice" }, { text: "Olive oil" }], says = (...list) => needText({ name: "Pot", ingredients: needs }, needs, list);
+  assert.deepEqual([says(got("Produce", "Lemons")), says(got("Produce", "Lemons"), got("Pantry", "Rice"), got("Pantry", "Olive oil", true)), says(...["Lemons", "Rice", "Olive oil"].map((t) => got("Other", t, true)))], ["Buy rice and olive oil", "All on your list", "All bought"]);
 });
 
 test("the usual shop leaves out what is at home or on the list", () => {
@@ -62,6 +68,7 @@ test("the times in a step", () => {
   assert.deepEqual(secs("Wait half an hour, then 1.5 hours, or an hour in a 10-minute bath"), [["half an hour", 1800], ["1.5 hours", 5400], ["an hour", 3600], ["10-minute", 600]]);
   assert.deepEqual(secs("Heat the oven to 200C. Add 2 eggs, 5 mint leaves, 3 hams. Rest 48 hours. 0 minutes"), []);
   assert.equal(timesIn("Take 8 to 10 minutes").at(-1).secs, 480);
+  assert.deepEqual([secs("Bake 1h30, then 2h15min, or 1h 30 min"), secs("1h30x, A1h30"), minutesOf("1h30")], [[["1h30", 5400], ["2h15min", 8100], ["1h 30 min", 5400]], [], 90]);
   assert.deepEqual([timesIn(""), [0, 1, 59_001, 3_725_000].map(clock)], [[], ["0:00", "0:01", "1:00", "1:02:05"]]);
 });
 
@@ -95,4 +102,8 @@ test("the screen stays on until the end, and never after it", async () => {
   await wait();
   assert.ok(locks[2].released);
   for (const no of [() => undefined, async () => { throw new Error("no"); }]) { told.length = 0; stayAwake((on) => told.push(on), no, doc)(); stayAwake((on) => told.push(on), no, doc); await wait(); assert.deepEqual(told, [false]); }
+});
+
+test("at the stove only a few words with one of the three in them count", () => {
+  for (const [said, is] of [["Next.", "next"], ["Okay, next step", "next"], ["Go back.", "back"], ["Start the timer!", "timer"], ["I like this song very much and next week", ""], ["not next", ""], ["next, back", ""], ["Hmm.", ""], ["", ""]]) assert.equal(saidOf(said), is, said);
 });

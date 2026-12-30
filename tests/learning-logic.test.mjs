@@ -1,7 +1,7 @@
 // Run: npm test.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { inline, resume, setPlace, filterLessons, readCount, inSection } from "../src/lib/life/learning-logic.ts";
+import { inline, isAhead, resume, setPlace, filterLessons, readCount, inSection } from "../src/lib/life/learning-logic.ts";
 
 test("inline text: plain, code and bold", () => {
   assert.deepEqual(inline("a `b` **c** d"), [{ k: "t", s: "a " }, { k: "c", s: "b" }, { k: "t", s: " " }, { k: "b", kids: [{ k: "t", s: "c" }] }, { k: "t", s: " d" }]);
@@ -51,6 +51,12 @@ test("sections: courses split by section", () => {
   const cs = [{ ...course, section: "work" }, { ...course, id: "lua", section: "coding" }, { ...course, id: "abc107", section: "uni" }];
   assert.deepEqual(inSection(cs, "uni").map((c) => c.id), ["abc107"]);
   assert.equal(inSection(cs, "coding").length, 1);
+});
+
+test("a look at a lesson further on does not move where to go on", () => {
+  const p = { read: ["a#0"], answers: [], last: {} };
+  assert.deepEqual(["a#0", "a#1", "a#2"].map((k) => isAhead(course, p, k)), [false, false, true]);
+  assert.equal(isAhead(course, { ...p, last: { client: "a#2" } }, "a#2"), false, "once it is really read it is the one to go on with");
 });
 
 test("the place in a lesson: kept while reading, gone at the top or at the end, for the last 60 lessons", () => {

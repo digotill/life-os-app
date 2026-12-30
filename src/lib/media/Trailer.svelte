@@ -10,6 +10,8 @@
   import { portal } from "./portal";
   import { trailer } from "./open.svelte";
   import WatchOn from "./WatchOn.svelte";
+  import { onPhone } from "$lib/phone";
+  import VideoBar from "./VideoBar.svelte";
   import { kindOf } from "./where-logic";
 
   const open = $derived(trailer.open);
@@ -30,6 +32,15 @@
     } catch { /* not from the player */ }
   }
   let frame = $state<HTMLIFrameElement>();
+  let video = $state<HTMLVideoElement>();
+  /** Steam's film does not play here: YouTube has the trailer too. */
+  async function other() {
+    const was = trailer.open;
+    if (!was?.film) return;
+    trailer.open = { ...was, film: undefined };
+    const id = onPhone() ? null : await invoke<string | null>("trailer_find", { title: was.title, kind: "game" }).catch(() => null);
+    if (trailer.open?.title === was.title) trailer.open = { ...trailer.open, id: id ?? "", none: !id };
+  }
   const listen = () => frame?.contentWindow?.postMessage(JSON.stringify({ event: "listening" }), "*");
   const src = (id: string, more: string) => `https://www.youtube-nocookie.com/embed/${id}?${more}&enablejsapi=1&rel=0`;
   let at = 0; // the second it plays
@@ -50,17 +61,21 @@
   <div class="film" bind:this={film} data-scheme="dark" use:portal use:stands use:comesOut={".screen"} use:dialog role="dialog" tabindex="-1" aria-modal="true" aria-label="Trailer for {open.title}">
     <header data-tauri-drag-region="deep">
       <h2>{open.title}</h2>
-      <button class="btn sm" onclick={away}>Open on YouTube</button>
+      <button class="btn sm" onclick={away}>{open.link.includes("steampowered") && !open.id ? "Open on Steam" : "Open on YouTube"}</button>
       <button class="x" aria-label="Close" onclick={back}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" /></svg></button>
     </header>
     <div class="screen">
       {#if open.id}
         <!-- svelte-ignore a11y_missing_attribute (a title would be a tooltip over the film) -->
         <iframe bind:this={frame} aria-label="Trailer for {open.title}" src={src(open.id, "autoplay=1")} allow="autoplay; encrypted-media; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="strict-origin-when-cross-origin" onload={listen}></iframe>
+      {:else if open.film}
+        <!-- svelte-ignore a11y_media_has_caption -->
+        <video bind:this={video} src={open.film} aria-label="Trailer for {open.title}" autoplay playsinline onerror={other}></video>
       {:else}
         <p role="status">{open.none ? "No trailer found." : "Looking for the trailer…"}</p>
       {/if}
     </div>
+    {#if open.film}<div class="foot"><VideoBar {video} /></div>{/if}
     {#if open.kind && kindOf(open.kind)}<div class="foot"><WatchOn title={open.title} kind={open.kind} /></div>{/if}
   </div>
 {/if}
@@ -74,6 +89,7 @@
   @media (hover: hover) and (pointer: fine) { .x:hover { background: rgb(255 255 255 / 0.2); } }
   .screen { display: grid; place-items: center; min-height: 0; }
   .foot { padding: 12px 20px 14px; }
+  video { width: 100%; height: 100%; object-fit: contain; }
   iframe { width: 100%; height: 100%; border: 0; }
   p { margin: 0; }
   @media (max-width: 720px) { header { padding: calc(4px + env(safe-area-inset-top)) 6px 4px 14px; } .foot { padding: 10px 14px calc(12px + env(safe-area-inset-bottom)); } }

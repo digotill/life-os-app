@@ -258,7 +258,7 @@ fn begin(s: &mut Store, id: &str, look: &Arc<Look>, alone: bool) -> bool {
 }
 
 /// Is it time to look without being asked? `old`: when the last look was, 0 for a part of one.
-fn due(old: Option<u64>, now: u64, battery: bool) -> bool { !battery && old.is_none_or(|at| now.saturating_sub(at) > WEEK) }
+fn due(old: Option<u64>, now: u64, battery: bool) -> bool { !battery && old.is_none_or(|at| now.abs_diff(at) > WEEK) }
 
 /// One that was pressed is there to be waited for, so only the switch of the page stops it.
 fn goes_on(alone: bool, off: bool, unseen: Duration, battery: bool) -> bool { !off && (!alone || unseen <= UNSEEN && !battery) }
@@ -335,7 +335,7 @@ mod tests {
     #[test]
     fn it_looks_by_itself_only_on_the_charger_after_a_week() {
         let day = 24 * 3600 * 1000;
-        assert!(due(None, 100 * day, false) && due(Some(92 * day), 100 * day, false) && due(Some(0), 100 * day, false));
+        assert!(due(None, 100 * day, false) && due(Some(92 * day), 100 * day, false) && due(Some(0), 100 * day, false) && due(Some(465 * day), 100 * day, false));
         assert!(!due(None, 100 * day, true) && !due(Some(94 * day), 100 * day, false) && !due(Some(101 * day), 100 * day, false));
     }
 

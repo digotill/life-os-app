@@ -22,6 +22,8 @@ pub fn watch(w: &tauri::WebviewWindow) {
     let _ = APP.set(w.app_handle().clone());
     let Ok(h) = w.hwnd() else { return };
     let _ = listen(h);
+    let me = w.clone();
+    std::thread::spawn(move || behind(me));
     unsafe {
         let _ = WTSRegisterSessionNotification(h, NOTIFY_FOR_THIS_SESSION);
         // A laptop that sleeps with the network on (modern standby) may send no message of a sleep: its dark screen says it.
@@ -64,7 +66,9 @@ static DARK: AtomicBool = AtomicBool::new(false);
 /// The idle screen asks it once a second while it draws. No, when the window is made small, lies on another desktop, behind other windows, or the
 /// screen is dark or locked. The web view does not know any of that by itself.
 #[tauri::command(async)]
-pub fn window_seen(window: tauri::WebviewWindow) -> bool { !LOCKED.load(Relaxed) && !DARK.load(Relaxed) && window.hwnd().is_ok_and(seen) }
+pub fn window_seen(window: tauri::WebviewWindow) -> bool { shows(&window) }
+/// The same for the background: what only feeds the page rests while this is false.
+pub fn shows(w: &tauri::WebviewWindow) -> bool { !LOCKED.load(Relaxed) && !DARK.load(Relaxed) && w.hwnd().is_ok_and(seen) }
 
 fn seen(h: HWND) -> bool {
     if !stands(h) { return false; }
@@ -105,13 +109,15 @@ fn without(a: RECT, b: RECT) -> Vec<RECT> {
 /// Made small, or under an idle scene: nobody needs the page now.
 pub static SMALL: AtomicBool = AtomicBool::new(false);
 static RESTS: AtomicBool = AtomicBool::new(false);
-/// The web view gives back what it can make again, above all pictures and tiles on the graphics chip, until neither holds any more.
+/// Nobody has seen the window for some minutes: it lies behind a game, a film or another program, which can use the memory.
+static BEHIND: AtomicBool = AtomicBool::new(false);
+static LOW: AtomicBool = AtomicBool::new(false);
+/// The web view gives back what it can make again, above all pictures and tiles on the graphics chip, until none of the three holds any more.
 /// No SetIsVisible for a window made small: it froze the page size after a restore.
 pub fn spare(w: &tauri::WebviewWindow, why: &AtomicBool, on: bool) {
-    let was = SMALL.load(Relaxed) || RESTS.load(Relaxed);
     why.store(on, Relaxed);
-    let low = SMALL.load(Relaxed) || RESTS.load(Relaxed);
-    if was == low { return; }
+    let low = [&SMALL, &RESTS, &BEHIND].iter().any(|b| b.load(Relaxed));
+    if LOW.swap(low, Relaxed) == low { return; }
     let _ = w.with_webview(move |p| unsafe {
         use webview2_com::Microsoft::Web::WebView2::Win32::*;
         use windows::core::Interface;
@@ -124,10 +130,32 @@ pub fn spare(w: &tauri::WebviewWindow, why: &AtomicBool, on: bool) {
 #[tauri::command]
 pub fn window_rest(window: tauri::WebviewWindow, on: bool) { spare(&window, &RESTS, on); }
 
+/// How often it looks: seldom while he uses it, and each second once the memory is given back, so it is there again at once.
+const LOOK: u64 = 30;
+const LONG: u64 = 300; // seconds nobody saw it
+/// How long nobody has seen it, after one more look.
+fn unseen(so_far: u64, seen: bool) -> u64 { if seen { 0 } else if so_far >= LONG { LONG } else { so_far + LOOK } }
+fn behind(w: tauri::WebviewWindow) {
+    let mut long = 0;
+    loop {
+        std::thread::sleep(std::time::Duration::from_secs(if long >= LONG { 1 } else { LOOK }));
+        long = unseen(long, shows(&w));
+        if (long >= LONG) != BEHIND.load(Relaxed) { spare(&w, &BEHIND, long >= LONG); }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use windows::core::w;
+
+    #[test]
+    fn five_minutes_behind_others_give_the_memory_back() {
+        let after = |looks: usize| (0..looks).fold(0, |s, _| unseen(s, false));
+        assert!(after(9) < LONG && after(10) == LONG && after(500) == LONG);
+        assert_eq!(unseen(LONG, true), 0);
+        assert_eq!(unseen(after(9), true), 0);
+    }
 
     const fn at(left: i32, top: i32, right: i32, bottom: i32) -> RECT { RECT { left, top, right, bottom } }
 

@@ -22,6 +22,8 @@ pub struct Rules {
     terms: Vec<(Regex, String)>,
     /// `[prioritise]` words of 5 letters or more, lower case and as written: a heard word close to one becomes it.
     near: Vec<(Vec<char>, String)>,
+    /// The Dictionary as Claude reads it.
+    pub told: String,
 }
 
 /// A spoken form, matched as a whole word.
@@ -59,7 +61,7 @@ impl Rules {
     pub fn parse(words: &str) -> Self { Self::of(words, true) }
     /// `slash`: whether "slash review" writes /review (the setting `dictation_commands`).
     fn of(words: &str, slash: bool) -> Self {
-        let mut r = Rules::default();
+        let mut r = Rules { told: super::words::told(words), ..Rules::default() };
         for (section, l) in lines(words) {
             // Typed fixes and the spell checker's own words: for the page, never for speech.
             if section == TYPING || section == SPELLING || section == "commands" && !slash {

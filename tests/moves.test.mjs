@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { moveOf, GROW, LEAVE, STILL } from "../src/lib/shell/moves.ts";
+import { DRIFT, GROW, LEAVE, STILL, leaveOf, moveOf } from "../src/lib/shell/moves.ts";
 
 const ALL = ["fade", "area", "slide", "morph", "stack", "breath", "circle", "still"];
 const SIDE = 224; // the sidebar
@@ -19,6 +19,15 @@ const still = (f) => !f.transform || f.transform === "none" || /rotate[XY]\(0deg
 
 test("the page that leaves is gone within 80 ms at Normal", () => assert.ok(LEAVE * 1.4 <= 80));
 
+test("the old page is under way from the press on: a little, against the new one, never to the side beside the sidebar, and not at all in Media", () => every((_, { fx, back, side }, name) => {
+  const way = leaveOf(fx, { side, back }), [, axis, n] = /^translate([XY])\((-?\d+)px\)$/.exec(way) ?? [];
+  if (fx === "still") return assert.equal(way, "none", name);
+  assert.ok(Math.abs(n) >= 6 && Math.abs(n) <= 30, `${name}: ${way}`);
+  if (side) assert.equal(axis, "Y", name);
+  if (fx === "slide") { const first = moveOf(fx, { side, back, box: { left: 0, top: 0, width: 1000, height: 800 }, x: 0, y: 0 }).frames[0].transform; assert.ok(first.includes(`translate${axis}`) && first.includes("-") !== way.includes("-"), name); }
+  assert.ok(DRIFT > 2 * LEAVE);
+}));
+
 test("the new page comes to rest, and is seen from the start", () => every(({ frames }, { box }, name) => {
   const last = frames.at(-1), circle = /circle\((\d+)px at (-?\d+)px (-?\d+)px\)/.exec(last.clipPath ?? "");
   assert.ok(still(last) && (last.opacity ?? 1) === 1, name);
@@ -26,6 +35,10 @@ test("the new page comes to rest, and is seen from the start", () => every(({ fr
 }));
 
 test("the window is never empty: a page starts as pale as the old one got, or opens over it", () => every(({ frames: [first] }, _, name) => assert.ok(first.clipPath || first.opacity >= STILL, name)));
+
+test("a page that slides in is as large as it stands, or all of it is drawn twice", () => every(({ frames }, { fx }, name) => {
+  if (fx !== "breath") for (const f of frames) assert.doesNotMatch(f.transform ?? "", /scale/, name);
+}));
 
 test("beside the sidebar no page moves to the side", () => every(({ frames }, { side }, name) => {
   if (side) for (const f of frames) assert.doesNotMatch(f.transform ?? "", /translateX|rotateY/, name);
@@ -48,7 +61,7 @@ test("only what the compositor can play moves, and a clip in Overview and Photos
 }));
 
 test("the page's room starts beside the sidebar", () => {
-  assert.match(readFileSync(new URL("../src/routes/+layout.svelte", import.meta.url), "utf8"), /\.side \.stage, \.side \.winbar \{ left: var\(--side\); \}/);
+  assert.match(readFileSync(new URL("../src/routes/+layout.svelte", import.meta.url), "utf8"), /\.side \.stage \{ left: var\(--side\); \}/);
 });
 
 test("no page turns in space: with a wallpaper each card then blurred what is behind it for over a second", () => every(({ frames }, _, name) => {

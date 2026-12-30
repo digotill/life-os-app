@@ -198,6 +198,20 @@ fn wait(app: tauri::AppHandle, rx: mpsc::Receiver<Ring>) {
     }
 }
 
+/// A song plays: in a music player, or in Life OS itself. A film or a call in a browser is none. Asked now and then, so it holds the list of Windows open.
+pub(crate) fn song() -> bool {
+    static LIST: Mutex<Option<Manager>> = Mutex::new(None);
+    if made_up().is_some() { return false; }
+    let m = { let mut l = LIST.lock().unwrap_or_else(|e| e.into_inner()); if l.is_none() { *l = manager(); } l.clone() };
+    let Some(m) = m else { return false };
+    m.GetSessions().is_ok_and(|v| v.into_iter().any(|s| {
+        if !s.GetPlaybackInfo().and_then(|i| i.PlaybackStatus()).is_ok_and(|s| s == Status::Playing) { return false; }
+        let id = s.SourceAppUserModelId().map(|h| h.to_string()).unwrap_or_default();
+        plays_music(&id) || ours(&id, "", "") && soon!(s.TryGetMediaPropertiesAsync()).and_then(|p| p.Title().ok()).is_some_and(|t| t.to_string().contains(OURS))
+    }))
+}
+fn plays_music(id: &str) -> bool { ["Spotify", "YouTube Music", "Apple Music", "Media Player", "TIDAL", "Deezer"].contains(&named(id).as_str()) || ["foobar", "winamp", "musicbee", "aimp", "itunes"].iter().any(|n| id.to_lowercase().contains(n)) }
+
 // ---- The test window ----
 
 /// It never shows what really plays: its players stand in a file, and a press changes that file.
@@ -249,13 +263,13 @@ pub fn music_now_stop() {
 #[tauri::command(async)]
 pub fn music_now_cover(key: String) -> String { kept().covers.iter().find(|c| c.0 == key).map(|c| c.1.clone()).unwrap_or_default() }
 
-/// "play", "pause", "next" or "prev" in one player; with no `id` in the first one, which plays or played last. Returns whose it was.
+/// "play", "pause", "next" or "prev" in one player. Returns whose it was.
 #[tauri::command(async)]
 pub fn music_now_do(app: tauri::AppHandle, id: String, what: String) -> R<String> {
     if !["play", "pause", "next", "prev"].contains(&what.as_str()) { return Err("Unknown button".into()); }
     if let Some(f) = made_up() {
         let mut v = made_up_list(&f);
-        let p = v.iter_mut().find(|p| id.is_empty() || p.id == id).ok_or(NOBODY)?;
+        let p = v.iter_mut().find(|p| p.id == id).ok_or(NOBODY)?;
         let id = p.id.clone();
         match what.as_str() { "play" => p.playing = true, "pause" => p.playing = false, _ => p.title = format!("{} {what}", p.title) }
         std::fs::write(&f, serde_json::to_string(&v).unwrap_or_default()).map_err(|e| e.to_string())?;
@@ -264,7 +278,6 @@ pub fn music_now_do(app: tauri::AppHandle, id: String, what: String) -> R<String
     }
     let m = watch().as_ref().map(|w| w.manager.clone()).or_else(manager).ok_or(NOBODY)?;
     let list = sessions(&m);
-    let id = if id.is_empty() { read(&m, &list, true).first().ok_or(NOBODY)?.id.clone() } else { id };
     let s = &list.iter().find(|s| s.0 == id).ok_or("That player is closed.")?.1;
     let done = match what.as_str() { "play" => soon!(s.TryPlayAsync()), "pause" => soon!(s.TryPauseAsync()), "next" => soon!(s.TrySkipNextAsync()), _ => soon!(s.TrySkipPreviousAsync()) };
     if done == Some(true) { Ok(id) } else { Err("The player did not answer.".into()) }
@@ -284,6 +297,12 @@ mod tests {
     #[test]
     fn a_player_has_a_name_people_know() {
         for (id, name) in [("Spotify.exe", "Spotify"), ("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify", "Spotify"), ("Chrome", "Chrome"), ("MSEdge", "Edge"), ("308046B0AF4A39CB", "Firefox"), ("Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic", "Media Player"), (r"C:\Tools\foobar2000.exe", "Foobar2000"), ("Some.Player_abc!App", "Another player"), ("", "Another player"), ("AB12CD34EF56AB12", "Another player"), (r"C:\Tools\école.exe", "École"), ("École", "École"), ("É", "Another player"), ("音楽", "音楽"), ("ßa", "SSa")] { assert_eq!(named(id), name, "{id}"); }
+    }
+
+    #[test]
+    fn the_cat_dances_to_songs_and_not_to_a_lecture() {
+        assert!(["SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify", "Spotify.exe", r"C:\Tools\foobar2000.exe"].iter().all(|id| plays_music(id)));
+        assert!(["Chrome", "MSEdge", "308046B0AF4A39CB", "VLC", ""].iter().all(|id| !plays_music(id)));
     }
 
     #[test]

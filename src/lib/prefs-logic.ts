@@ -1,6 +1,6 @@
 // Pure rules for the page switches and the Today card order. No Tauri or $lib imports, so node can test it.
 
-export type SubLike = { href: string; some?: true };
+export type SubLike = { href: string };
 export type AreaLike = { id: string; subs: SubLike[]; gap?: true; one?: true };
 
 const under = (path: string, href: string) => path === href || path.startsWith(href + "/");
@@ -17,15 +17,16 @@ export function visibleAreas<A extends AreaLike>(areas: A[], hidden: string[]): 
   for (const a of areas) {
     gap ||= a.gap;
     const subs = a.subs.filter((s) => s.href === "/" || !hidden.includes(s.href));
-    if (subs.every((s) => s.some) || (a.id !== "overview" && hidden.includes(a.id))) continue;
+    if (!subs.length || (a.id !== "overview" && hidden.includes(a.id))) continue;
     left.push(gap && !a.gap ? { ...a, subs, gap } : { ...a, subs });
     gap = undefined;
   }
   return left;
 }
 
-/** What stands in the settings for a name that is hidden whole: its tabs one by one, so one that joins it later still shows. */
-export const switchesOf = (a: AreaLike): string[] => (a.one || a.subs.length < 2 ? [a.id] : a.subs.filter((s) => !s.some).map((s) => s.href));
+/** What stands in the settings for a name that is hidden whole: its tabs one by one, so one that joins it later still shows.
+    A name of one's own goes by its sections: it may be called otherwise later. */
+export const switchesOf = (a: AreaLike): string[] => (a.one || (a.subs.length < 2 && !a.id.startsWith("own-")) ? [a.id] : a.subs.map((s) => s.href));
 /** The hidden pages after a name or a tab, `what`, goes or comes back. */
 export function hiddenAfter(areas: AreaLike[], hidden: string[], what: string, off: boolean): string[] {
   const a = areas.find((a) => a.id === what), own = a ? switchesOf(a) : [what];

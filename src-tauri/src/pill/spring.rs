@@ -6,12 +6,12 @@
 pub struct Feel(pub f32, pub f32);
 
 // The times are for 90% of the way and for the stop, at 120 frames a second. The tests below hold them.
-/// 92 ms, 192 ms.
-pub const COME: Feel = Feel(1600.0, 0.9);
+/// 67 ms, 283 ms. It comes a little too big, once, and settles.
+pub const COME: Feel = Feel(1600.0, 0.65);
 /// 100 ms, 267 ms.
 pub const LEAVE: Feel = Feel(1600.0, 1.0);
-/// 100 ms, 317 ms.
-pub const WIDTH: Feel = Feel(1300.0, 0.90);
+/// 75 ms, 350 ms for a level.
+const WIDTH: f32 = 1300.0;
 /// 100 ms, 233 ms.
 pub const TEXT: Feel = Feel(1600.0, 1.0);
 /// 50 ms, 133 ms. Words that make room for others: gone before the new ones can be read, so two never lie on each other.
@@ -24,6 +24,13 @@ pub const BACK: Feel = OUT;
 pub const DRAIN: Feel = Feel(260.0, 1.0);
 pub const TURN: Feel = Feel(160.0, 0.7);
 pub const PUSH: Feel = Feel(900.0, 0.5);
+
+/// The width goes this far past its end, once, and comes back: a twentieth of the way, and never more than `most` DIPs.
+/// A pill that gets narrower goes no further.
+pub fn past(way: f32, most: f32) -> Feel {
+    let o = ((0.05 * way).min(most) / way.max(1.0)).clamp(0.005, 1.0).ln();
+    Feel(WIDTH, -o / std::f32::consts::PI.hypot(o))
+}
 
 #[derive(Clone, Copy, Debug)]
 pub struct Spring {
@@ -99,7 +106,7 @@ mod tests {
     #[test]
     fn each_move_takes_its_time_and_no_more() {
         for (name, feel, from, to, eps, near, stop, far) in [
-            ("come", COME, 0.0, 1.0, 0.002, 92, 192, 0.5), ("leave", LEAVE, 1.0, 0.0, 0.002, 100, 267, 0.0), ("width", WIDTH, 36.0, 300.0, 0.05, 100, 317, 0.5),
+            ("come", COME, 0.0, 1.0, 0.002, 67, 283, 7.0), ("leave", LEAVE, 1.0, 0.0, 0.002, 100, 267, 0.0), ("width", past(161.0, 9.0), 36.0, 197.0, 0.05, 75, 350, 5.0), ("widest", past(384.0, 0.0), 36.0, 420.0, 0.05, 92, 325, 0.5), ("narrower", past(-60.0, 9.0), 197.0, 137.0, 0.05, 92, 283, 0.5),
             ("text", TEXT, 0.0, 1.0, 0.005, 100, 233, 0.0), ("out", OUT, 1.0, 0.0, 0.005, 50, 133, 0.0), ("pop", POP, 0.4, 1.0, 0.005, 100, 292, 7.0),
         ] {
             let got = times(feel, from, to, eps);

@@ -199,7 +199,7 @@ fn drawn(source: &str, side: usize) -> Option<Picture> {
 fn open(path: &Path) -> windows::core::Result<Picture> { decode(&std::fs::read(path)?) }
 
 /// The first picture in the bytes of a picture file.
-pub(super) fn decode(file: &[u8]) -> windows::core::Result<Picture> {
+pub(crate) fn decode(file: &[u8]) -> windows::core::Result<Picture> {
     use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
     unsafe {
         let factory: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?;
@@ -217,7 +217,7 @@ pub(super) fn decode(file: &[u8]) -> windows::core::Result<Picture> {
 }
 
 /// Beside its place first, so a half-written picture never shows.
-pub(super) fn write(path: &Path, bgra: &[u8], side: u32) -> windows::core::Result<()> {
+pub(crate) fn write(path: &Path, bgra: &[u8], side: u32) -> windows::core::Result<()> {
     use windows::Win32::Foundation::{E_FAIL, GENERIC_WRITE};
     use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
     let tmp = path.with_extension("tmp");

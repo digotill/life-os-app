@@ -19,3 +19,16 @@ export function thereWords(zone: string | undefined, start: Date, end: Date): st
     return ""; // a zone this window does not know
   }
 }
+
+/** The same in few words, for a list: "16:00 in London". */
+export function thereAt(zone: string | undefined, start: Date): string {
+  const m = thereWords(zone, start, start).match(/^In (.+?): (.+) to /);
+  return m ? `${m[2]} in ${m[1]}` : "";
+}
+
+/** How many days the date of an event is ahead by its own clock: 21:30 in New York is the next day in London, so -1 there. Its file counts
+ *  its last day and its days off by that clock, the pages by this one. */
+export function dayAhead(zone: string | undefined, start: string): number {
+  if (!zone || start.length === 10) return 0;
+  try { return Math.round((Date.parse(day(new Date(start), zone)) - Date.parse(day(new Date(start)))) / 864e5); } catch { return 0; }
+}

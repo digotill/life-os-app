@@ -88,21 +88,38 @@ type Pic = { key: string; thumb: string; cloud: boolean; small?: boolean };
     the rules for black. `looked` holds the keys that went through them, 1 for black at every moment, `skip` the ones tried in
     this window. A picture that is gone is made again: a clip can come back from the bin without it. An old small picture gets
     `sharper` after the others of its place, on screen or off it; `sharp` holds the ones that did. */
-export function nextLook<T extends Pic>(list: T[], skip: Set<string>, visible: Pick<Set<string>, "has">, looked: Record<string, unknown>, many = 6, sharp?: Set<string>): { make?: T; sharper?: T; check: T[] } {
-  const todo = (c: T) => !skip.has(c.key) && !(c.key in looked);
-  const make = (c: T) => !c.thumb && !c.cloud && !skip.has(c.key) && looked[c.key] !== 1, check = (c: T) => !!c.thumb && todo(c), seen = (c: T) => visible.has(c.key);
-  const some = (ok: (c: T) => boolean) => { const l: T[] = []; for (const c of list) if (ok(c) && l.push(c) === many) break; return l; };
-  const now = list.find((c) => seen(c) && make(c));
-  if (now) return { make: now, check: [] };
-  const old = some((c) => seen(c) && check(c));
-  if (old.length) return { check: old };
-  const small = (c: T) => !!sharp && !!c.small && !!c.thumb && !c.cloud && looked[c.key] !== 1 && !sharp.has(c.key);
-  const near = list.find((c) => seen(c) && small(c));
-  if (near) return { sharper: near, check: [] };
-  const later = list.find(make);
-  if (later) return { make: later, check: [] };
-  const rest = some(check);
-  return rest.length ? { check: rest } : { sharper: list.find(small), check: [] };
+export const nextLook = <T extends Pic>(list: T[], skip: Set<string>, visible: Keys, looked: Record<string, unknown>, many = 6, sharp?: Set<string>) => looks(list, skip, visible, looked, many)(sharp);
+type Keys = Pick<Set<string>, "has" | "keys">;
+type Look<T> = { make?: T; sharper?: T; check: T[] };
+/** The same, asked again and again while the work goes on. What is on screen is found by its key, and each search in the rest goes on where the last
+    one stopped, as what is done never comes back: with 50,000 clips each answer took half a second from the top. */
+export function looks<T extends Pic>(list: T[], skip: Set<string>, visible: Keys, looked: Record<string, unknown>, many = 6): (sharp?: Set<string>) => Look<T> {
+  let place: Map<string, number> | undefined;
+  const from = { make: 0, check: 0, small: 0 };
+  const make = (c: T) => !c.thumb && !c.cloud && !skip.has(c.key) && looked[c.key] !== 1, check = (c: T) => !!c.thumb && !skip.has(c.key) && !(c.key in looked);
+  /** The first ones that `ok` takes, and the place of the first of them for the next time. */
+  const rest = (what: keyof typeof from, ok: (c: T) => boolean, n: number) => {
+    const l: T[] = [];
+    let i = from[what], first = -1;
+    for (; i < list.length && l.length < n; i++) if (ok(list[i])) { l.push(list[i]); if (first < 0) first = i; }
+    from[what] = first < 0 ? i : first;
+    return l;
+  };
+  return (sharp) => {
+    place ??= new Map(list.map((c, i) => [c.key, i]));
+    const near = [...visible.keys()].flatMap((k) => place!.get(k) ?? []).sort((a, b) => a - b).map((i) => list[i]);
+    const small = (c: T) => !!sharp && !!c.small && !!c.thumb && !c.cloud && looked[c.key] !== 1 && !sharp.has(c.key);
+    const now = near.find(make);
+    if (now) return { make: now, check: [] };
+    const old = near.filter(check).slice(0, many);
+    if (old.length) return { check: old };
+    const soon = near.find(small);
+    if (soon) return { sharper: soon, check: [] };
+    const [later] = rest("make", make, 1);
+    if (later) return { make: later, check: [] };
+    const more = rest("check", check, many);
+    return more.length || !sharp ? { check: more } : { sharper: rest("small", small, 1)[0], check: [] };
+  };
 }
 
 // ---- The folders ----

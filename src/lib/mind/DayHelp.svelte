@@ -1,14 +1,16 @@
-<!-- "What now?" and "Plan my day": two buttons, what leaves the laptop at the first press, and the answer. A plan is only written after its Yes. -->
+<!-- Help with today: "What now?", "Plan my day" and "Make today lighter" in one list, then what leaves the laptop at the first press, and the answer. A plan is only written after its Yes. -->
 <script lang="ts">
   import { isTauri } from "@tauri-apps/api/core";
   import { onDestroy } from "svelte";
   import { calm } from "$lib/claude";
   import { leaves } from "$lib/shell/keep.svelte";
   import { focus } from "$lib/focus.svelte";
+  import { askFocus } from "$lib/alarms/store.svelte";
   import KeyLink from "$lib/ui/KeyLink.svelte";
   import { begin, close, help, keep, leaveOut, other, PREF, run, yes } from "./help.svelte";
   import { more, span } from "./more-logic";
 
+  let { asks = true, onlighter }: { /** Jarvis is not put away */ asks?: boolean; onlighter?: () => void } = $props();
   const desk = isTauri(); // only the laptop can say yes to what leaves it
   const minutes = $derived(Math.max(1, Math.ceil(focus.left / 60_000)));
   let saving = $state(false);
@@ -19,19 +21,22 @@
 </script>
 
 {#if !help.kind}
-  <div class="two" data-tell="One task to begin with, or a plan for your free hours.">
-    <button class="btn" onclick={() => begin("now")}>What now?</button>
-    <button class="btn" onclick={() => begin("plan")}>Plan my day</button>
+  <div class="card ways">
+    {#if asks}
+      <button onclick={() => begin("now")}><b>What now?</b><span>One thing to begin with, and its first five minutes.</span></button>
+      <button onclick={() => begin("plan")}><b>Plan my day</b><span>Puts two or three to-dos into your free hours.</span></button>
+    {/if}
+    {#if onlighter}<button onclick={onlighter}><b>Make today lighter</b><span>Three small things are enough. The rest waits.</span></button>{/if}
   </div>
 {:else}
-  <section class="card help" aria-live="polite" data-tell="One task to begin with, or a plan for your free hours.">
+  <section class="card help" aria-live="polite">
     {#if help.state === "ask"}
       {@const m = more(PREF[help.kind])}
       <b>{m.name}</b>
       <p>{m.goes}</p>
       <div class="row">
         {#if desk}<button class="btn pri" onclick={yes}>Yes, do it</button><button class="btn" onclick={close}>No</button>
-        {:else}<p>Say yes once on the laptop, on the page of Jarvis, under Set up.</p><button class="btn" onclick={close}>Close</button>{/if}
+        {:else}<p>Say yes once on the laptop, in Jarvis, Settings.</p><button class="btn" onclick={close}>Close</button>{/if}
       </div>
     {:else if help.state === "busy"}
       <div class="wait"><i class="dot" aria-hidden="true"></i><p role="status">{help.kind === "now" ? "Looks for one thing to begin with" : "Looks at your free hours"}</p><button class="btn" onclick={close}>Stop</button></div>
@@ -43,7 +48,7 @@
       <p class="name serif-i">{help.task}</p>
       <p><b>First 5 minutes:</b> {help.step}</p>
       <div class="row">
-        {#if focus.running}<a class="btn pri" href="/plan/focus">{minutes} min of focus left</a>{:else}<button class="btn pri" onclick={() => focus.go(help.task)}>Start the clock</button>{/if}
+        {#if focus.running}<a class="btn pri" href="/plan/focus">{minutes} min of focus left</a>{:else}<button class="btn pri" onclick={() => { const task = help.task; askFocus(() => focus.go(task)); }}>Focus {focus.minutes} min</button>{/if}
         <button class="btn" onclick={other}>Something else</button>
         <button class="btn" onclick={close}>Close</button>
       </div>
@@ -70,7 +75,11 @@
 {/if}
 
 <style>
-  .two, .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .ways { display: grid; max-width: 760px; padding: 6px 8px; }
+  .ways button { display: grid; grid-template-columns: 220px minmax(0, 1fr); align-items: baseline; gap: 2px 14px; min-height: 48px; align-content: center; padding: 8px 14px; border-radius: 12px; text-align: left; transition: background-color 150ms var(--ease-out); }
+  .ways b { font-size: 16px; }
+  .ways span { color: var(--ink-soft); }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .help { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; width: 100%; max-width: 760px; padding: 18px 22px; text-align: left; overflow-wrap: anywhere; }
   .help > .row { order: 1; } /* a problem stands above the buttons */
   .help p { margin: 0; max-width: none; font-size: 15.5px; line-height: 1.45; color: var(--ink); }
@@ -91,8 +100,9 @@
   small { display: block; font-size: 13px; color: var(--ink-soft); }
   .x { flex: none; width: 32px; height: 32px; display: grid; place-items: center; border-radius: 999px; color: var(--ink-faint); transition: background-color 150ms var(--ease-out); }
   .x svg { width: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
-  @media (hover: hover) and (pointer: fine) { .x:hover { background: var(--hover); color: var(--accent); } }
+  @media (hover: hover) and (pointer: fine) { .ways button:hover { background: var(--hover); } .x:hover { background: var(--hover); color: var(--accent); } }
   @media (max-width: 720px) {
+    .ways button { grid-template-columns: minmax(0, 1fr); padding-block: 10px; }
     .help { padding: 16px; }
     .help .name { font-size: 26px; }
     li { flex-wrap: wrap; gap: 2px 10px; }

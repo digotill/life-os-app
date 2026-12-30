@@ -13,7 +13,7 @@
   const set = async (old: string, text: string) => { const key = await invoke<string>("jarvis_list_set", { old, new: text }); await load(); return key; };
 </script>
 
-<section class="card list" data-tell="What Jarvis remembers; you can change each line.">
+<section class="card list">
   <div class="top">
     <h2>What Jarvis remembers</h2>
     {#if isTauri()}<Switch label="Jarvis remembers" on={prefs.jarvisMemory} onchange={(on) => setPref("jarvisMemory", on).catch((e) => (problem = String(e)))} />{/if}

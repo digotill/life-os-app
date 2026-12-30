@@ -7,7 +7,7 @@ import { previewsRest, url, type Clip } from "./library";
 import { calm } from "./calm";
 import { makePreviews } from "./previews";
 import { onPhone } from "$lib/phone";
-import { nextLook, moments, lit, glow, unbar, maybeBars, fill, DARK, BLACK, type Box } from "./clips-logic";
+import { nextLook, looks, moments, lit, glow, unbar, maybeBars, fill, DARK, BLACK, type Box } from "./clips-logic";
 
 const WIDTH = 640;
 const FRAME = 960; // a frame is read this wide: with a third of it cut off, 640 are left
@@ -97,7 +97,7 @@ const sharp = new Set<string>(); // keys whose old small picture was made again,
     through the rules, `seen` adds to it: true for black at every moment, and `sure` false when there was only the old picture
     to go by. A phone cannot save one, so there it only looks, and only at what is on screen: each picture comes over the
     link. `skip` holds the keys that were tried: give the same one again and none is tried twice. Returns a stop function. */
-export function makeThumbs(list: Clip[], video: boolean, visible: Pick<Set<string>, "has">, looked: Record<string, unknown>, done: (key: string, path: string) => void, seen: (key: string, black: boolean, sure?: boolean) => void, skip = new Set<string>()) {
+export function makeThumbs(list: Clip[], video: boolean, visible: Pick<Set<string>, "has" | "keys">, looked: Record<string, unknown>, done: (key: string, path: string) => void, seen: (key: string, black: boolean, sure?: boolean) => void, skip = new Set<string>()) {
   let live = true;
   let rest = 0; // until then no old picture gets sharper: battery saver is on
   const make = async (c: Clip, better = false) => {
@@ -116,11 +116,12 @@ export function makeThumbs(list: Clip[], video: boolean, visible: Pick<Set<strin
     await calm();
     if (live) await make(c); else skip.delete(c.key);
   };
+  const after = looks(list, skip, visible, looked);
   (async () => {
     for (;;) {
       await calm();
       if (!live) return;
-      const next = nextLook(onPhone() ? list.filter((c) => c.thumb && visible.has(c.key)) : list, skip, visible, looked, 6, onPhone() || performance.now() < rest ? undefined : sharp);
+      const next = onPhone() ? nextLook(list.filter((c) => c.thumb && visible.has(c.key)), skip, visible, looked) : after(performance.now() < rest ? undefined : sharp);
       if (next.sharper) {
         if (await previewsRest()) { rest = performance.now() + 60_000; continue; }
         try { await make(next.sharper, true); } catch { /* the old picture stays */ }
@@ -163,7 +164,7 @@ export function makeShots(list: Clip[], visible: Map<string, HTMLElement>, looke
 
 /** Pictures of hidden videos, one at a time and only for the tiles on screen. They are in the memory of this window and never saved;
     the function that it returns takes them away. */
-export function peeks(list: Clip[], visible: Pick<Set<string>, "has">, done: (key: string, src: string) => void) {
+export function peeks(list: Clip[], visible: Pick<Set<string>, "has" | "keys">, done: (key: string, src: string) => void) {
   let live = true;
   const urls: string[] = [], tried = new Set<string>();
   (async () => {

@@ -1,7 +1,7 @@
 // Run: npm test. What a black picture is, which clip gets a picture next, and the folders of games on the Clips page.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { lit, DARK, BLACK, moments, glow, unbar, maybeBars, fill, nextLook, groups, groupOf, shelves, onAll, isWhole, pictures, named, sameFile, kindOf, wordsOf, finds } from "../src/lib/media/clips-logic.ts";
+import { lit, DARK, BLACK, moments, glow, unbar, maybeBars, fill, nextLook, looks, groups, groupOf, shelves, onAll, isWhole, pictures, named, sameFile, kindOf, wordsOf, finds } from "../src/lib/media/clips-logic.ts";
 import { clipName } from "../src/lib/media/names.ts";
 
 /** A 64 x 36 picture, each pixel from its place: a grey level, or [r, g, b]. */
@@ -187,4 +187,23 @@ test("the search over photos and screenshots wants every word, in any order", ()
   assert.equal(hits("repo"), "R.E.P.O.");
   assert.equal(hits("pokemon 2026"), "");
   assert.equal(finds(list, [], "  . "), list, "nothing typed: the same list, so nothing is drawn again");
+});
+
+test("the search for pictures goes on where it stopped, and gives what a search from the top gives", () => {
+  const list = Array.from({ length: 300 }, (_, i) => ({ key: `k${i}`, thumb: i % 3 ? "t" : "", cloud: i % 11 === 0, small: i % 2 === 0 }));
+  const skip = new Set(), seen = new Set(), looked = { k6: 1, k7: true }, sharp = new Set(), next = looks(list, skip, seen, looked);
+  for (let n = 0; ; n++) {
+    seen.clear(); for (let k = 0; k < 4; k++) seen.add(`k${(n * 7 + k) % 320}`); // he scrolls, and some of the keys are of other lists
+    const can = n % 5 ? sharp : undefined, got = next(can);
+    assert.deepEqual(got, nextLook(list, skip, seen, looked, 6, can));
+    if (got.sharper) sharp.add(got.sharper.key);
+    else if (got.make) { skip.add(got.make.key); got.make.thumb = "t"; }
+    else if (got.check.length) for (const c of got.check) { skip.add(c.key); looked[c.key] = true; }
+    else if (can) break;
+  }
+  assert.ok(list.every((c) => skip.has(c.key) || c.cloud || c.key in looked));
+  let reads = 0;
+  const big = Array.from({ length: 60_000 }, (_, i) => ({ key: `b${i}`, cloud: false, small: false, get thumb() { reads++; return "t"; } })), done = new Set(), after = looks(big, done, new Set(), {});
+  for (let n = 0; n < 1000; n++) for (const c of after().check) done.add(c.key);
+  assert.ok(reads < 200_000, `${reads} reads`);
 });

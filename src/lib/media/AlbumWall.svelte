@@ -1,26 +1,36 @@
-<!-- The wall of album covers: the chosen cover or the first picture on a small stack, the name and how many. After them the private
+<!-- The wall of album covers: the chosen cover or the first picture, the name and how many. After them the private
      things, which show nothing but a lock, and the card for a new album. `secret`: the private albums, over all that is hidden.
-     Photos and Shopping have the same wall: Shopping draws its own pictures (`pic`), puts its albums in order (`onmove`: drag a
-     tile, or Alt and an arrow) and has one tile more at the end (`last`). -->
+     Photos and Shopping have the same wall: Shopping draws its own covers (`face`), has each album on a card (`cards`), puts its albums in order (`onmove`: drag a
+     tile, or Alt and an arrow). -->
+<script lang="ts" module>
+  import { SvelteSet } from "svelte/reactivity";
+
+  /** The covers that came near the screen in this visit of the app. The rest stand empty: hundreds of albums were built at once. */
+  const came = new SvelteSet<string>();
+  const FIRST = 40;
+</script>
+
 <script lang="ts" generics="P extends { key: string; src?: string; cloud?: boolean }">
   import { tick, type Snippet } from "svelte";
+  import { near } from "./near";
   import { flip } from "svelte/animate";
   import Thumb from "./Thumb.svelte";
+  import Art from "$lib/art/Art.svelte";
   import TabIcon from "$lib/icons/TabIcon.svelte";
 
-  type Tile = { name: string; says: string; pics: P[]; cover?: P };
-  let { albums, secret = false, watch = () => {}, pic, last, tell = "Your albums; press one to open it.", empty = "No albums yet. Name one here, or select some in Photos, Screenshots or Clips and press Add to album.", onopen, onnew, onmove, onprivate }: {
+  type Tile = { name: string; says: string; cover?: P };
+  let { albums, secret = false, watch = () => {}, face, cards = false, empty = "No albums yet. Name one here, or select some in Photos, Screenshots or Clips and press Add to album.", onopen, onnew, onmove, onprivate, pin = true }: {
     albums: Tile[];
     secret?: boolean;
     watch?: (node: HTMLElement) => { destroy: () => void } | void; // covers on screen get their preview first
-    pic?: Snippet<[P | undefined, Tile]>;
-    last?: Tile & { open: () => void };
-    tell?: string;
+    face?: Snippet<[Tile]>;
+    cards?: boolean;
     empty?: string;
     onopen: (name: string) => void;
     onnew: (name: string) => Promise<unknown>;
     onmove?: (name: string, to: number) => void;
-    onprivate?: () => void; // not on a phone: what is private stays on the laptop
+    /** there is a PIN already */ pin?: boolean;
+    onprivate?: () => void; // not on a phone: what is private stays on the laptop, and so does the album Documents beside it
   } = $props();
 
   let typed = $state("");
@@ -92,13 +102,11 @@
   }
 </script>
 
-{#snippet tile(a: Tile, open: () => void, says: string)}
+{#snippet tile(a: Tile, i: number, open: () => void, says: string)}
   {@const c = a.cover}
-  <button class="one art-host" onclick={() => swallow || open()} aria-label={says} aria-describedby={onmove && a !== last ? hint : undefined} onpointerdown={(e) => a !== last && press(e, a.name)} onkeydown={(e) => a !== last && keys(e, a.name, albums.indexOf(a))}>
+  <button class="one art-host" class:card={cards} onclick={() => swallow || open()} aria-label={says} aria-describedby={onmove ? hint : undefined} onpointerdown={(e) => press(e, a.name)} onkeydown={(e) => keys(e, a.name, i)}>
     <span class="stack" data-album={a.name}>
-      {#each [...a.pics.filter((p) => p !== c).slice(0, 2), c] as p, n (p?.key ?? n)}
-        <span class="pic" data-key={p?.key ?? ""} use:watch>{#if pic}{@render pic(p, a)}{:else}<Thumb fill src={p?.src ?? ""} cloud={p?.cloud} />{/if}</span>
-      {/each}
+      {#key c?.key}<span class="pic" data-key={c?.key ?? ""} use:watch>{#if i >= FIRST && !came.has(a.name)}<i use:near={() => came.add(a.name)}></i>{:else if face}{@render face(a)}{:else if c}<Thumb fill src={c.src ?? ""} cloud={c.cloud} />{:else}<Art name="empty/photos" width={120} />{/if}</span>{/key}
     </span>
     <span class="nm">{a.name}</span>
     <span class="n">{a.says}</span>
@@ -106,12 +114,18 @@
 {/snippet}
 
 {#if onmove}<span id={hint} hidden>Hold Alt and press an arrow to move it</span>{/if}
-<ul class="wall" class:secret bind:this={wall} data-tell={secret ? undefined : tell}>
-  {#each shown as a (a.name)}
-    <li data-tile={a.name} class:drag={drag === a.name} style:transform={drag === a.name ? `translate(${off[0]}px, ${off[1]}px)` : null} animate:flip={{ duration: drag === a.name ? 0 : 240 }}>{@render tile(a, () => onopen(a.name), `Open album ${a.name}`)}</li>
+<ul class="wall" class:cards class:secret bind:this={wall}>
+  {#each shown as a, i (a.name)}
+    <li data-tile={a.name} class:drag={drag === a.name} style:transform={drag === a.name ? `translate(${off[0]}px, ${off[1]}px)` : null} animate:flip={{ duration: drag === a.name ? 0 : 240 }}>{@render tile(a, i, () => onopen(a.name), `Open album ${a.name}`)}</li>
   {/each}
-  {#if last}<li>{@render tile(last, last.open, `Open ${last.name}`)}</li>{/if}
   {#if onprivate}
+    <li>
+      <a class="one" href="/photos/albums/documents" aria-label="Open Documents" draggable="false">
+        <span class="stack"><span class="pic lock"><TabIcon of="/photos/albums/documents" on /></span></span>
+        <span class="nm">Documents</span>
+        <span class="n">Your PIN opens it</span>
+      </a>
+    </li>
     <li>
       <button class="one" onclick={onprivate} aria-label="Open what is private">
         <span class="stack"><span class="pic lock"><TabIcon of="/photos/private" on /></span></span>
@@ -121,7 +135,7 @@
     </li>
   {/if}
   <li>
-    <form onsubmit={add}>
+    <form class:card={cards} class:one={cards} onsubmit={add}>
       <span class="stack new">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
         <input class="field" bind:value={typed} placeholder="Album name" aria-label="Album name" maxlength="150" />
@@ -137,17 +151,23 @@
   .secret { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); margin-bottom: 26px; } /* smaller: all that is hidden comes after them */
   .secret .new { padding: 0 10px; }
   .one { display: grid; width: 100%; padding: 0; border-radius: 20px; text-align: left; transition: transform 140ms var(--ease-out); }
+  a.one { color: var(--ink); text-decoration: none; }
   .one:active { transform: scale(0.98); }
   .one:focus-visible { outline-offset: 6px; }
+  .pic > i { position: absolute; inset: 0; }
   .drag { z-index: 2; pointer-events: none; }
   .drag .stack { transform: scale(1.03); }
-  /* The cover lies on two more photos of its album. */
   .stack { position: relative; display: block; aspect-ratio: 5 / 4; margin-bottom: 14px; }
-  .pic { position: absolute; inset: 0; border-radius: 20px; overflow: hidden; border: 3px solid var(--card); background: var(--card); box-shadow: var(--shadow); transition: transform 260ms var(--ease-out); }
-  .pic:nth-last-child(2) { transform: rotate(5deg) scale(0.97); }
-  .pic:nth-last-child(3) { transform: rotate(-7deg) scale(0.95); }
-  .one:hover .pic:nth-last-child(2) { transform: translateX(6px) rotate(9deg) scale(0.97); }
-  .one:hover .pic:nth-last-child(3) { transform: translateX(-6px) rotate(-11deg) scale(0.95); }
+  .pic { position: absolute; inset: 0; border-radius: 20px; overflow: hidden; border: 3px solid var(--card); background: var(--card); box-shadow: var(--shadow); }
+  .pic:has(> :global(.art:not(.paper))) { display: grid; place-items: center; }
+  .cards { gap: 16px; padding-top: 0; }
+  .card.one { height: 100%; padding: 7px 7px 13px; align-content: start; }
+  .card .pic { border: 0; border-radius: 14px; box-shadow: none; }
+  .card .stack { margin-bottom: 11px; }
+  .card .nm, .card .n { margin-inline: 7px; }
+  .card .new { margin: 0; border-radius: 14px; }
+  form.card.one { padding: 7px; align-content: stretch; }
+  .card .new { aspect-ratio: auto; min-height: 172px; }
   .lock { display: grid; place-items: center; color: var(--fill-ink); background: linear-gradient(150deg, var(--fill), var(--fill-2)); --ic: 36px; --ic-m: 0; }
   .new { display: grid; place-content: center; justify-items: center; gap: 10px; margin: 0; border: 2px dashed var(--ink-faint); border-radius: 20px; color: var(--ink-soft); }
   .new svg { width: 28px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
@@ -155,5 +175,5 @@
   .nm { padding-bottom: 2px; margin-bottom: -2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 18px; font-weight: 700; line-height: 1.25; }
   .n { font-size: 14px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
   .empty { margin: 18px 0; color: var(--ink-soft); }
-  @media (max-width: 720px) { .wall { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 26px 18px; } .nm { font-size: 16px; } .new { padding: 0 8px; } .new input { padding: 3px 6px; } }
+  @media (max-width: 720px) { .wall { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 26px 18px; } .wall.cards { gap: 14px; } .nm { font-size: 16px; } .new { padding: 0 8px; } .new input { padding: 3px 6px; } }
 </style>

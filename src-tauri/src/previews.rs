@@ -3,7 +3,7 @@
 //! on as before: a rename, the bin, and above all hiding a photo. It shows until the better one is in its place.
 //! Small is what is older than the file `made-640.since` in that folder, so nobody has to open 30,000 pictures to know.
 //! The page asks for the ones on the screen (`photo_preview`). `start` makes the others, one at a time with the least priority,
-//! and never again once `made-shots.done` is there. Only the copies are written here. The pictures are read.
+//! and goes round again when files came after the time that `made-shots.done` tells. Only the copies are written here. The pictures are read.
 
 use crate::captures;
 use crate::library::{cloud_only, mtime, text, thumb_key, thumbs_dir};
@@ -121,8 +121,14 @@ impl Drop for Place<'_> {
     fn drop(&mut self) { self.0.line().busy -= 1; self.0.moved.notify_all(); }
 }
 
+/// This thread stands behind the page while it lives: four large pictures read at once made a scroll through new screenshots stutter.
+struct Behind;
+impl Behind { fn new() -> Self { rank(windows_sys::Win32::System::Threading::THREAD_PRIORITY_BELOW_NORMAL); Behind } }
+impl Drop for Behind { fn drop(&mut self) { rank(windows_sys::Win32::System::Threading::THREAD_PRIORITY_NORMAL); } }
+fn rank(n: i32) { use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority}; unsafe { SetThreadPriority(GetCurrentThread(), n) }; }
+
 /// The copy that a page asks for, when its turn has come.
-pub(crate) fn asked(src: &Path, key: &str) -> R<PathBuf> { let _place = DESK.place(key).ok_or(BACK)?; of(src, &thumbs_dir(), previews_rest()) }
+pub(crate) fn asked(src: &Path, key: &str) -> R<PathBuf> { let _place = DESK.place(key).ok_or(BACK)?; let _behind = Behind::new(); of(src, &thumbs_dir(), previews_rest()) }
 
 /// Work that may take long goes to a thread of its own. The app has one thread for each core to answer the pages, and a command
 /// keeps one until it is done: with as many wishes as cores in the line above, nothing got an answer any more, not even the list
@@ -130,8 +136,6 @@ pub(crate) fn asked(src: &Path, key: &str) -> R<PathBuf> { let _place = DESK.pla
 async fn apart<T: Send + 'static>(work: impl FnOnce() -> R<T> + Send + 'static) -> R<T> { tauri::async_runtime::spawn_blocking(work).await.map_err(|e| e.to_string())? }
 #[tauri::command]
 pub async fn photo_preview(path: String, key: String, full: bool) -> R<crate::photos::Preview> { apart(move || crate::photos::photo_preview(path, key, full)).await }
-#[tauri::command]
-pub async fn review_small(rel: String, full: bool) -> R<crate::photos::Preview> { apart(move || crate::review::review_small(rel, full)).await }
 
 /// Nobody looks at these any more. One that is being made is finished: it is kept, and the next look finds it.
 #[tauri::command]
@@ -184,16 +188,28 @@ fn work(list: &[String], dir: &Path) -> bool {
     true
 }
 
+/// Something came since the last round over all photos: that one is as old as its mark. A list that is changed all day is read every ten minutes at most.
+fn again(list: Option<SystemTime>, done: Option<SystemTime>, now: SystemTime) -> bool {
+    match (list, done) {
+        (_, None) => true,
+        (Some(l), Some(d)) => l > d && now.duration_since(d).is_ok_and(|t| t > Duration::from_secs(600)),
+        _ => false,
+    }
+}
+
 pub fn start() {
     let _ = thread::Builder::new().name("previews".into()).spawn(|| {
         let dir = thumbs_dir();
         let done = dir.join("made-shots.done"); // up to v18 it was made-640.done, and most screenshots had no copy
         let _ = since(&dir); // before anything new is made, so that counts as new
         thread::sleep(Duration::from_secs(180)); // the start has enough to do
-        while !done.is_file() {
-            if ["/photos", "/photos/screenshots"].into_iter().any(crate::settings::page_on) && free() {
+        let at = |f: &Path| fs::metadata(f).and_then(|m| m.modified()).ok();
+        loop {
+            let began = SystemTime::now();
+            if ["/photos", "/photos/screenshots"].into_iter().any(crate::settings::page_on) && again(at(&cache_file()), at(&done), began) && free() {
                 if let Some(list) = waiting(&dir) {
-                    if work(&list, &dir) { let _ = fs::write(&done, ""); }
+                    // As old as its begin: what came meanwhile has its turn in the next round.
+                    if work(&list, &dir) && let Ok(f) = fs::File::create(&done) { let _ = f.set_modified(began); }
                 }
             }
             thread::sleep(Duration::from_secs(60));
@@ -237,6 +253,15 @@ mod tests {
         let pic = |k: &str, cloud| Pic { path: format!("C:/{k}"), key: k.into(), cloud };
         let there = HashMap::from([("small.jpg".to_string(), true), ("good.jpg".into(), false), ("away.jpg".into(), true)]);
         assert_eq!(due(vec![pic("good", false), pic("small", false), pic("away", true), pic("none", false)], &there), ["C:/small", "C:/none"]);
+    }
+
+    #[test]
+    fn photos_that_came_later_have_their_turn_too() {
+        let t = |s| UNIX_EPOCH + Duration::from_secs(s);
+        assert!(again(Some(t(1)), None, t(2)) && again(None, None, t(2)), "never done");
+        assert!(!again(Some(t(100)), Some(t(200)), t(9000)), "nothing new");
+        assert!(again(Some(t(300)), Some(t(200)), t(900)));
+        assert!(!again(Some(t(300)), Some(t(200)), t(400)), "not all day long");
     }
 
     #[test]

@@ -8,6 +8,8 @@ import { fmtDate } from "../fmt.ts";
 import { place } from "../shopping/place.ts";
 // @ts-expect-error the same
 import { isLink } from "../home/home-logic.ts";
+// @ts-expect-error the same
+import { alarmWords, short, timerWords } from "../alarms/logic.ts";
 
 type Line = { text: string; done: boolean; date: string | null };
 export type Act<T extends Line = Line> = { label: string; where: string; /** its page: a hidden one is not offered */ href: string } & (
@@ -16,20 +18,40 @@ export type Act<T extends Line = Line> = { label: string; where: string; /** its
   | { kind: "todo"; text: string; date: string }
   | { kind: "list"; file: string; name: string; text: string }
   | { kind: "focus"; minutes: number; what: string }
+  | { kind: "timer"; secs: number }
+  | { kind: "alarm"; time: string; name: string }
   | { kind: "open" }
   | { kind: "habit"; name: string }
   | { kind: "done"; item: T }
   | { kind: "find"; words: string }
+  | { kind: "event"; title: string; /** as Date.toISOString gives them */ start: string; end: string; /** the whole day: `2027-01-10` and the day after */ allDay?: boolean }
+  | { kind: "money"; date: string; amount: number; what: string; /** no statement will have it */ cash?: true }
+  | { kind: "note"; title: string; body: string }
+  | { kind: "make" }
+  | { kind: "ask"; words: string }
 );
 /** What the files say, read when a verb needs it. */
-export type Known<T extends Line = Line> = { habits: string[]; /** those of today */ ticked: string[]; todos: T[]; lists: { file: string; name: string }[]; /** those of Shopping */ albums: { name: string; role: string }[] };
+export type Known<T extends Line = Line> = { habits: string[]; /** those of today */ ticked: string[]; todos: T[]; lists: { file: string; name: string }[]; /** those of Shopping */ albums: { name: string; role: string }[]; /** the groceries: an open one is not added twice, and one of before is food */ food?: { text: string; done: boolean }[] };
 
-export type Said = { verb: "buy" | "add" | "todo" | "tick"; rest: string } | { verb: "start"; minutes: number; rest: string };
+export type Said = { verb: "buy" | "add" | "todo" | "tick"; rest: string } | { verb: "start"; minutes: number; rest: string }
+  | { verb: "timer"; secs: number } | { verb: "alarm"; time: string; name: string };
+
+/** "Add this into my calendar: coffee 3:40" and "put lunch on Friday in my diary": what goes there. Null when the calendar is not named. */
+export function forCalendar(q: string): string | null {
+  const s = q.trim().replace(/\s+/g, " "), where = String.raw`(?:in|into|to|on|onto)\s+(?:my|the)\s+(?:calendar|diary|agenda)`;
+  const front = new RegExp(String.raw`^(?:please\s+|can you\s+|could you\s+)*(?:add|put|write|save)(?:\s+(?:this|that|it|these))?\s+${where}(?:\s*[.,:;–-]\s*|\s+)(.+)$`, "i").exec(s);
+  const back = front ?? new RegExp(String.raw`^(?:please\s+|can you\s+|could you\s+)*(?:add|put|write|save)\s+(.+?)\s+${where}(?:\s+please)?[.!]?$`, "i").exec(s);
+  return back ? back[1].replace(/[.!]$/, "").trim() : null;
+}
 
 /** The thing that is asked for, or null when the words are only a search. A verb alone is a search too. */
 export function said(q: string): Said | null {
   const s = q.trim().replace(/\s+/g, " "), start = /^(?:start|focus)(?: for)? (\d{1,3}) ?(?:m|mins?|minutes?)?(?: (?:on|for|of) (.+))?$/i.exec(s);
   if (start) return +start[1] >= 1 && +start[1] <= 180 ? { verb: "start", minutes: +start[1], rest: start[2] ?? "" } : null;
+  const secs = timerWords(s), alarm = secs ? null : alarmWords(s);
+  if (secs) return { verb: "timer", secs };
+  if (alarm) return { verb: "alarm", ...alarm };
+  if (forCalendar(q)) return null; // guess.ts reads those
   const m = /^(add|buy|to-?do|remind me to|tick):? (.+)$/i.exec(s);
   if (!m) return null;
   const verb = m[1].toLowerCase();
@@ -39,14 +61,19 @@ export function said(q: string): Said | null {
 /** Whether the files have to be read before the answer is known. */
 export const needs = (s: Said | null) => !!s && (s.verb === "tick" || s.verb === "add" || s.verb === "buy");
 
-const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
+export const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
+/** The to-do that a found line of todo.md is, so it can be ticked there. `line` counts from 1. None when it is not sure which one: two of the same words, or a line that was cut. */
+export function todoOf<T extends { line: number; raw: string }>(text: string, line: number, todos: T[]): T | undefined {
+  const same = todos.filter((t) => t.raw.replace(/^\s*[-*+]\s+(?:\[[ xX]\]\s+)?/, "").trim() === text.trim());
+  return same.length > 1 ? same.find((t) => t.line === line - 1) : same[0];
+}
 /** Each typed word starts a word of the name: "read" is "Read 10 pages" and not "Bake bread". */
 function fits(name: string, words: string) {
   const have = plain(name).split(/[^\p{L}\p{N}]+/u);
   return plain(words).split(/[^\p{L}\p{N}]+/u).filter(Boolean).every((w) => have.some((h) => h.startsWith(w)));
 }
 const GROCERIES = /^(?:the |my )?grocer(?:y|ies)(?: list)?$/i, SHOPPING = /^(?:the |my )?shopping(?: list)?$/i, TODOS = /^(?:the |my )?to-?dos?(?: list)?$/i;
-const quote = (s: string) => `\u201c${s}\u201d`;
+export const quote = (s: string) => `\u201c${s}\u201d`;
 
 /** What Enter can do, the best one first. `ask`: the words fit more than one thing just as well, so none is picked. */
 export function acts<T extends Line>(s: Said | null, known: Known<T> | null, now: Date, running = false, off: (href: string) => boolean = () => false): { list: Act<T>[]; ask: boolean } {
@@ -57,6 +84,8 @@ export function acts<T extends Line>(s: Said | null, known: Known<T> | null, now
     return only([running ? { kind: "open", label: "A focus timer runs already. Open it", where: "", href }
       : { kind: "focus", minutes: s.minutes, what: s.rest, label: `Start ${n} of focus${s.rest ? ` on ${quote(s.rest)}` : ""}`, where: "", href }]);
   }
+  if (s.verb === "timer") return only([{ kind: "timer", secs: s.secs, label: `Start a timer, ${short(s.secs)}`, where: "", href: "/plan/clock" }]);
+  if (s.verb === "alarm") return only([{ kind: "alarm", time: s.time, name: s.name, label: `Set an alarm for ${s.time}${s.name ? `, ${quote(s.name)}` : ""}`, where: "", href: "/plan/clock" }]);
   if (s.verb === "tick") {
     if (!known) return only([]);
     const habits = known.habits.filter((h) => !known.ticked.includes(h)), todos = known.todos.filter((t) => !t.done);

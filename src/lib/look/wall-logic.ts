@@ -5,31 +5,37 @@
 export const WALLS = [
   { id: "tint", label: "Soft colour", flat: true },
   { id: "black-cliff", label: "Black cliff" }, { id: "broken-slab", label: "Broken slab" }, { id: "ember-cracks", label: "Ember cracks", lit: "hot" },
-  { id: "dry-earth", label: "Dry earth" }, { id: "old-wall", label: "Old wall" }, { id: "burnt-wood", label: "Burnt wood" }, { id: "moon-ground", label: "Moon ground" },
-  { id: "scratched-panel", label: "Scratched panel" }, { id: "reactor-core", label: "Reactor core", lit: "on" }, { id: "red-and-gold", label: "Red and gold" },
-  { id: "carbon-weave", label: "Carbon weave" }, { id: "rain-window", label: "Rain window" },
+  { id: "scratched-panel", label: "Scratched panel" }, { id: "red-and-gold", label: "Red and gold" },
+  { id: "carbon-weave", label: "Carbon weave" },
   { id: "grain", label: "Paper", flat: true }, { id: "plain", label: "Plain", flat: true }, { id: "own", label: "Your own" },
-] as const satisfies readonly { id: string; label: string; flat?: true; lit?: "hot" | "on" }[];
-export type Wall = { id: string; label: string; flat?: true; lit?: "hot" | "on" };
+] as const satisfies readonly { id: string; label: string; flat?: true; lit?: "hot" }[];
+export type Wall = { id: string; label: string; flat?: true; lit?: "hot" };
 export const wallOf = (id: string): Wall => WALLS.find((w) => w.id === id) ?? WALLS.find((w) => w.id === "plain")!;
 export const isFlat = (id: string) => !!wallOf(id).flat;
 /** Their order in the strips small-d.jpg and small-l.jpg, 320 x 200 each. */
 export const SMALL = WALLS.filter((w) => !("flat" in w) && w.id !== "own").map((w) => w.id as string);
+/** Pictures that went with version 20: who has one of them gets the favourite. */
+const GONE = ["dry-earth", "old-wall", "burnt-wood", "moon-ground", "reactor-core", "rain-window"];
 /** settings.json `background`: the names of before stay, anything else is Plain. */
-export const backgroundOf = (v: unknown): string => (v === "animals" ? "tint" : WALLS.some((w) => w.id === v) ? (v as string) : "plain");
+export const backgroundOf = (v: unknown): string => (v === "animals" ? "tint" : GONE.includes(v as string) ? "black-cliff" : WALLS.some((w) => w.id === v) ? (v as string) : "plain");
 
 export const GLASSES = [["frosted", "Frosted"], ["liquid", "Liquid"]] as const;
 export const glassOf = (v: unknown): string => (v === "liquid" ? "liquid" : "frosted");
 const within = (v: unknown, min: number, max: number, rest: number) => (typeof v === "number" && Number.isFinite(v) ? Math.round(Math.min(max, Math.max(min, v))) : rest);
 export const clearOf = (v: unknown) => within(v, 0, 100, 50);
-export const edgesOf = (v: unknown) => within(v, 0, 100, 0);
+/** The dark edges, a number for each look: a little in the dark, none in the light, where they make a bright picture look dirty.
+    Once it was one number for both. One above 0 goes on in the dark. */
+export type Edges = { dark: number; light: number };
+export const edgesOf = (v: unknown): Edges => {
+  const e = (typeof v === "number" ? { dark: v || undefined } : v ?? {}) as Partial<Edges>;
+  return { dark: within(e.dark, 0, 100, 30), light: within(e.light, 0, 100, 0) };
+};
 
 /** What a wallpaper keeps for itself, the same in light and dark and with either glass. */
 export type Tune = { bright: number; contrast: number; shine: number };
 export const FRESH: Tune = { bright: 0, contrast: 0, shine: 100 };
 export const tuneOf = (v: unknown): Tune => { const t = (v ?? {}) as Partial<Tune>; return { bright: within(t.bright, -20, 20, 0), contrast: within(t.contrast, -20, 20, 0), shine: within(t.shine, 0, 150, 100) }; };
 export const tunesOf = (v: unknown): Record<string, Tune> => Object.fromEntries(Object.entries(v && typeof v === "object" ? v : {}).filter(([k]) => WALLS.some((w) => w.id === k)).map(([k, t]) => [k, tuneOf(t)]));
-export const isFresh = (t: Tune) => t.bright === 0 && t.contrast === 0 && t.shine === 100;
 
 /** How much a colour of the picture is multiplied by, and what is added. `mid`: how bright the picture is, 0 to 1, so contrast turns around it. */
 export function tone(t: Tune, mid: number): { slope: number; up: number } {

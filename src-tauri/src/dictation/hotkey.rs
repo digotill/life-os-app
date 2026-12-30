@@ -15,7 +15,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     VK_RMENU, VK_SHIFT, VK_SPACE,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, GetMessageW, SetWindowsHookExW, HC_ACTION, KBDLLHOOKSTRUCT, LLKHF_ALTDOWN, LLKHF_INJECTED, MSG, WH_KEYBOARD_LL, WM_KEYDOWN,
+    CallNextHookEx, HC_ACTION, KBDLLHOOKSTRUCT, LLKHF_ALTDOWN, LLKHF_INJECTED, WM_KEYDOWN,
     WM_SYSKEYDOWN,
 };
 
@@ -214,17 +214,11 @@ pub fn start(tx: Sender<super::Msg>) {
     let _ = TX.set(tx);
     std::thread::Builder::new()
         .name("dictation-hook".into())
-        .spawn(|| unsafe {
-            // Every key of the PC waits for this thread, those of the volume too.
-            pill::quick();
-            let h = SetWindowsHookExW(WH_KEYBOARD_LL, Some(proc), std::ptr::null_mut(), 0);
-            if h.is_null() {
-                super::log("could not install the keyboard hook");
-                return;
-            }
-            // The hook runs inside this message loop; it waits in GetMessage, so idle costs nothing.
-            let mut msg: MSG = std::mem::zeroed();
-            while GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0) > 0 {}
+        // Every key of the PC waits for this thread, those of the volume too. Idle costs nothing.
+        .spawn(|| {
+            use windows::Win32::Foundation as w;
+            unsafe extern "system" fn hears(code: i32, wp: w::WPARAM, lp: w::LPARAM) -> w::LRESULT { w::LRESULT(unsafe { proc(code, wp.0, lp.0) }) }
+            crate::hook::hold(hears);
         })
         .expect("hook thread");
 }

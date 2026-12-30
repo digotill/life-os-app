@@ -55,7 +55,10 @@ pub fn fits(folder: &str, data: &Path) -> R<()> {
     let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
     for (a, b) in [(plain(p), plain(data)), (plain(&real(p)), plain(&real(data)))] {
         let under = |a: &str, b: &str| a == b || a.starts_with(&format!("{b}\\"));
-        if under(&a, &b) || under(&b, &a) { return Err("Your Life OS files are in that folder. Choose one that holds only what the other app may change.".into()); }
+        if !under(&a, &b) && !under(&b, &a) { continue; }
+        let name = p.file_name().map_or_else(|| folder.into(), |n| n.to_string_lossy());
+        return Err(if a != b && under(&b, &a) { format!("{name} can't be used, because your Life OS files are inside it. Pick one folder in it that holds only the work, or make a new one.") }
+            else { format!("{name} can't be used, because it is part of your Life OS files. Pick a folder outside them.") });
     }
     Ok(())
 }
@@ -70,7 +73,7 @@ pub fn folders() -> Vec<String> { crate::settings::read()["make_folders"].as_arr
 
 /// Opens `app` in one of the chosen folders, or in the copy of a tool that is put there first.
 pub fn open(app: App, folder: &str, words: &str, tool: Option<&str>) -> R<()> {
-    if !folders().iter().any(|f| f == folder) { return Err("Choose that folder under Set up first.".into()); }
+    if !folders().iter().any(|f| f == folder) { return Err("Choose that folder in Jarvis, Settings first.".into()); }
     fits(folder, &crate::notes::root())?;
     if !Path::new(folder).is_dir() { return Err(format!("That folder is not there any more: {folder}")); }
     if !app.there() { return Err(format!("{} is not on this laptop.", app.name())); }
@@ -98,6 +101,8 @@ mod tests {
         let data = Path::new(r"C:\Users\x\OneDrive\01_Personal\Life OS");
         for ok in [r"C:\code", r"C:\Users\x\OneDrive\00_Code\life-os", r"C:\Users\x\OneDrive\01_Personal\Life OS 2"] { assert!(fits(ok, data).is_ok(), "{ok}"); }
         for bad in [r"C:\", r"C:\Users", r"C:\Users\x\OneDrive\01_Personal", r"c:\users\x\onedrive\01_personal\life os", r"C:/Users/x/OneDrive/01_Personal/Life OS/tools", r"C:\code\..\Users", r"code", ""] { assert!(fits(bad, data).is_err(), "{bad}"); }
+        assert!(fits(r"C:\Users\x\OneDrive", data).unwrap_err().starts_with("OneDrive can't be used, because your Life OS files are inside it."));
+        assert!(fits(r"C:\Users\x\OneDrive\01_Personal\Life OS\notes", data).unwrap_err().starts_with("notes can't be used, because it is part of"));
         assert!(valid(&serde_json::json!([])) && !valid(&serde_json::json!(["code"])) && !valid(&serde_json::json!([1])) && !valid(&serde_json::json!("C:\\code")));
         assert!(!valid(&vec![r"C:\code"; MANY + 1].into()));
     }

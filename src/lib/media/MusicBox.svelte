@@ -1,114 +1,130 @@
-<!-- The small window of Music: a link with its name, a new name for a tile, or the search for a station. What is typed stays when a save fails. -->
+<!-- The small window of Music: a new playlist, by its name or by a link; a new name; the folders with songs; and which playlists come out of
+     the file from Spotify. What is typed stays when a save fails. -->
 <script module lang="ts">
-  import type { Link } from "./mine.svelte";
-  import type { Station } from "./own.svelte";
-  export type Ask = { what: "link" } | { what: "station" } | { what: "name"; of: Link | Station; kind: "links" | "stations" };
+  import type { Brought } from "./mine.svelte";
+  import type { Track } from "./playlist-logic";
+  export type Ask =
+    | { what: "new"; /** these go into it */ songs?: Track[]; /** the cursor begins in the link */ link?: boolean }
+    | { what: "name"; name: string; /** gives false when it was not saved */ save: (name: string) => Promise<unknown> }
+    | { what: "folders" }
+    | { what: "spotify"; found: Brought[] };
 </script>
 
 <script lang="ts">
   import { untrack } from "svelte";
   import { fade, scale } from "svelte/transition";
   import { invoke } from "@tauri-apps/api/core";
-  import Segmented from "$lib/settings/Segmented.svelte";
+  import { inDialog } from "$lib/idle/dialogs";
+  import { onPhone } from "$lib/phone";
   import { onBack } from "$lib/ui/back";
   import { many } from "./channels-logic";
   import { dialog } from "./dialog";
   import { mine } from "./mine.svelte";
+  import MusicFolders from "./MusicFolders.svelte";
+  import { linkKind } from "./playlist-logic";
   import { portal } from "./portal";
 
-  type Found = { name: string; url: string; country: string; kind: string; rate: number };
-  type By = "name" | "country" | "kind";
-  let { ask, back, onclose }: { ask: Ask; /** what has the focus again at the end */ back: () => HTMLElement | null | undefined; onclose: () => void } = $props();
+  let { ask = $bindable(), back, onmade, onclose }: { ask: Ask; /** what has the focus again at the end */ back: () => HTMLElement | null | undefined; /** a playlist was made: its id */ onmade: (id: string) => void; onclose: () => void } = $props();
   $effect(() => onBack(onclose));
 
-  let name = $state(untrack(() => (ask.what === "name" ? ask.of.name : ""))), link = $state(""), problem = $state(""), wrong = $state<"" | "link" | "name">("");
-  let busy = $state(false);
+  const laptop = !onPhone();
+  let name = $state(untrack(() => (ask.what === "name" ? ask.name : ""))), link = $state(""), problem = $state(""), wrong = $state<"" | "link" | "name">("");
+  let busy = $state(false), gone = false;
+  $effect(() => () => { gone = true; });
   let first = $state<HTMLInputElement>(), second = $state<HTMLInputElement>();
+  const kind = $derived(linkKind(link));
+  const plain = $derived(ask.what === "new" && !ask.songs), byLink = untrack(() => ask.what === "new" && !!ask.link);
 
+  const refuse = (why: string, where: "" | "link" | "name" = "") => { problem = why; wrong = where; ({ link: second, name: first, "": undefined })[where]?.focus(); };
   async function save(e: SubmitEvent) {
     e.preventDefault();
     if (busy) return;
     problem = wrong = "";
-    if (ask.what === "link" && !link.trim()) { problem = "Paste the link of a playlist, an album or a song."; wrong = "link"; first?.focus(); return; }
-    if (!name.trim()) { problem = "Give it a name."; wrong = "name"; second?.focus(); return; }
-    if (ask.what === "name" && name.trim() === ask.of.name) return onclose();
+    if (ask.what === "name") {
+      if (!name.trim()) return refuse("Give it a name.", "name");
+      if (name.trim() === ask.name) return onclose();
+      busy = true;
+      if (await ask.save(name)) onclose(); else { refuse(mine.problem || "The file changed. Try again."); mine.problem = ""; }
+      busy = false;
+      return;
+    }
+    if (ask.what !== "new") return;
+    if (link.trim() && !kind) return refuse("That is not a link. It begins with https://", "link");
+    if (kind !== "youtube" && !name.trim()) return refuse(kind ? "Give the link a name." : "Give it a name.", "name");
     busy = true;
     try {
-      if (ask.what === "name") { if (!(await mine.rename(ask.of.url, ask.kind, name))) throw mine.problem || "The file changed. Try again."; }
-      else { await invoke("music_start_add", { name, url: link }); await mine.loadLists(true); }
-      onclose();
-    } catch (x) {
-      problem = String(x); mine.problem = "";
-      if (/link/i.test(problem)) { wrong = "link"; first?.focus(); }
-    }
+      if (kind === "youtube") {
+        const got = await invoke<Brought>("music_link_look", { url: link });
+        if (gone) return; // closed while YouTube was asked: nothing is made
+        await made(name.trim() || got.name || "Playlist", got.songs, got.from);
+      } else if (kind) { await invoke("music_start_add", { name, url: link }); await mine.loadLists(true); onclose(); }
+      else await made(name, ask.songs ?? [], "");
+    } catch (x) { refuse(String(x), /name/i.test(String(x)) ? "name" : link.trim() ? "link" : ""); }
     busy = false;
   }
-
-  // ---- Stations ----
-
-  let q = $state(""), by = $state<By>("name");
-  let found = $state.raw<{ list: Found[]; mute: number }>(), sought = $state("");
-  let shown = $state(20);
-  let asks = 0;
-  const had = $derived(new Set(mine.lists?.stations.map((s) => s.url)));
-  let adding = $state<Record<string, true>>({});
-  async function seek(e?: Event) {
-    e?.preventDefault();
-    const text = q.trim(), n = ++asks;
-    problem = "";
-    if (text.length < 2) { problem = "Write 2 letters or more."; first?.focus(); return; }
-    busy = true;
-    try {
-      const r = await invoke<{ list: Found[]; mute: number }>("music_radio_find", { text, by });
-      if (n === asks) { found = r; sought = text; shown = 20; }
-    } catch (x) { if (n === asks) problem = String(x); }
-    if (n === asks) busy = false;
+  async function made(name: string, songs: Track[], from: string) {
+    const id = await mine.make(name, songs, from);
+    if (id === undefined) { const why = mine.problem; mine.problem = ""; throw why; }
+    onclose();
+    onmade(id);
   }
-  async function keep(f: Found) {
-    if (adding[f.url] || had.has(f.url)) return;
-    adding[f.url] = true;
-    problem = "";
-    try { await invoke("music_station_add", { name: f.name, url: f.url, country: f.country, kind: f.kind }); await mine.loadLists(); } catch (x) { problem = String(x); }
-    delete adding[f.url];
+
+  // ---- The file from Spotify ----
+
+  let off = $state<Record<number, true>>({});
+  const picked = $derived(ask.what === "spotify" ? ask.found.filter((_, i) => !off[i]) : []);
+  async function file() {
+    if (busy) return;
+    busy = true; problem = wrong = "";
+    try { const found = await inDialog(invoke<Brought[]>("music_spotify_file")); if (found.length) ask = { what: "spotify", found }; } catch (x) { problem = String(x); }
+    busy = false;
   }
-  const T = $derived(ask.what === "link" ? "Add a link" : ask.what === "station" ? "Find a station" : "Rename");
-  const HOW = { name: "Harbour FM", country: "Portugal", kind: "jazz" };
+  async function bring() {
+    if (busy || !picked.length) return;
+    busy = true; problem = "";
+    if (await mine.makeAll(picked)) onclose(); else { problem = mine.problem; mine.problem = ""; }
+    busy = false;
+  }
+  const open = (url: string) => invoke("music_open", { url }).catch((x) => (problem = String(x)));
+
+  const T = $derived(({ new: "New playlist", name: "Rename", folders: "Folders with songs", spotify: "From Spotify" })[ask.what]);
+  const does = $derived(ask.what === "name" ? "Save name" : kind === "youtube" ? "Bring in the songs" : kind ? "Keep the link" : "Make playlist");
   const key = (e: KeyboardEvent) => { if (e.key === "Escape" && !e.defaultPrevented) { e.preventDefault(); e.stopPropagation(); onclose(); } };
 </script>
 
 <svelte:window onkeydowncapture={key} />
 
 <div class="scrim" use:portal transition:fade={{ duration: 140 }} role="presentation" onclick={(e) => e.target === e.currentTarget && onclose()}>
-  <div class="panel scrolls whole float" class:tall={ask.what === "station"} role="dialog" aria-modal="true" aria-label={T} use:dialog={back} in:scale={{ start: 0.97, duration: 180 }}>
+  <div class="panel scrolls whole float" role="dialog" aria-modal="true" aria-label={T} use:dialog={back} in:scale={{ start: 0.97, duration: 180 }}>
     <header><h2>{T}</h2><button class="btn sm" onclick={onclose}>Close</button></header>
-    {#if ask.what === "station"}
-      <Segmented label="Find by" options={[{ v: "name", label: "Name" }, { v: "country", label: "Country" }, { v: "kind", label: "Kind" }]} value={by} onchange={(v: By) => { by = v; if (q.trim().length > 1) seek(); }} />
-      <form onsubmit={seek}>
-        <!-- svelte-ignore a11y_autofocus -->
-        <input class="field" autofocus bind:this={first} bind:value={q} placeholder={HOW[by]} aria-label="{{ name: "Name", country: "Country", kind: "Kind" }[by]} of the station" maxlength="60" autocomplete="off" spellcheck="false" enterkeyhint="search" />
-        <button class="btn pri">Find</button>
-      </form>
-      <p class="say" class:bad={problem} role="status">{#if problem}{problem}{:else if busy}Looking on Radio Browser…{:else if !found}Radio Browser is an open list. It gets the words you type, nothing else.
-        {:else if !found.list.length}{found.mute ? `${many(found.mute, "station")} fit, and none of them can play here.` : `No station matches "${sought}".`}{:else}{many(found.list.length, "station")} for "{sought}".{found.mute ? ` ${found.mute} more cannot play here.` : ""}{/if}</p>
-      <div class="list" aria-busy={busy}>
-        {#each found?.list.slice(0, shown) ?? [] as f (f.url)}
-          <div class="row" class:old={busy}>
-            <span class="text"><b>{f.name}</b><small>{[f.country, f.kind].filter(Boolean).join(", ")}</small></span>
-            <button class="btn sm" disabled={had.has(f.url) || adding[f.url]} aria-label="{had.has(f.url) ? "Kept" : "Keep"}: {f.name}" onclick={() => keep(f)}>{had.has(f.url) ? "Kept" : "Keep"}</button>
-          </div>
+    {#if ask.what === "folders"}<MusicFolders />
+    {:else if ask.what === "spotify"}
+      <ul>
+        {#each ask.found as b, i (i)}
+          <li><label><input type="checkbox" checked={!off[i]} onchange={() => { if (off[i]) delete off[i]; else off[i] = true; }} /><b>{b.name}</b><small>{many(b.songs.length, "song")}</small></label></li>
         {/each}
-        {#if (found?.list.length ?? 0) > shown}<button class="btn sm all" onclick={() => (shown = 80)}>Show all {found!.list.length}</button>{/if}
-      </div>
+      </ul>
+      <div class="end"><p class="say" class:bad={problem} role="status">{problem}</p><button class="btn pri" disabled={busy || !picked.length} onclick={bring}>{busy ? "Adding…" : `Add ${many(picked.length, "playlist")}`}</button></div>
     {:else}
-      <form class="two" onsubmit={save}>
-        {#if ask.what === "link"}
-          <!-- svelte-ignore a11y_autofocus -->
-          <label>Link<input class="field" autofocus bind:this={first} bind:value={link} placeholder="https://open.spotify.com/playlist/…" aria-invalid={wrong === "link"} aria-describedby="music-box-say" maxlength="500" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="next" /></label>
-        {/if}
+      <form onsubmit={save} oninput={() => (problem = wrong = "")} aria-busy={busy}>
         <!-- svelte-ignore a11y_autofocus -->
-        <label>Name<input class="field" autofocus={ask.what === "name"} onfocus={(e) => ask.what === "name" && e.currentTarget.select()} bind:this={second} bind:value={name} placeholder="Morning run" aria-invalid={wrong === "name"} aria-describedby="music-box-say" maxlength="80" autocomplete="off" enterkeyhint="done" /></label>
-        <div class="end"><p id="music-box-say" class="say" class:bad={problem} role="status">{problem || (ask.what === "link" ? "From Spotify, YouTube Music or another service. It opens there." : "")}</p><button class="btn pri">{ask.what === "link" ? "Add link" : "Save name"}</button></div>
+        <label>Name<input class="field" autofocus={!byLink} onfocus={(e) => ask.what === "name" && e.currentTarget.select()} bind:this={first} bind:value={name} placeholder={kind === "youtube" ? "As it is called there" : "Morning run"} aria-invalid={wrong === "name"} aria-describedby="music-box-say" maxlength="80" autocomplete="off" enterkeyhint="done" /></label>
+        {#if plain}
+          <!-- svelte-ignore a11y_autofocus -->
+          <label>Or a link<input class="field" autofocus={byLink} bind:this={second} bind:value={link} placeholder="https://music.youtube.com/playlist?list=…" aria-invalid={wrong === "link"} aria-describedby="music-box-say" maxlength="500" autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="done" /></label>
+        {/if}
+        {#if kind === "spotify"}
+          <div class="how">
+            <p>Spotify does not let other apps read a playlist by its link. It does send you a file with all your playlists, within some days.</p>
+            {#if laptop}<span><button type="button" class="btn sm" onclick={() => open("https://www.spotify.com/account/privacy/")}>Ask Spotify for it</button><button type="button" class="btn sm" onclick={file}>Choose the file</button></span>{/if}
+          </div>
+        {/if}
+        <div class="end">
+          <p id="music-box-say" class="say" class:bad={problem} role="status">{#if problem}{problem}{:else if busy && kind === "youtube"}Reading the list on YouTube…{:else if kind === "youtube"}Your own songs are matched by name.{:else if kind}The link opens there.{/if}</p>
+          <button class="btn pri" disabled={busy}>{does}</button>
+        </div>
       </form>
+      {#if plain && laptop && !kind}<button class="quiet" onclick={file}>I have the file from Spotify</button>{/if}
     {/if}
   </div>
 </div>
@@ -116,29 +132,29 @@
 <style>
   .scrim { position: fixed; inset: 0; z-index: 60; display: grid; place-items: start center; --from: 14vh; padding-top: 14vh; }
   .panel { width: min(520px, calc(100vw - 64px)); max-height: calc(86vh - 32px); padding: 22px 26px; --edge: 26px; overflow-y: auto; overscroll-behavior: contain; border-radius: 22px; }
-  .tall { height: 560px; }
   header { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; }
   h2 { flex: 1; margin: 0; font-size: 24px; font-weight: 700; letter-spacing: -0.02em; }
-  form { display: flex; gap: 10px; margin-top: 12px; }
-  form.two { display: grid; gap: 14px; margin: 0; }
-  label { display: grid; gap: 5px; font-size: 14px; font-weight: 600; }
-  input { flex: 1; width: 100%; min-height: 42px; padding: 6px 16px; border-radius: 999px; font-weight: 400; }
+  form { display: grid; gap: 14px; }
+  form > label { display: grid; gap: 5px; font-size: 14px; font-weight: 600; }
+  .field { width: 100%; min-height: 42px; padding: 6px 16px; border-radius: 999px; font-weight: 400; }
   .end { display: flex; align-items: center; gap: 14px; }
   .end .btn { flex: none; min-height: 42px; }
   .say { flex: 1; min-height: 40px; margin: 0; padding: 10px 0; font-size: 14px; line-height: 1.4; color: var(--ink-soft); overflow-wrap: anywhere; }
   .say.bad { color: var(--accent); }
-  .row { display: flex; align-items: center; gap: 14px; min-height: 56px; padding: 6px 0; transition: opacity 160ms var(--ease-out); }
-  .row + .row { border-top: 1px solid var(--card-line); }
-  .row.old { opacity: 0.5; }
-  .row .btn { flex: none; min-width: 62px; }
-  .text { flex: 1; min-width: 0; display: grid; gap: 1px; }
-  .text b { font-weight: 650; overflow-wrap: anywhere; }
-  .text small { font-size: 13px; color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .all { margin-top: 10px; }
+  .how { display: grid; gap: 10px; font-size: 14.5px; line-height: 1.45; }
+  .how p { margin: 0; }
+  .how span { display: flex; flex-wrap: wrap; gap: 8px; }
+  .quiet { min-height: 32px; margin: 2px -10px -8px; padding: 0 10px; border-radius: 999px; font-size: 13.5px; font-weight: 600; color: var(--ink-soft); }
+  @media (hover: hover) and (pointer: fine) { .quiet:hover { background: var(--hover); color: var(--ink); } }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li + li { border-top: 1px solid var(--card-line); }
+  li label { display: flex; align-items: center; gap: 12px; min-height: 46px; cursor: pointer; }
+  li b { flex: 1; min-width: 0; font-weight: 650; overflow-wrap: anywhere; }
+  li small { flex: none; font-size: 13.5px; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
   @media (max-width: 720px) {
     .scrim { place-items: end stretch; padding-top: 0; }
     .panel { width: 100%; max-height: calc(100dvh - 48px); padding: 20px 16px max(20px, env(safe-area-inset-bottom, 0px)); --edge: 16px; border-radius: 28px 28px 0 0; }
-    input { min-height: 46px; font-size: 16px; }
+    .field { min-height: 46px; font-size: 16px; }
     .panel :global(.btn) { min-height: 44px; }
   }
 </style>

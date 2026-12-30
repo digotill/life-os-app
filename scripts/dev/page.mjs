@@ -1,5 +1,5 @@
 // Hidden browser check for the vite dev mock. Usage:
-//   node scripts/dev/page.mjs <vitePort> <route> [--shot out.png] [--js file.js] [--w 1420 --h 890] [--dark] [--wait 1800] [--ls key=value] [--phone]
+//   node scripts/dev/page.mjs <vitePort> <route> [--shot out.png] [--js file.js] [--w 1420 --h 890] [--dark] [--wait 1800] [--ls key=value, as many as you like] [--scale 1.25] [--phone]
 // It waits until the page has text, 20 s at most, then --wait ms more for data and motion.
 // --phone stands in for the user's large Android phone: 412 x 891 (--w 360 --h 740 for a small one), touch, Android Chrome, its gesture line.
 // The --js file is an async function body run in the page, with the e2e helpers as window.T; what it returns is printed.
@@ -25,13 +25,13 @@ const kill = setTimeout(() => { console.log("TIMEOUT 90 s"); process.exit(2); },
 try {
   await c("Runtime.enable"); await c("Runtime.addBinding", { name: "e2eMouse" }); await c("Page.enable");
   const phone = a.includes("--phone");
-  await c("Emulation.setDeviceMetricsOverride", { width: +opt("w", phone ? 412 : 1420), height: +opt("h", phone ? 891 : 890), deviceScaleFactor: phone ? 2.625 : 1, mobile: phone });
+  await c("Emulation.setDeviceMetricsOverride", { width: +opt("w", phone ? 412 : 1420), height: +opt("h", phone ? 891 : 890), deviceScaleFactor: phone ? 2.625 : +opt("scale", 1), mobile: phone });
   if (phone) {
     await c("Emulation.setTouchEmulationEnabled", { enabled: true, maxTouchPoints: 5 });
     await c("Emulation.setUserAgentOverride", { userAgent: "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36" });
     await c("Emulation.setSafeAreaInsetsOverride", { insets: { bottom: 24 } }); // an older Edge says no, and the insets stay 0
   }
-  const ls = opt("ls"); const seed = { scheme: a.includes("--dark") ? "dark" : "light", "start.seen": "1", ...(ls ? Object.fromEntries([ls.split(/=(.*)/s).slice(0, 2)]) : {}) };
+  const seed = { scheme: a.includes("--dark") ? "dark" : "light", "start.seen": "1", ...Object.fromEntries(a.flatMap((x, i) => (a[i - 1] === "--ls" ? [x.split(/=(.*)/s).slice(0, 2)] : []))) };
   await c("Page.addScriptToEvaluateOnNewDocument", { source: Object.entries(seed).map(([k, v]) => `localStorage.setItem(${JSON.stringify(k)},${JSON.stringify(v)})`).join(";") });
   const nav = await c("Page.navigate", { url: `http://127.0.0.1:${port}${route}` });
   if (nav.error || nav.result?.errorText) throw new Error(`could not open http://127.0.0.1:${port}${route}: ${nav.error?.message ?? nav.result.errorText}`);

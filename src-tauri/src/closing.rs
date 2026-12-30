@@ -81,6 +81,7 @@ pub fn ask(app: &AppHandle) {
         if DOOR.hear(turn, Duration::ZERO).is_some() { return stay(&app); }
         // A save that is under way ends first, and none begins after it.
         let _saving = crate::notes::saving_within(1000);
+        crate::crash::ended();
         app.exit(0);
         std::thread::sleep(Duration::from_secs(2));
         std::process::exit(0);
@@ -105,6 +106,23 @@ pub fn back() { DOOR.tell(None, Said::Back); }
 #[tauri::command(async)]
 pub fn window_closing(turn: u32, go: bool) { DOOR.tell(Some(turn), if go { Said::Go } else { Said::Stay }); }
 
+// ---- After a crash ----
+
+/// Typed words that are in no file yet (src/lib/shell/left.svelte.ts). The page writes them here while he types, for a window that ends
+/// without a word: a crash, a forced end, no power. On this laptop alone, never in OneDrive.
+fn typed_file() -> std::path::PathBuf { crate::foryou::local().join("typed.json") }
+
+#[tauri::command(async)]
+pub fn typed_left() -> String { std::fs::read_to_string(typed_file()).unwrap_or_default() }
+
+#[tauri::command(async)]
+pub fn typed_keep(words: String) -> Result<(), String> { keep_in(&typed_file(), &words) }
+
+fn keep_in(p: &std::path::Path, words: &str) -> Result<(), String> {
+    if !words.is_empty() { return crate::notes::write_atomic(p, words); }
+    match std::fs::remove_file(p) { Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()), _ => Ok(()) }
+}
+
 // ---- Windows signs out ----
 
 static APP: OnceLock<AppHandle> = OnceLock::new();
@@ -120,6 +138,7 @@ unsafe extern "system" fn hears(h: HWND, msg: u32, w: WPARAM, l: LPARAM, _: usiz
     unsafe {
         match msg {
             WM_QUERYENDSESSION if !may_end(h) => return LRESULT(0),
+            WM_ENDSESSION if w.0 != 0 => crate::crash::ended(),
             WM_ENDSESSION if w.0 == 0 => { let _ = ShutdownBlockReasonDestroy(h); }
             _ => {}
         }
@@ -191,6 +210,17 @@ fn windows_of(title: &str) -> Vec<(HWND, u32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn typed_words_are_kept_and_go_when_they_are_saved() {
+        let p = std::env::temp_dir().join(format!("lifeos-typed-{}", std::process::id())).join("typed.json");
+        keep_in(&p, "one").unwrap();
+        keep_in(&p, "one and é").unwrap();
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "one and é");
+        keep_in(&p, "").unwrap();
+        assert!(!p.exists());
+        keep_in(&p, "").unwrap();
+    }
     const SHORT: Duration = Duration::from_millis(30);
 
     #[test]

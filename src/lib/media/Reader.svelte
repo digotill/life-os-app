@@ -199,7 +199,7 @@
 
 <style>
   .reader { position: fixed; inset: 0; z-index: 50; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); background: var(--bg); box-shadow: var(--over) var(--bg); }
-  .btn[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .btn[aria-pressed="true"], .btn[aria-pressed="true"]:enabled:hover { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
   .stage { position: relative; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; } /* a definite cell, so 100% is the window */
   img { width: 100%; height: 100%; object-fit: contain; user-select: none; }
   .half { position: absolute; top: 0; bottom: 0; width: 50%; cursor: default; }

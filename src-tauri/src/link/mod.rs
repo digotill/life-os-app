@@ -22,7 +22,7 @@ use tauri::{Emitter, Listener, Manager};
 type R<T> = Result<T, String>;
 
 /// The phone link and the phone inbox. This is the one switch of Rust, and `PHONE` in src/lib/link/on.ts the one of the pages
-/// (2026-12-26).
+///.
 pub const ON: bool = false;
 /// A test build that serves its pages (`--link-test`): there the link works also while `ON` is false.
 static TEST: AtomicBool = AtomicBool::new(false);
@@ -218,6 +218,7 @@ pub fn test_run(port: Option<String>) {
             let s = Store::here();
             s.set_config(&Config { on: true, port, ..s.config() })?;
             start(app.handle().clone());
+            crate::doubles::start();
             let handle = app.handle().clone();
             std::thread::spawn(move || loop {
                 let tell = s.dir.join("tell.txt");

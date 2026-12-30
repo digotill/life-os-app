@@ -6,7 +6,7 @@ import { registerHooks } from "node:module";
 import { isOf, turnTo } from "../src/lib/shell/keep-logic.ts";
 
 // The two files with runes run as they are: a rune is a plain function here, and what they import from the app is a small stand-in.
-const APP = "export const untrack = (f) => f(), dropTip = () => {}, afterSwap = async () => {}, here = () => globalThis.asks, ymd = () => '', sameOr = (_, x) => x; export class Steady { constructor(...a) { this.tell = a[2]; } load = async () => {}; refresh = async () => { globalThis.heard++; }; } export const editItem = 0, removeItem = 0, setDone = 0, noteDone = 0, noteMove = 0, loose = new Set(), typed = 0, typedDay = 0;";
+const APP = "export const untrack = (f) => f(), dropTip = () => {}, afterSwap = async () => {}, moving = () => !!globalThis.moves, whenStill = (f) => void (globalThis.moves ? globalThis.moves.push(f) : f()), here = () => globalThis.asks, ymd = () => '', sameOr = (_, x) => x; export class Steady { constructor(...a) { this.tell = a[2]; } load = async () => {}; refresh = async () => { globalThis.heard++; }; } export const editItem = 0, removeItem = 0, setDone = 0, setTreat = 0, ready = 0, noteDone = 0, noteMove = 0, loose = new Set(), typed = 0, typedDay = 0;";
 registerHooks({ resolve: (s, c, next) => (s === "./keep-logic" ? next(s + ".ts", c) : /^(svelte|\$lib\/.*|\.\/here)$/.test(s) ? { url: `data:text/javascript,${encodeURIComponent(APP)}`, shortCircuit: true } : next(s, c)) });
 const ends = [];
 globalThis.$state = Object.assign((v) => v, { raw: (v) => v });
@@ -75,11 +75,18 @@ test("what a page does at its end it does when it is left too: its end can come 
     "lib/calendar/EventPopover.svelte": "the words stay in the open card",
     "lib/calendar/Periods.svelte": "the words stay in the open card",
     "lib/ListEditor.svelte": "the line stays in its box, and is added when the box goes",
+    "lib/discover/One.svelte": "only a timer",
     "lib/life/ProblemBox.svelte": "autosave saves when the page is left",
     "lib/media/ForYou.svelte": "only a timer",
+    "lib/discover/FreeNow.svelte": "only a timer",
+    "lib/mind/EveningPage.svelte": "it lies over all pages and belongs to none",
     "lib/mind/keep.svelte.ts": "autosave saves when the page is left",
     "lib/mind/NotesHead.svelte": "only the words of the search",
+    "lib/projects/Task.svelte": "the open row comes back with the page, and its words wait in the list when it does not",
+    "lib/TaskRow.svelte": "as Task.svelte",
+    "lib/updates/Feeds.svelte": "the address stays in the open window",
     "lib/remember.ts": "a page that waits still has its state",
+    "routes/plan/dump/+page.svelte": "a page that waits still takes the words it hears",
     "routes/plan/+page.svelte": "what is open comes back with the page",
   };
   const ends = fs.readdirSync(src, { recursive: true }).map((f) => String(f).replaceAll("\\", "/")).filter((f) => /\.(ts|svelte)$/.test(f) && /\bonDestroy\(/.test(read(f)));
@@ -96,9 +103,9 @@ test("leaving runs what the page asked for, once, and its answer on the way back
   assert.deepEqual(did, ["saved", "saved too", "back"]);
 });
 test("a page behind the PIN is gone as soon as it is left", () => {
-  const shut = (p) => p.id === "/plan/documents";
-  assert.deepEqual(ids(walk(["/plan/documents"], { shut })), ["/plan/documents"]);
-  assert.deepEqual(ids(walk(["/plan/documents", "/notes"], { shut })), ["/notes"]);
+  const shut = (p) => p.id === "/photos/albums/documents";
+  assert.deepEqual(ids(walk(["/photos/albums/documents"], { shut })), ["/photos/albums/documents"]);
+  assert.deepEqual(ids(walk(["/photos/albums/documents", "/notes"], { shut })), ["/notes"]);
 });
 test("a press on a name that leads to another page closes nothing here", () => {
   assert.deepEqual(["/photos", "/photos/albums", "/money"].map((p) => isOf("/photos/[[view=albums]]", p)), [true, true, false]);
@@ -112,4 +119,24 @@ test("a press on a name that leads to another page closes nothing here", () => {
   as(page, () => window.addEventListener("pointerdown", () => globalThis.heard++));
   assert.deepEqual([press("/money"), press("/calendar/week"), press()], [0, 1, 1]);
   page.gone = true;
+});
+
+test("a timer of a page waits while a page moves, and comes once after it", async () => {
+  const page = new Kept("/a", false), wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  let n = 0;
+  const id = as(page, () => window.setInterval(() => n++, 5));
+  await wait(30);
+  assert.ok(n > 0, "it runs while nothing moves");
+  globalThis.moves = [];
+  const was = n;
+  await wait(40);
+  assert.equal(n, was, "not during a move");
+  assert.equal(globalThis.moves.length, 1, "one tick waits, not each of them");
+  const [late] = globalThis.moves;
+  globalThis.moves = undefined;
+  late();
+  assert.equal(n, was + 1);
+  window.clearInterval(id);
+  late();
+  assert.equal(n, was + 1, "a timer that was ended does not come any more");
 });

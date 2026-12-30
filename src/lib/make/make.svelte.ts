@@ -22,7 +22,7 @@ export const make = $state({
   /** How often a tool was repaired since the app opened: its frame opens it anew then. */ mended: {} as Record<string, number>,
 });
 
-loose.add(() => Object.values(make.words).join(""));
+loose.add(() => Object.values(make.words).join(""), "make", () => make.words, (v) => Object.assign(make.words, v));
 
 export const busy = () => make.sending || (!!make.job && make.job.step !== "done");
 /** The tool on the page is the one that is being made. */

@@ -3,30 +3,29 @@
      An empty chat greets, with the box in the middle; the first question moves it down to its place. Below it stand the small tools that
      Jarvis built (src/lib/make): one that is opened takes the page, and Back leads here. So does the terminal (src/lib/term). -->
 <script lang="ts">
-  import { tick, untrack } from "svelte";
+  import { untrack } from "svelte";
   import { fade } from "svelte/transition";
   import { isTauri } from "@tauri-apps/api/core";
   import { afterNavigate, goto } from "$app/navigation";
-  import { page } from "$app/state";
+  import { nowAt } from "$lib/moved";
   import HeadArt from "$lib/art/HeadArt.svelte";
-  import { jarvis, busy, send, stop, fresh, heads, open, press, fromSearch, shots, type Card, type Turn, type Used } from "$lib/mind/jarvis.svelte";
-  import { fileName, waiting } from "$lib/mind/jarvis-logic";
+  import { jarvis, busy, send, stop, fresh, heads, open, press, shots, type Card, type Turn, type Used } from "$lib/mind/jarvis.svelte";
+  import { fileName, waiting, wordsOf } from "$lib/mind/jarvis-logic";
   import { listen, mic, stop as quiet } from "$lib/mind/mic.svelte";
+  import { show as talkHere, speak } from "$lib/mind/helper.svelte";
+  import { talk as aloud } from "$lib/mind/talk.svelte";
   import { likely, PLAN } from "$lib/mind/jarvis-start";
   import { facts } from "$lib/mind/jarvis-facts";
   import { asJpeg } from "$lib/mind/jpeg";
   import { MODELS, more, pictureIn, type Model } from "$lib/mind/more-logic";
-  import { begin as helpWith, help } from "$lib/mind/help.svelte";
+  import { begin as helpWith, close as helped, help } from "$lib/mind/help.svelte";
   import { calm, needsKey } from "$lib/claude";
   import KeyLink from "$lib/ui/KeyLink.svelte";
   import Select from "$lib/ui/Select.svelte";
   import Chats from "$lib/mind/Chats.svelte";
   import DayHelp from "$lib/mind/DayHelp.svelte";
-  import Remembers from "$lib/mind/Remembers.svelte";
-  import Setup from "$lib/mind/Setup.svelte";
   import Answer from "$lib/mind/Answer.svelte";
   import { hrefOf, type Passage } from "$lib/mind/ask-logic";
-  import { asked } from "$lib/mind/ask.svelte";
   import LocalFind from "$lib/mind/LocalFind.svelte";
   import { onBack } from "$lib/ui/back";
   import { onPhone, phone } from "$lib/phone";
@@ -55,16 +54,22 @@
   const tools = !onPhone();
   $effect(() => { if (!tools) return; untrack(() => { hear(); load(); }); window.addEventListener("focus", load); return () => window.removeEventListener("focus", load); });
   opensAt("tool", (name) => { if (tools) { term.show = false; showTool(name); } });
+  // The one field finds the parts of this page by name: /jarvis?open=terminal
+  opensAt("open", (part) => {
+    if (part === "remembers") return void goto("/jarvis/settings#s-remembers", { replaceState: true });
+    if (part === "terminal") { if (tools) toTerm(); return; }
+    Object.assign(make, { open: "", front: false });
+    term.show = false;
+    shut();
+    if (part === "plan" || part === "now") helpWith(part);
+  });
   const bench = $derived(!!make.open || make.front);
 
   let field = $state<HTMLTextAreaElement>();
   let talk = $state<HTMLDivElement>();
   let bar = $state<HTMLFormElement>();
   let past = $state(false); // the list of earlier chats is open
-  let list = $state(false); // what Jarvis remembers, when it is open
-  let set = $state(false); // the key and what may be sent, when it is open
-  const sheet = $derived(past || list || set); // one of the three stands in place of the talk
-  const shut = () => { past = list = set = false; };
+  const shut = () => { past = false; };
   const kept = remember("jarvis", () => ({ asks }));
   let asks: string[] = $state.raw(kept.asks ?? []); // the likely questions
   let stick = true; // the talk follows the answer, until one scrolls up
@@ -75,29 +80,19 @@
   const shot = (n: number) => shots[`${jarvis.chat?.id}.${n}`] ?? (n === jarvis.chat?.turns.length || !jarvis.chat ? jarvis.showing : "");
   const empty = $derived(!turns.length && !jarvis.offline);
   /** The greeting shows, with the box in the middle. */
-  const start = $derived(empty && !sheet && !help.kind && !bench && !term.show);
+  const start = $derived(empty && !past && !help.kind && !bench && !term.show);
   /** An own question rises to its place; one that was there already stands. */
   const rise = (node: HTMLElement, sent: boolean) => { if (sent) node.animate([{ opacity: 0, transform: "translateY(10px) scale(0.97)" }, { opacity: 1, transform: "none" }], spring(360, 0.9)); };
 
   $effect(() => { jarvis.ask; if (field && !phone.current) field.focus({ preventScroll: true }); });
-  $effect(() => { if (asked.q) untrack(fromSearch); });
   $effect(() => (mic.on ? onBack(() => void quiet(false)) : undefined));
-  $effect(() => (sheet ? onBack(shut) : undefined));
-  closes(() => sheet, shut);
-  // A link such as /jarvis#s-key opens the key at its row, also over an open tool.
-  // A link on this very page changes the hash alone, or nothing the second time, and the router tells of no journey then.
-  async function toHash(at = page.url.hash.slice(1)) {
-    if (!tools || page.url.pathname !== "/jarvis" || !/^s-\w+$/.test(at)) return;
-    Object.assign(make, { open: "", front: false });
-    term.show = false;
-    shut();
-    set = true;
-    if (needsKey(jarvis.error)) jarvis.error = "";
-    await tick();
-    document.getElementById(at)?.scrollIntoView({ block: "start" });
-  }
-  afterNavigate(() => toHash());
-  const linked = (e: MouseEvent) => { const a = (e.target as Element).closest<HTMLAnchorElement>('a[href^="/jarvis#s-"]'); if (a) toHash(a.hash.slice(1)); };
+  $effect(() => (past ? onBack(shut) : undefined));
+  closes(() => past, shut);
+  const helps = $derived(!!help.kind && !turns.length && !past && !bench && !term.show); // What now? and Plan my day stand in place of the greeting
+  $effect(() => (helps ? onBack(helped) : undefined));
+  closes(() => helps, helped);
+  // The key and what may be sent stood here once: an old address such as /jarvis#s-key goes on to the tab Settings.
+  afterNavigate(({ to }) => { const at = to ? to.url.pathname + to.url.hash : "", now = nowAt(at); if (at.startsWith("/jarvis#") && now !== at) void goto(now, { replaceState: true }); });
 
   // The box goes from the middle to its place at the end, and back, from wherever it is.
   let was = 0;
@@ -129,13 +124,13 @@
   const pressed = (q: string) => (q === PLAN ? helpWith("plan") : say(q));
 
   $effect(() => {
-    turns.length; turns.at(-1)?.a; turns.at(-1)?.cards.length; turns.at(-1)?.done; jarvis.offline; sheet;
-    if (talk && stick && !sheet && !empty) talk.scrollTop = talk.scrollHeight;
+    turns.length; turns.at(-1)?.a; turns.at(-1)?.cards.length; turns.at(-1)?.done; jarvis.offline; past;
+    if (talk && stick && !past && !empty) talk.scrollTop = talk.scrollHeight;
   });
   // The keyboard and the bottom bar of a phone make the talk shorter: its end stays in view.
   $effect(() => {
     if (!talk) return;
-    const end = talk, seen = new ResizeObserver(() => { if (stick && !sheet && !empty) end.scrollTop = end.scrollHeight; });
+    const end = talk, seen = new ResizeObserver(() => { if (stick && !past && !empty) end.scrollTop = end.scrollHeight; });
     seen.observe(end);
     return () => seen.disconnect();
   });
@@ -180,7 +175,6 @@
   const talking = () => { field?.focus(); if (mic.on) quiet(); else listen(); };
 
   function earlier() { const on = !past; shut(); past = on; jarvis.error = ""; }
-  function setUp() { const on = !set; shut(); set = on; }
   function pick(id: string) { past = false; stick = true; open(id); }
   function again() { shut(); fresh(); field?.focus(); }
 
@@ -196,6 +190,13 @@
     return `${f.name}: ${/^\d{4}-\d\d-\d\d$/.test(n) ? fmtDate(parse(n), { day: "numeric", month: "short" }) : n}`;
   }
 
+  let copied = $state(-1); // the answer whose words were just copied
+  async function copy(n: number, answer: string) {
+    try { await navigator.clipboard.writeText(wordsOf(answer)); } catch { jarvis.error = "Nothing was copied. Mark the words and press Ctrl + C."; return; }
+    copied = n;
+    setTimeout(() => { if (copied === n) copied = -1; }, 1600);
+  }
+
   /** The page of a file an answer read, open at that file where the page can. */
   const show = (f: Used) => goto(f.file.includes("/") ? hrefOf({ route: f.route, file: f.file, title: fileName(f.file), find: "" } as Passage) : f.route);
 </script>
@@ -205,7 +206,6 @@
   {:else if told && !start}<p class="soft center" role="status">{MODELS.find((m) => m.id === prefs.model)?.say}</p>{/if}
 {/snippet}
 
-<svelte:window onclick={linked} />
 {#if term.show}<Term />{:else if bench}<Bench />{:else}
 <div class="jarvis" class:start>
   <header class="page-head">
@@ -214,7 +214,6 @@
       {#if tools}<Select class="sm" label="Model" value={prefs.model} options={MODELS.map((m) => ({ value: m.id, label: m.name }))} onchange={choose} />{/if}
       <button class="btn sm" onclick={earlier} aria-expanded={past}>{phone.current ? "Earlier" : "Earlier chats"}</button>
       {#if desk}<button class="btn sm" onclick={toTerm}>{term.on ? "Terminal runs" : "Terminal"}</button>{/if}
-      {#if tools}<button class="btn sm" onclick={setUp} aria-expanded={set}>Set up</button>{/if}
       {#if !empty || past}<button class="btn sm" onclick={again}>{phone.current ? "New" : "New chat"}</button>{/if}
     </div>
     <HeadArt name="empty/jarvis" />
@@ -223,11 +222,6 @@
   <div class="talk nobar" bind:this={talk} onscroll={scrolled}>
     {#if past}
       <Chats onpick={pick} />
-    {:else if list}
-      <Remembers />
-      <div class="row under"><button class="btn sm" onclick={() => (list = false)}>Back</button></div>
-    {:else if set}
-      <Setup />
     {:else if empty}
       {#if help.kind}<div class="helping"><DayHelp /></div>
       {:else}
@@ -238,18 +232,19 @@
       {/if}
     {:else}
       {#key jarvis.room}
-      <div class="turns" data-tell="What you asked, and what Jarvis said." aria-live="polite">
+      <div class="turns" aria-live="polite">
         {#each turns as t, n (n)}
           {@const last = n === turns.length - 1 && !jarvis.offline}
           <div class="q" use:rise={!t.done}>{#if t.pic}{@const s = shot(n)}{#if s}<img src={s} alt="The one you sent" />{:else}<small>With a picture</small>{/if}{/if}{t.q}</div>
           <div class="a pane">
             <Answer turn={t} doing={t.cards.some(waits) ? "Waits for your Yes" : jarvis.stopping ? "Stops" : waiting(t.doing, secs(jarvis.since), secs(jarvis.heard), online)} onpress={press} onopen={goto} />
             {#if t.problem && last}<div class="row"><button class="btn sm" onclick={() => say(t.q, t.pic ? shot(n) : "")}>Ask again</button></div>{/if}
-            {#if t.done && t.files.length}
-              <div class="row" aria-label="Files used">
+            {#if t.done && (t.a.trim() || t.files.length)}
+              <div class="row" aria-label={t.files.length ? "Files used" : undefined}>
                 {#each t.files as f (f.file)}
                   {#if f.route}<button class="btn sm file" onclick={() => show(f)}>{label(f)}</button>{/if}
                 {/each}
+                {#if t.a.trim()}<button class="btn sm copy" aria-label={copied === n ? "Copied" : "Copy the answer"} onclick={() => copy(n, t.a)}>{copied === n ? "Copied" : "Copy"}</button>{/if}
               </div>
             {/if}
           </div>
@@ -269,7 +264,7 @@
 
   {#if !start}{@render trouble()}{/if}
   {#if jarvis.picture}
-    <section class="card shot" aria-label="The picture for Jarvis" data-tell="The picture that goes to Claude with your words.">
+    <section class="card shot" aria-label="The picture for Jarvis">
       <img src={jarvis.picture} alt="What you pasted" />
       <div>
         {#if prefs.jarvisPicture}<p>This picture goes to Claude when you press Send.</p>
@@ -281,7 +276,7 @@
       </div>
     </section>
   {/if}
-  <form class="say pane" class:hears={mic.on} bind:this={bar} data-tell="Type here to ask, or to have something added." onsubmit={submit}>
+  <form class="say pane" class:hears={mic.on} bind:this={bar} onsubmit={submit}>
     <textarea data-at bind:this={field} bind:value={jarvis.draft} rows="1" placeholder={mic.on ? "Listening" : mic.writes ? "Writing your words" : "Ask or tell Jarvis"} aria-label="Your message" onpaste={paste} onkeydown={keys}></textarea>
     {#if desk && !phone.current}
       {#if mic.on}
@@ -290,7 +285,10 @@
           <b>{clock(mic.secs)}</b>
         </span>
       {/if}
-      <button type="button" class="round" class:on={mic.on} class:writes={mic.writes} aria-label={mic.on ? "Stop talking" : "Talk"} aria-pressed={mic.on} aria-busy={mic.writes} disabled={mic.writes} onmousedown={(e) => e.preventDefault()} onclick={talking}>
+      {#if !mic.on && !mic.writes && !jarvis.draft.trim() && !busy()}
+        <button type="button" class="round" aria-label="Speak with Jarvis" disabled={!!aloud.step} onclick={() => { void talkHere("/jarvis"); void speak(); }}><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 8.5v3M7 5.5v9M10.5 3v14M14 6.5v7M17 8.5v3" /></svg></button>
+      {/if}
+      <button type="button" class="round" class:on={mic.on} class:writes={mic.writes} aria-label={mic.on ? "Stop talking" : "Talk"} aria-pressed={mic.on} aria-busy={mic.writes} disabled={mic.writes || !!aloud.step} onmousedown={(e) => e.preventDefault()} onclick={talking}>
         <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="7.5" y="2.5" width="5" height="9" rx="2.5" /><path d="M4.5 9.5a5.5 5.5 0 0 0 11 0M10 15v2.5" /></svg>
       </button>
     {/if}
@@ -304,14 +302,14 @@
   {#if start}
     <div class="below">
       {@render trouble()}
-      <ul class="try" data-tell="Questions that fit the hour; press one to ask it." data-real="It sends the question to Claude." aria-label="Likely questions">
+      <ul class="try" aria-label="Likely questions">
         {#each shown as q, i (q)}<li class="rise" style="--d: {i * 30}ms"><button class="btn" onclick={() => pressed(q)}>{q}</button></li>{/each}
       </ul>
       <div class="afoot pane bare words">
       <div class="row mid also">
         <button onclick={() => helpWith("now")}>What now?</button>
         {#if !shown.includes(PLAN)}<button onclick={() => helpWith("plan")}>Plan my day</button>{/if}
-        <button onclick={() => (list = true)}>What Jarvis remembers</button>
+        <a href="/jarvis/settings#s-remembers">What Jarvis remembers</a>
       </div>
       <p class="soft note" role="status">{told ? MODELS.find((m) => m.id === prefs.model)?.say : "What it reads is sent to Claude, over your key. It cannot delete."}</p>
       </div>
@@ -342,15 +340,16 @@
   .try { list-style: none; margin: 0; padding: 0; min-height: 86px; display: flex; flex-wrap: wrap; justify-content: center; align-content: flex-start; gap: 10px; max-width: 640px; }
   .try .btn { min-height: 38px; padding: 6px 16px; white-space: normal; box-shadow: none; }
   .afoot { display: grid; justify-items: center; gap: 6px; --pane-y: 8px; }
-  .also button { min-height: 30px; padding: 2px 10px; border-radius: 999px; font-size: 14px; color: var(--ink-soft); }
+  .also :is(button, a) { min-height: 30px; padding: 2px 10px; border-radius: 999px; font-size: 14px; color: var(--ink-soft); }
+  .also a { display: inline-flex; align-items: center; text-decoration: none; }
   .note { margin: 0; max-width: 56ch; font-size: 13.5px; text-align: center; }
   .soft { color: var(--ink-soft); }
   .center { margin: 0; text-align: center; }
-  .under { margin-top: 10px; }
   .shot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; padding: 12px; }
   .shot img { max-width: min(100%, 420px); max-height: min(34vh, 300px); border-radius: 12px; }
   .shot > div { flex: 1 1 220px; min-width: 0; display: grid; gap: 8px; }
   .shot p { margin: 0; font-size: 14px; color: var(--ink-soft); }
+  .also a { display: inline-flex; align-items: center; text-decoration: none; }
   /* On a wallpaper an answer lies on glass, and nothing masks that glass: it would see nothing behind it (look.css). */
   :global(html[data-bg="pic"]) .talk { mask-image: none; }
   :global(html[data-bg="pic"]) .a { padding: 12px 16px 14px; border: 1px solid var(--glass-edge); border-radius: 20px; background: var(--glass); box-shadow: var(--shadow), var(--glass-shine); }
@@ -364,6 +363,7 @@
   .mid { justify-content: center; }
   .calm { color: var(--ink-soft); }
   .file { max-width: 100%; white-space: normal; overflow-wrap: anywhere; text-align: left; }
+  .copy { min-width: 66px; justify-content: center; } /* "Copied" takes no other room */
   .say { display: flex; align-items: flex-end; gap: 6px; padding: 6px 6px 6px 18px; border-radius: 26px; background: var(--glass-see) var(--glass); border: 1px solid var(--glass-edge); box-shadow: var(--shadow), var(--glass-shine); }
   textarea { flex: 1; min-width: 0; field-sizing: content; min-height: 40px; max-height: 160px; padding: 8px 0; border: 0; background: none; box-shadow: none; resize: none; font-size: 17px; line-height: 1.4; color: var(--ink); }
   textarea:focus-visible { outline: none; }
@@ -381,7 +381,7 @@
   .round .solid { fill: currentColor; stroke: none; }
   @media (hover: hover) and (pointer: fine) {
     .round:not(.go):hover { background: var(--hover); }
-    .also button:hover { background: var(--hover); color: var(--ink); }
+    .also :is(button, a):hover { background: var(--hover); color: var(--ink); }
   }
   @media (max-width: 720px) {
     .page-head > div:first-child { flex: 1 1 0; } /* the buttons stand beside the short title */
@@ -390,12 +390,12 @@
     .try { min-height: 148px; gap: 8px; }
     .try .btn { min-height: 44px; }
     .also { gap: 0 4px; }
-    .also button { min-height: 44px; }
+    .also :is(button, a) { min-height: 44px; }
     .q { max-width: 86%; }
     .row .btn { min-height: 44px; }
     .round { width: 44px; height: 44px; }
     /* An answer that comes in scrolls the talk; that is no reason for the bottom bar to leave a hole under the box. */
-    :global(.shell:not(.guided):has(.jarvis) .chrome.away:not(.typing)) { transform: none; }
+    :global(html[data-holds~="jarvis"] .shell .chrome.away:not(.typing)) { transform: none; }
     /* The bottom bar leaves while the box has the keyboard, so the box sits right above the keyboard. Android's Back
        closes the keyboard and brings the bar back, but the box keeps the focus. */
     :global(.shell:has(.chrome.away):has(.jarvis textarea:focus)) { --bottom: var(--floor); }

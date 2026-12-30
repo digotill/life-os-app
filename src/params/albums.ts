@@ -1,1 +1,1 @@
-export const match = (p: string) => p === "albums" || p === "screenshots";
+export const match = (p: string) => p === "albums" || p === "screenshots" || p === "review";

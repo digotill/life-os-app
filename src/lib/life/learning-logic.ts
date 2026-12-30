@@ -24,13 +24,13 @@ export function linked(s: string): Part[] {
   return out;
 }
 
-export type Head = { key: string; id: string; title: string; en: string; video: string; tasks: number };
+export type Head = { key: string; id: string; title: string; en: string; video: string; tasks: number; /** how long it is: words, and exercises in code */ words?: number; code?: number };
 /** One of SECTIONS, or a name that a person typed. */
 export type Section = string;
 export type Course = { id: string; name: string; section: Section; lessons: Head[]; /** written in the app, so it can be changed there */ own?: boolean };
 
 export const SECTIONS: { id: Section; name: string }[] = [{ id: "coding", name: "Coding" }, { id: "work", name: "Work" }, { id: "uni", name: "Uni" }];
-export type Progress = { read: string[]; answers: string[]; last: Record<string, string> };
+export type Progress = { read: string[]; answers: string[]; last: Record<string, string>; /** minutes with each lesson, before it was read */ time?: Record<string, number> };
 
 /** Its name on the page: "work" is Work, any other is as it was typed. */
 export const sectionName = (s: Section) => SECTIONS.find((x) => x.id === s)?.name ?? s;
@@ -55,6 +55,9 @@ export function resume(c: Course, p: Progress): Head | undefined {
   const read = new Set(p.read), at = c.lessons.findIndex((l) => l.key === p.last[c.id]);
   return c.lessons.find((l, i) => i >= at && at >= 0 && !read.has(l.key)) ?? c.lessons.find((l) => !read.has(l.key)) ?? c.lessons[at] ?? c.lessons[0];
 }
+
+/** A lesson past the one to go on with. A look at it is no reading: it counts as the last one once half of it is read, or an answer is opened. */
+export const isAhead = (c: Course, p: Progress, key: string) => c.lessons.findIndex((l) => l.key === key) > c.lessons.indexOf(resume(c, p)!);
 
 /** The reading place in each lesson: the last 60 opened, none for one at its top or read to its end. */
 export function setPlace(all: Record<string, number>, key: string, part: number): Record<string, number> {

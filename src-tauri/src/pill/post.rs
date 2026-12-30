@@ -36,6 +36,16 @@ pub(super) fn receive(mark: usize, bytes: &[u8]) -> bool {
         super::send(super::PillEvent::Unsay(topic.into()));
         return true;
     }
+    if let Some(name) = v.get("hear").and_then(Value::as_str) { return crate::dictation::ear::hear(name); }
+    if let Some(name) = v.get("dump").and_then(Value::as_str) { return crate::dictation::flow::hear(name); }
+    if let Some(what) = v.get("clock").and_then(Value::as_str) { return crate::clock::ring::hear(what); }
+    // The switch in Settings put the helper above Start there, or took it away. Its start takes a moment, so not on this thread.
+    if v == json!({ "over": true }) {
+        std::thread::spawn(|| { super::over::begin(); super::send(super::PillEvent::Settings); });
+        return true;
+    }
+    // End, on Life OS' own row in PC > Activity.
+    if v == json!({ "quit": true }) { return crate::quit(); }
     let Some(n) = check(&v, super::unix_ms()) else { return false };
     super::note(n);
     true
@@ -70,13 +80,13 @@ fn pill() -> Option<HWND> {
 }
 
 /// The process that holds the pill of this very program.
-pub(super) fn background() -> Option<u32> {
+pub(crate) fn background() -> Option<u32> {
     let mut pid = 0;
     unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId(pill()?, &mut pid) };
     Some(pid)
 }
 
-fn post(v: &Value) -> bool {
+pub(crate) fn post(v: &Value) -> bool {
     use windows_sys::Win32::{System::DataExchange::COPYDATASTRUCT, UI::WindowsAndMessaging::{SendMessageTimeoutW, SMTO_ABORTIFHUNG, WM_COPYDATA}};
     let Some(w) = pill() else { return false };
     let bytes = v.to_string().into_bytes();
@@ -85,14 +95,21 @@ fn post(v: &Value) -> bool {
     unsafe { SendMessageTimeoutW(w, WM_COPYDATA, 0, &data as *const _ as isize, SMTO_ABORTIFHUNG, 1000, &mut taken) != 0 && taken == 1 }
 }
 
+/// What goes to the background process. A note goes when its window (`from`) closes. A timer of Cook view goes on without it:
+/// the food burns all the same.
+fn sent(note: &Value) -> Value {
+    let mut v = json!({});
+    if !note.get("topic").and_then(Value::as_str).is_some_and(|t| t.starts_with("cook-")) { v["from"] = std::process::id().into(); }
+    for k in ["kind", "topic", "title", "line", "page", "at"] { v[k] = note.get(k).cloned().unwrap_or_default(); }
+    v
+}
+
 /// A page says something on the pill: `{ kind, topic, title, line?, page?, at? }`, `at` in Unix milliseconds. False when
 /// no pill took it, so the page can say it itself.
 #[tauri::command(async)]
 pub fn pill_say(note: Value) -> Result<bool, String> {
     if check(&note, super::unix_ms()).is_none() { return Err("Not a note the pill can say".into()); }
-    let mut v = json!({ "from": std::process::id() });
-    for k in ["kind", "topic", "title", "line", "page", "at"] { v[k] = note.get(k).cloned().unwrap_or_default(); }
-    Ok(post(&v))
+    Ok(post(&sent(&note)))
 }
 
 /// Takes back a note that is planned, waits or shows.
@@ -129,7 +146,13 @@ mod tests {
             v[k] = bad;
             assert!(check(&v, now).is_none(), "{v}");
         }
-        assert!(!receive(7, ok.to_string().as_bytes()) && !receive(MARK, b"{ half") && !receive(MARK, b"{}"));
+        assert!(!receive(7, ok.to_string().as_bytes()) && !receive(MARK, b"{ half") && !receive(MARK, b"{}") && !receive(MARK, br#"{"hear":"../../x"}"#));
+    }
+
+    #[test]
+    fn a_cooking_timer_outlives_its_window() {
+        let from = |topic: &str| check(&sent(&json!({ "kind": "timer", "topic": topic, "title": "Pasta: 8 minutes over" })), 1).unwrap().from;
+        assert_eq!((from("cook-1-0"), from("rest")), (None, Some(std::process::id())));
     }
 
     #[test]

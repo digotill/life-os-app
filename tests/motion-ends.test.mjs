@@ -27,6 +27,9 @@ test("each file that asks for frames again and again is known, with what ends it
     "src/lib/ui/dragscroll.ts": "the mouse button is let go, or the row stands", "src/lib/projects/Air.svelte": "the row is let go", "src/lib/media/holdselect.ts": "the finger is lifted",
     "src/lib/shell/split.svelte.ts": "the line has come to its place", "src/lib/count.ts": "450 ms", "src/lib/theme.svelte.ts": "the circle has grown or closed, 760 ms", "src/lib/settle.ts": "250 to 400 ms", "src/lib/stage.svelte.ts": "all are built",
     "src/routes/+layout.svelte": "1.5 seconds", "src/routes/settings/+page.svelte": "220 ms", "src/lib/media/BigPic.svelte": "the size of the picture is known, or it is loaded",
+    "src/lib/life/theory/hazard/Hazard.svelte": "the clip ends, the page is left, or the window is hidden",
+    "src/lib/media/lyrics/Lyrics.svelte": "the song stands or ends, or nobody sees the page",
+    "src/lib/evenly.ts": "the pictures come at an even pace, or 2 seconds",
     "src/lib/ui/fold.ts": "the fold stands, about half a second",
     "src/lib/media/cover-way.ts": "the pictures have landed, or the cover is gone", "src/lib/media/signs.ts": "380 ms, and no picture is left", "src/lib/shell/plate.ts": "the card has landed, or is gone",
   };

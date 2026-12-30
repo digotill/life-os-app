@@ -1,69 +1,65 @@
-// What the Plan page shows and does: the main list, the projects and the goals. How a change reaches its file: lists.svelte.ts.
+// What the Plan page shows and does: the main list and the projects. How a change reaches its file: lists.svelte.ts.
 import { offerBack } from "$lib/undo.svelte";
-import { addItem, archiveGoal, createGoal, goals, setGoal, todos, type BigGoal, type Item } from "$lib/plan";
+import { addItem, todos, type Item } from "$lib/plan";
 import { focus } from "$lib/focus.svelte";
+import { askFocus } from "$lib/alarms/store.svelte";
 import { Draft, fresh, Lines } from "$lib/lists.svelte";
-import { Opened } from "$lib/opened.svelte";
 import { lastUsed, Order } from "$lib/used.svelte";
 import { renamed } from "$lib/steady";
 import { saveAll } from "$lib/mind/autosave";
+import { plus } from "$lib/plan-logic";
 import { loose } from "$lib/shell/loose";
 import { tick } from "svelte";
-import { SvelteMap, SvelteSet } from "svelte/reactivity";
+import { SvelteSet } from "svelte/reactivity";
 import type { From } from "./motion";
 import { archiveEntry, createEntry, entries, moveStep, restoreEntry, setField, type Entry, type Step } from "./index";
-import { above, areaOf, byTime, groupsOf, keyed, listsOf, MAIN, stem, withKind, type Group } from "./logic";
+import { above, areaOf, byTime, groupsOf, keyed, listsOf, MAIN, rowOf, stem, withKind, type Group } from "./logic";
 
-type Files = { main: Item[]; goals: BigGoal[]; projects: Entry[]; work: Entry[]; away: Entry[] };
+type Files = { main: Item[]; projects: Entry[]; work: Entry[]; away: Entry[] };
 /** A task in the air: over which group, and where between its rows. */
 export type Spot = { id: string; at: number; y: number };
 
 const FOLDED = "projects.folded";
 const folds = (): string[] => { try { const v = JSON.parse(localStorage.getItem(FOLDED) ?? "[]"); return Array.isArray(v) ? v.map(String) : []; } catch { return []; } };
-const AIMS = "goals.by";
 const MANY = 8; // more projects than this start folded, until one is pressed
 
 export class Desk extends Lines<Files> {
-  order = new Order(); // the projects and goals by when they were used last, until the page opens again
-  by = $state(localStorage.getItem(AIMS) === "date" ? "date" : "used"); // the goals can go by their date too
+  order = new Order(); // the projects by when they were used last, until the page opens again
   groups = $derived(this.#groups(this.shown));
 
   folded = new SvelteSet<string>(folds());
   all = new SvelteSet<string>(); // groups that show their done tasks
-  most = new SvelteMap<string, number>(); // how many rows of a list are built: as far as it is scrolled
+  want = $state(""); // a task that must be on the page, wherever it stands in its list
   ticked = new SvelteSet<string>(); // ticked on this visit: they stay where they are, struck out, so nothing jumps under the mouse
   editing = $state(""); // the task or the group that is open for a change
-  goals = new Opened("goals.open"); // the goals that show their steps
-  reached = $state(""); // the goal whose last step was ticked just now
   asked = $state.raw<{ id: string; key: string; el: HTMLElement } | null>(null); // the task whose pop-up is open
   from: From | null = null; // where the next new row comes from (motion.ts)
   held = $state(""); // the task in the air
   spot = $state<Spot | null>(null);
   landing = $state(""); // where it lands, not drawn until it is there
 
-  forms = $state<Record<"project" | "goal", Record<string, string> | null>>({ project: null, goal: null }); // the new one that is being typed
-  draft = new Draft(); // the task that is being typed, and its list
+  form = $state<Record<string, string> | null>(null); // the new one that is being typed
+  draft = new Draft("plan"); // the task that is being typed, and its list
   to = $state(MAIN);
 
   constructor() {
-    super({ main: [], goals: [], projects: [], work: [], away: [] });
-    loose.add(() => Object.values(this.forms).map((f) => (f ? f.title + f.area + f.due : "")).join("")); // a new one that was typed and folded away
+    super({ main: [], projects: [], work: [], away: [] });
+    loose.add(() => (this.form ? this.form.title + this.form.area + this.form.due : ""), "project", () => this.form, (v) => (this.form = v)); // a new one that was typed and folded away
   }
   protected read = async () => {
-    const [main, aims, projects, work, a, b] = await Promise.all([todos(), goals(), entries("projects"), entries("work"), entries("projects", true), entries("work", true)]);
+    const [main, projects, work, a, b] = await Promise.all([todos(), entries("projects"), entries("work"), entries("projects", true), entries("work", true)]);
     if (localStorage.getItem(FOLDED) === null) {
       if (projects.length + work.length > MANY) for (const g of groupsOf(projects, work)) this.folded.add(g.id);
       this.#keepFolds();
     }
-    const v = { main, goals: aims, projects, work, away: [...a, ...b] };
+    const v = { main, projects, work, away: [...a, ...b] };
     this.order.take(this.#times(v));
     return v;
   };
-  #groups(v: Files) { return listsOf(v.main, v.goals, v.projects, v.work, this.reached, this.order.at, this.by === "date" ? undefined : this.order.at); }
+  #groups(v: Files) { return listsOf(v.main, v.projects, v.work, this.order.at); }
   #times = (v: Files) => lastUsed(this.#groups(v).slice(1).map(({ id, file, e }) => ({ id, file, mtime: e.mtime })), (x) => x.id, (x) => x.file);
   /** The page opens: what was used last stands first. */
   arrive() { this.ticked.clear(); this.order.open(this.loaded ? this.#times(this.shown) : []); }
-  sortBy(by: string) { this.by = by === "date" ? "date" : "used"; try { localStorage.setItem(AIMS, this.by); } catch {} }
   protected flat = (v: Files) => this.#groups(v).flatMap((g) => keyed(g.id, g.items).map((x) => ({ ...x, file: g.file })));
   protected map = (v: Files, f: (key: string, it: Item) => Item | null) => this.#edit(v, (g) => keyed(g.id, g.items).flatMap(({ key, it }) => f(key, it) ?? []));
   protected rename = (v: Files, key: string, it: Item) => {
@@ -74,16 +70,16 @@ export class Desk extends Lines<Files> {
   #edit(v: Files, edit: (g: Group) => Step[]): Files {
     const next = new Map(this.#groups(v).map((g) => [g.file, edit(g)]));
     const put = (l: Entry[]) => l.map((e) => ({ ...e, items: next.get(e.file) ?? e.items }));
-    return { ...v, main: next.get(MAIN)!, goals: v.goals.map((g) => ({ ...g, steps: next.get(g.file) ?? g.steps })), projects: put(v.projects), work: put(v.work) };
+    return { ...v, main: next.get(MAIN)!, projects: put(v.projects), work: put(v.work) };
   }
 
   /** The page is left: what was folded or opened stays so, a form does not. */
   leave() {
-    this.editing = this.reached = "";
+    this.editing = "";
     this.asked = null;
     this.ticked.clear();
     this.all.clear();
-    this.most.clear();
+    this.want = "";
     if (!this.draft.text) this.to = MAIN;
   }
 
@@ -109,11 +105,7 @@ export class Desk extends Lines<Files> {
 
   tick(key: string, done: boolean) {
     if (done) this.ticked.add(key); // unticked it is open, and stays in the list anyway
-    const was = this.groups.filter((g) => g.is === "goal" && g.closed).map((g) => g.id);
-    const p = super.tick(key, done);
-    if (done) this.reached = this.groups.find((g) => g.is === "goal" && g.closed && !was.includes(g.id))?.id ?? this.reached;
-    else if (this.group(this.reached)?.closed === false) this.reached = "";
-    return p;
+    return super.tick(key, done);
   }
 
   /** Adds a task to a list, and gives its key. The words of a list that was put away meanwhile go to the main list. */
@@ -137,8 +129,15 @@ export class Desk extends Lines<Files> {
   /** The focus clock, for one task. */
   start(name: string) {
     const { end, what } = focus; // the clock that ran before
-    focus.go(name);
-    offerBack(`${focus.minutes} minutes for:`, name, async () => { if (end > Date.now()) focus.go(what, end); else focus.stop(); });
+    askFocus(() => {
+      focus.go(name);
+      offerBack(`${focus.minutes} minutes for:`, name, async () => { if (end > Date.now()) focus.go(what, end); else focus.stop(); });
+    });
+  }
+
+  /** Puts a task off to tomorrow, with its Undo. */
+  async tomorrow(key: string, it: Step) {
+    if (await this.edit(key, it.text, plus(this.today, 1))) offerBack("Moved to tomorrow:", rowOf(it).name, () => this.edit(key, it.text, it.date ?? ""));
   }
 
   /** Moves a task to place `at` of the rows a group shows. Returns its new key, "" when it stays where it is. */
@@ -171,10 +170,10 @@ export class Desk extends Lines<Files> {
   }
   #keepFolds() { try { localStorage.setItem(FOLDED, JSON.stringify([...this.folded])); } catch {} }
 
-  /** Makes a project or a goal and returns its id, "" when it did not work. */
-  async make(is: "project" | "goal", v: Record<string, string>) {
+  /** Makes a project and returns its id, "" when it did not work. */
+  async make(v: Record<string, string>) {
     let file = "";
-    await this.run(async () => (file = is === "goal" ? await createGoal(v.title, v.area, v.due) : await createEntry(v.title, [["Area", v.area], ["Colour", v.colour], ["Due", v.due]])));
+    await this.run(async () => (file = await createEntry(v.title, [["Area", v.area], ["Colour", v.colour], ["Due", v.due]])));
     return this.groups.find((g) => g.file === file)?.id ?? "";
   }
 
@@ -192,8 +191,7 @@ export class Desk extends Lines<Files> {
     if (!keys.length) return true;
     const write = (v: Record<string, string>) => this.run(async () => {
       let { file } = this.#find(id);
-      if (g.is === "goal") await setGoal(file, Object.fromEntries(keys.map((k) => [k === "due" ? "by" : k, v[k]])));
-      else for (const k of keys) {
+      for (const k of keys) {
         const now = await setField(file, k, v[k]);
         this.order.rename(stem(file), stem(now)); // a new name gives the file a new name
         file = now;
@@ -205,9 +203,9 @@ export class Desk extends Lines<Files> {
   }
 
   async putAway(id: string) {
-    const g = this.group(id), title = g?.title ?? "";
+    const title = this.group(id)?.title ?? "";
     let file = "";
-    const ok = await this.run(async () => (file = await (g?.is === "goal" ? archiveGoal : archiveEntry)(this.#find(id).file)));
+    const ok = await this.run(async () => (file = await archiveEntry(this.#find(id).file)));
     if (ok) offerBack("Put away", title, () => restoreEntry(file));
     return ok;
   }

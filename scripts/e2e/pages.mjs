@@ -1,13 +1,14 @@
 // Times page changes in the hidden browser (scripts/dev/browser.sh) on a built app with a big library.
 // Build and serve first: VITE_MOCK=1 npx vite build; node scripts/e2e/bench-serve.mjs 1511 build <pictures>
 // Usage: node pages.mjs <port> [--runs 5] [--menu side] [--slow 4] [--only "plan > watch"] [--json out.json] [--why "watch > read"]
-//        (--menu names: every name of the sidebar one after the other, there and back. --who: what each frame over 50 ms was made of. --why: what the browser spent that change on. --slow: the processor that many times slower. --menu side: the sidebar, any page to any page)
-// wait: press to the first moving frame (the old page stands still). gap: the longest frame gap while the page moves.
+//        (--menu all: every name of the menu into each of its tabs, and out again, from Overview. A song plays, so Lyrics draws. --top 5: only the slowest.
+//        --menu names: every name of the sidebar one after the other, there and back. --who: what each frame over 50 ms was made of. --why: what the browser spent that change on. --slow: the processor that many times slower. --menu side: the sidebar, any page to any page)
+// first: press to the first drawn picture in which the old page fades and drifts. wait: press to the first one in which the new page moves. gap: the longest frame gap while the page moves.
 // longest, over 16, over 50: every frame drawn from the press to 100 ms after the move, the wait too.
 // late: pictures on screen not yet ready when the new page starts to show.
 import fs from "node:fs";
 const a = process.argv.slice(2), opt = (n, d) => { const i = a.indexOf("--" + n); return i < 0 ? d : a[i + 1]; };
-const port = a[0], why = opt("why"), names = opt("menu") === "names", side = names || opt("menu") === "side", slow = +opt("slow", 1), only = opt("only", why), runs = why ? 1 : +opt("runs", 5), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const port = a[0], why = opt("why"), every = opt("menu") === "all", names = every || opt("menu") === "names", side = names || opt("menu") === "side", slow = +opt("slow", 1), only = opt("only", why), runs = why ? 1 : +opt("runs", 5), sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const ver = await (await fetch("http://127.0.0.1:9500/json/version")).json();
 const ws = new WebSocket(ver.webSocketDebuggerUrl); await new Promise((r, j) => { ws.onopen = r; ws.onerror = j; });
 let id = 0; const wait = new Map(), errs = []; let trace = [], traced;
@@ -31,30 +32,30 @@ const late = () => {
   const main = document.querySelector(".main"); if (!main) return 0;
   const seen = (e) => { const r = e.getBoundingClientRect(); return r.width > 0 && r.bottom > 0 && r.top < innerHeight && r.right > 0 && r.left < innerWidth; };
   return [...main.querySelectorAll("img")].filter((i) => seen(i) && !(i.complete && i.naturalWidth)).length
-    + [...main.querySelectorAll(".banner img.full:not(.in)")].length;
+    + [...main.querySelectorAll(".banner img.full:not(.in), .hero img.wide:not(.in)")].length;
 };
 // The page change marks <html>: data-vt while it runs, data-stands from the frame in which the new page moves (lib/motion.ts).
 let r;
 new MutationObserver(() => {
   const d = document.documentElement.dataset, now = performance.now();
-  if (d.vt !== undefined && (!r || (r.ready && d.stands === undefined))) __m.vt.push((r = { call: now }));
+  if (d.vt !== undefined && (!r || (r.ready && d.stands === undefined))) { __m.vt.push((r = { call: now })); performance.mark("leaves"); }
   if (r && d.stands !== undefined && !r.ready) { r.ready = now; r.late = late(); performance.mark("ready"); }
   if (r && d.vt === undefined) { r.fin = now; performance.mark("fin"); r = undefined; }
 }).observe(document, { subtree: true, attributes: true, attributeFilter: ["data-vt", "data-stands"] });`;
 
 // [name, selector of the tab, address it must reach]. Each follows the one before.
-const sub = (p) => [`a[data-sub="${p}"]`, p], name = (id, p) => [`a[data-area="${id}"]`, p]; // a name opens the tab it was left on
-const NAMES = { calendar: "/calendar/", plan: "/plan", wellbeing: "/wellbeing/", fitness: "/fitness", money: "/money", shopping: "/shopping", learning: "/learning", media: "/media/", photos: "/photos", notes: "/notes", jarvis: "/jarvis", pc: "/pc/", overview: "/" };
+const sub = (p) => [`a[data-sub="${p}"]`, p], name = (id) => [`a[data-area="${id}"]`, "/"]; // a name opens the tab it was left on, so any address is right
+const NAMES = ["calendar", "plan", "wellbeing", "money", "learning", "media", "games", "photos", "life", "music", "pc", "overview"];
 // There and back: on the way back the last few pages are still alive (lib/shell/keep.svelte.ts), the first ones are built again.
-const HOPS = names ? [...Object.entries(NAMES).map(([id, to]) => [id, ...name(id, to)]), ...Object.entries(NAMES).reverse().slice(1).map(([id, to]) => [`${id} back`, ...name(id, to)])] : side ? [
-  ["plan > watch", ...name("media", "/media/watch")], ["watch > read", ...sub("/media/read")], ["read > plan", ...name("plan", "/plan")], ["plan > read", ...name("media", "/media/read")],
-  ["read > watch", ...sub("/media/watch")], ["watch > photos", ...name("photos", "/photos")], ["photos > clips", ...sub("/photos/clips")], ["clips > notes", ...name("notes", "/notes")],
-  ["notes > clips", ...name("photos", "/photos/clips")], ["clips > photos", ...sub("/photos")], ["photos > notes", ...name("notes", "/notes")], ["notes > jarvis", ...name("jarvis", "/jarvis")], ["jarvis > plan", ...name("plan", "/plan")],
+let HOPS = names ? [...NAMES.map((id) => [id, ...name(id)]), ...NAMES.toReversed().slice(1).map((id) => [`${id} back`, ...name(id)])] : side ? [
+  ["plan > watch", ...name("media")], ["watch > read", ...sub("/media/read")], ["read > plan", ...name("plan")], ["plan > read", ...name("media")],
+  ["read > watch", ...sub("/media/watch")], ["watch > photos", ...name("photos")], ["photos > clips", ...sub("/photos/clips")], ["clips > journal", ...name("life")],
+  ["journal > clips", ...name("photos")], ["clips > photos", ...sub("/photos")], ["photos > journal", ...name("life")], ["journal > plan", ...name("plan")], ["plan > notes", ...sub("/notes")], ["notes > lists", ...sub("/notes/lists")],
 ] : [
-  ["watch > read", ...sub("/media/read")], ["read > games", ...sub("/media/games")], ["games > clips", ...name("photos", "/photos/clips")], ["clips > photos", ...sub("/photos")],
-  ["photos > clips", ...sub("/photos/clips")], ["clips > games", ...name("media", "/media/games")], ["games > read", ...sub("/media/read")], ["read > watch", ...sub("/media/watch")],
-  ["to plan", ...name("plan", "/plan")], ["plan > focus", ...sub("/plan/focus")], ["focus > plan", ...sub("/plan")], ["plan > focus (2nd)", ...sub("/plan/focus")],
-  ["focus > plan (2nd)", ...sub("/plan")], ["to travel", ...sub("/plan/travel")], ["travel > clips", ...name("photos", "/photos/clips")],
+  ["watch > read", ...sub("/media/read")], ["read > games", ...name("games")], ["games > clips", ...name("photos")], ["clips > photos", ...sub("/photos")],
+  ["photos > clips", ...sub("/photos/clips")], ["clips > games", ...name("games")], ["games > read", ...name("media")], ["read > watch", ...sub("/media/watch")],
+  ["to plan", ...name("plan")], ["plan > focus", ...sub("/plan/focus")], ["focus > plan", ...sub("/plan")], ["plan > focus (2nd)", ...sub("/plan/focus")],
+  ["focus > plan (2nd)", ...sub("/plan")], ["to travel", ...sub("/travel")], ["travel > clips", ...name("photos")],
 ];
 
 /** The long pieces of work between the press and the end of the move, by thread. */
@@ -96,9 +97,8 @@ async function run() {
   try {
     await c("Runtime.enable"); await c("Page.enable");
     await c("Emulation.setDeviceMetricsOverride", { width: 1294, height: 860, deviceScaleFactor: 1.75, mobile: false });
-    const day = new Date(), ymd = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
     const last = JSON.stringify(side ? {} : { photos: "/photos/clips", plan: "/plan" });
-    const ls = { "start.seen": "1", "morning.seen": ymd, "mock.big": "1", prefs: JSON.stringify({ glass: true, background: "tint", ...(side ? { menu: "side" } : {}) }), "nav.tabs": last };
+    const ls = { "start.seen": "1", "mock.big": opt("photos", "1"), prefs: JSON.stringify({ glass: true, background: opt("bg", "tint"), glassKind: opt("kind", "frosted"), ...(side ? { menu: "side" } : {}) }), "nav.tabs": last };
     await c("Page.addScriptToEvaluateOnNewDocument", { source: `if (!sessionStorage.getItem("seeded")) { sessionStorage.setItem("seeded", "1"); ${Object.entries(ls).map(([k, v]) => `localStorage.setItem(${JSON.stringify(k)},${JSON.stringify(v)})`).join(";")} }\n${PROBE}` });
     await c("Page.navigate", { url: `http://127.0.0.1:${port}${START}` });
     // As in an app used before: every page has been open once, then the app starts again.
@@ -106,12 +106,24 @@ async function run() {
     for (const [name, sel] of names ? [] : HOPS) { await ev(`document.querySelector(${JSON.stringify(sel)})?.click(); 0`); await sleep(name.includes("photos") ? 1500 : 900); }
     await ev(`localStorage.setItem("nav.tabs", ${JSON.stringify(last)}); 0`);
     await c("Page.navigate", { url: `http://127.0.0.1:${port}${START}` });
+    if (every) { // the tabs as the page has them: the press that builds one, away from it, and into it by its name
+      await sleep(4000); HOPS = [];
+      for (const id of await ev(`[...document.querySelectorAll("a[data-area]")].map((a) => a.dataset.area)`)) {
+        if (id === "overview") continue;
+        await ev(`document.querySelector('a[data-area="${id}"]').click(); 0`); await sleep(1500);
+        const subs = await ev(`[...document.querySelectorAll("a[data-sub]")].map((a) => a.dataset.sub)`), away = name("overview");
+        if (!subs.length) HOPS.push([id, ...name(id)], [`${id} > out`, ...away]);
+        for (const p of subs) HOPS.push([null, ...name(id)], [`to ${p}`, ...sub(p)], [`${p} > out`, ...away], [`in to ${p}`, ...name(id)], [null, ...away]);
+      }
+      await c("Page.navigate", { url: `http://127.0.0.1:${port}${START}` });
+    }
     await sleep(11000); // the warm up and the code of every page are done, as in an app that has been open a while
     if (slow > 1) await c("Emulation.setCPUThrottlingRate", { rate: slow });
     const outs = [];
     for (let i = 0; i < runs; i++) {
     const out = {}; outs.push(out);
     for (const [name, sel, to] of HOPS) {
+      if (!name || (every && !(await ev(`!!document.querySelector(${JSON.stringify(sel)})`)))) { await ev(`document.querySelector(${JSON.stringify(sel)})?.click(); 0`); await sleep(1300); continue; }
       if (only && !only.split(",").some((o) => o.trim() === name)) { // stand where the next one starts
         if (names) { if (HOPS.findIndex(([n]) => only.split(",").includes(n)) > HOPS.findIndex(([n]) => n === name)) { await ev(`document.querySelector(${JSON.stringify(sel)})?.click(); 0`); await sleep(400 + 200 * slow); } }
         else if (side && HOPS.some(([n]) => only.includes(n) && n.startsWith(name.split(" > ")[1] + " >"))) { await ev(`document.querySelector(${JSON.stringify(sel)})?.click(); 0`); await sleep(400 + 400 * slow); }
@@ -143,6 +155,7 @@ async function run() {
           by: f.scripts.map((s) => ({ ms: s.duration, forced: s.forcedStyleAndLayoutDuration, by: s.invoker.slice(0, 60) + " " + s.sourceFunctionName + " " + s.sourceURL.split("/").pop().split("?")[0] })) }));
         return { who, path: location.pathname, wait: v.ready - t0, move: v.fin - v.ready, gap, task, late: v.late };
       })()`);
+      if (every && m.wait === undefined) continue; // its tab was open already
       if (!m.path.startsWith(to)) throw new Error(`${name}: at ${m.path}, not ${to}`);
       // Frames the browser really drew while the page moved.
       const mark = (n) => trace.find((e) => e.name === n)?.ts;
@@ -151,7 +164,8 @@ async function run() {
       let draw = 0; if (from) for (let i = 1; i < draws.length; i++) draw = Math.max(draw, (draws[i] - draws[i - 1]) / 1000);
       if (name === why) explain(trace, mark("go"), from, till);
       const go = mark("go"), end = till + 100000, all = [go, ...trace.filter((e) => e.name === "DrawFrame" && e.ts > go && e.ts <= end).map((e) => e.ts).sort((x, y) => x - y)].map((t, i, v) => (i ? (t - v[i - 1]) / 1000 : 0));
-      out[name] = { ...m, draw, longest: Math.max(...all), o16: all.filter((g) => g > 17.5).length, o50: all.filter((g) => g > 50).length };
+      out[name] = { ...m, draw, first: (Math.min(...trace.filter((e) => e.name === "DrawFrame" && e.ts > mark("leaves")).map((e) => e.ts)) - go) / 1000, longest: Math.max(...all), o16: all.filter((g) => g > 17.5).length, o50: all.filter((g) => g > 50).length };
+      if (every) console.log(`run ${i + 1}, ${name}: longest ${Math.round(out[name].longest)}, task ${Math.round(m.task)}`); // a run that is stopped has said what it saw
     }
     }
     return outs;
@@ -165,8 +179,9 @@ ws.close();
 const nums = (name, k) => all.map((r) => Math.round(r[name]?.[k] ?? -1)).sort((x, y) => x - y);
 const med = (v) => v[Math.floor(v.length / 2)], both = (v) => `${med(v)}/${v.at(-1)}`.padStart(9);
 console.log(`median/worst of ${runs} runs, ms`);
-console.log("page change".padEnd(22), "     wait      gap    drawn     task     move late  longest  over 16  over 50");
-for (const [name] of HOPS) if (all[0][name]) console.log(name.padEnd(22), both(nums(name, "wait")), both(nums(name, "gap")).slice(1), both(nums(name, "draw")).slice(1), both(nums(name, "task")).slice(1), both(nums(name, "move")).slice(1), String(med(nums(name, "late"))).padStart(4), ...["longest", "o16", "o50"].map((k) => both(nums(name, k)).slice(1)));
+console.log("page change".padEnd(22), "    first     wait      gap    drawn     task     move late  longest  over 16  over 50");
+if (opt("top")) HOPS = HOPS.filter(([n]) => all[0][n]).sort((x, y) => med(nums(y[0], "longest")) - med(nums(x[0], "longest"))).slice(0, +opt("top"));
+for (const [name] of HOPS) if (all[0][name]) console.log(name.padEnd(22), both(nums(name, "first")), both(nums(name, "wait")), both(nums(name, "gap")).slice(1), both(nums(name, "draw")).slice(1), both(nums(name, "task")).slice(1), both(nums(name, "move")).slice(1), String(med(nums(name, "late"))).padStart(4), ...["longest", "o16", "o50"].map((k) => both(nums(name, k)).slice(1)));
 const say = (f) => `  ${Math.round(f.at)}+${Math.round(f.ms)}${f.move ? " while it moves" : ""}, layout ${Math.round(f.layout)}: ${f.by.sort((x, y) => y.ms - x.ms).slice(0, 4).map((x) => `${Math.round(x.ms)} (${Math.round(x.forced)}) ${x.by}`).join("; ")}`;
 if (a.includes("--who")) for (const [name] of HOPS) if (all[0][name]?.who.length) console.log([name, ...all[0][name].who.map(say)].join("\n"));
 if (opt("json")) fs.writeFileSync(opt("json"), JSON.stringify(all, null, 1));

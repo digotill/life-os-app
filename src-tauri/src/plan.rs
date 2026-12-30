@@ -1,6 +1,4 @@
 //! Phase 3 data, plain Markdown in OneDrive\01_Personal\Life OS beside notes.rs's files:
-//!   goals\<Title>.md      `# Title`, `Area: Health`, `By: 2027-02-17`, steps `- [ ] text (2026-12-22)`
-//!   goals\archive\        goals put away; never read again, never deleted
 //!   todo.md               `- [ ] text (2026-12-28)`; no date means Someday
 //!   habits.md             `- Stretch`, one habit per line
 //!   today\YYYY-MM-DD.md   `## Habits` with `- [x] Stretch` per habit done that day, `## Done` with the to-dos ticked on it and
@@ -9,7 +7,6 @@
 //!   year\YYYY.md          `Word: Calm` and a `## Note` section
 //! Every write changes only the lines it is about; hand edits elsewhere stay.
 
-use crate::home::{set_key, set_title};
 use crate::notes::{check_since, esc, has_box, item, mtime, read, root, todo_line, unesc, write_atomic};
 use chrono::NaiveDate;
 use serde::Serialize;
@@ -17,12 +14,9 @@ use std::{collections::BTreeMap, fs, path::{Path, PathBuf}};
 
 type R<T> = Result<T, String>;
 
-/// A checklist line: a to-do or a goal step. `line` and `raw` let a write find it again.
+/// A checklist line: a to-do or a project's task. `line` and `raw` let a write find it again.
 #[derive(Serialize, Debug, Clone, PartialEq)]
-pub struct Item { pub line: usize, pub raw: String, pub text: String, pub done: bool, pub date: Option<String> }
-
-#[derive(Serialize, Debug, Clone, PartialEq)]
-pub struct BigGoal { pub file: String, pub title: String, pub area: String, pub by: Option<String>, pub steps: Vec<Item>, pub mtime: u64 }
+pub struct Item { pub line: usize, pub raw: String, pub text: String, pub done: bool, pub date: Option<String>, /** What they want anyway, hung behind it: "the text · treat: The Bear (2026-12-28)" */ pub treat: Option<String> }
 
 #[derive(Serialize, Debug, Clone, PartialEq)]
 pub struct Focus { pub date: String, pub time: String, pub minutes: u32, pub what: String }
@@ -36,7 +30,7 @@ const TODO_START: &str = "# To-do\n\nOne task per line, as `- [ ] text (2026-12-
 const HABITS_START: &str = "# Habits\n\nOne habit per line. Each day's ticks go in `today\\` under `## Habits`.\n\n";
 const FOCUS_START: &str = "# Focus\n\nOne line per finished focus session.\n\n";
 
-fn ymd(s: &str) -> Option<NaiveDate> { NaiveDate::parse_from_str(s, "%Y-%m-%d").ok() }
+fn ymd(s: &str) -> Option<NaiveDate> { NaiveDate::parse_from_str(s, "%Y-%m-%d").ok().filter(crate::notes::real) }
 
 /// `text (2026-12-22)` into text and date.
 fn split_date(s: &str) -> (String, Option<String>) {
@@ -48,6 +42,27 @@ fn split_date(s: &str) -> (String, Option<String>) {
     (s.to_string(), None)
 }
 
+const TREAT: &str = " · treat: ";
+/// The words, and the treat behind them.
+fn split_treat(s: &str) -> (String, Option<String>) {
+    match s.rsplit_once(TREAT) {
+        Some((t, w)) if !t.trim().is_empty() && !w.trim().is_empty() => (t.trim_end().into(), Some(w.trim().into())),
+        _ => (s.into(), None),
+    }
+}
+
+/// Hangs a treat behind a task, or takes it away with "". The words, the day and the tick stay.
+fn set_treat(text: &str, line: usize, raw: &str, treat: &str) -> R<String> {
+    let mut v = lines(text);
+    check(&v, line, raw)?;
+    let it = parse_items(raw, true).pop().ok_or("Not a checklist item")?;
+    let treat = treat.split_whitespace().collect::<Vec<_>>().join(" ").replace(TREAT.trim(), "-");
+    if it.treat.as_deref().unwrap_or_default() == treat { return Ok(text.into()); }
+    let head = &raw[..raw.find(&it.text).ok_or("Not a checklist item")? + it.text.len()];
+    v[line] = [head.to_string(), if treat.is_empty() { String::new() } else { format!("{TREAT}{treat}") }, it.date.map(|d| format!(" ({d})")).unwrap_or_default()].concat();
+    Ok(join(&v))
+}
+
 /// Checklist items in a file. `plain` also takes `- text` without a box, as todo.md allows.
 pub fn parse_items(text: &str, plain: bool) -> Vec<Item> {
     text.lines().enumerate().filter_map(|(line, l)| {
@@ -56,7 +71,8 @@ pub fn parse_items(text: &str, plain: bool) -> Vec<Item> {
         let t = todo_line(it)?;
         if t.text.is_empty() { return None; }
         let (text, date) = split_date(&t.text);
-        Some(Item { line, raw: l.to_string(), text, done: t.done, date })
+        let (text, treat) = split_treat(&text);
+        Some(Item { line, raw: l.to_string(), text, done: t.done, date, treat })
     }).collect()
 }
 
@@ -70,7 +86,7 @@ fn item_line(text: &str, date: Option<&str>, done: bool) -> R<String> {
     Ok(format!("- [{}] {text}{date}", if done { "x" } else { " " }))
 }
 
-/// A goal title as a Windows file name: no reserved characters, no dots or spaces at the ends.
+/// A title as a Windows file name: no reserved characters, no dots or spaces at the ends.
 pub fn file_stem(title: &str) -> String {
     let s: String = title.chars().filter(|c| !"<>:\"/\\|?*".contains(*c) && !c.is_control()).collect();
     let s = s.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -81,10 +97,10 @@ pub fn file_stem(title: &str) -> String {
     if ["CON", "PRN", "AUX", "NUL"].contains(&u.as_str()) || numbered("COM") || numbered("LPT") { format!("Goal {s}") } else { s }
 }
 
-/// `todo.md` or `goals/<stem>.md` into a path that stays inside the data folder.
+/// `todo.md` or `projects/<stem>.md` into a path that stays inside the data folder.
 pub(crate) fn list_path(dir: &Path, file: &str) -> R<PathBuf> {
     if file == "todo.md" { return Ok(dir.join(file)); }
-    let (folder, stem) = ["goals", "projects", "work"].iter()
+    let (folder, stem) = ["projects", "work"].iter()
         .find_map(|d| file.strip_prefix(*d).and_then(|f| f.strip_prefix('/')).and_then(|f| f.strip_suffix(".md")).map(|s| (*d, s)))
         .ok_or(format!("Unknown file: {file}"))?;
     // A hand-made name may have extra spaces; only reserved characters and dot names are refused.
@@ -122,7 +138,8 @@ pub fn set_item(text: &str, line: usize, raw: &str, new: &str, date: &str) -> R<
     let indent = &raw[..raw.len() - raw.trim_start().len()];
     let done = item(raw).and_then(todo_line).ok_or("Not a checklist item")?.done;
     let plain = !item(raw).is_some_and(has_box);
-    let l = item_line(new, Some(date), done)?;
+    let treat = parse_items(raw, true).pop().and_then(|i| i.treat);
+    let l = item_line(&treat.map_or(new.to_string(), |w| format!("{new}{TREAT}{w}")), Some(date), done)?;
     // A plain `- text` line in todo.md stays plain unless it is done.
     v[line] = format!("{indent}{}", if plain && !done { l.replacen("- [ ] ", "- ", 1) } else { l });
     Ok(join(&v))
@@ -135,11 +152,14 @@ pub fn remove_line(text: &str, line: usize, raw: &str) -> R<String> {
     Ok(join(&v))
 }
 
-/// A new item goes under the last checklist item, else at the end.
+/// A new item goes under the last checklist item and the notes set in under that, else at the end.
 pub fn add_item(text: &str, new: &str, plain: bool) -> String {
     let mut v = lines(text);
     match parse_items(text, plain).last() {
-        Some(last) => v.insert(last.line + 1, new.to_string()),
+        Some(last) => {
+            let own = v[last.line + 1..].iter().take_while(|l| l.starts_with([' ', '\t']) && !l.trim().is_empty()).count();
+            v.insert(last.line + 1 + own, new.to_string());
+        }
         None => {
             while v.last().is_some_and(|l| l.trim().is_empty()) { v.pop(); }
             if !v.is_empty() { v.push(String::new()); }
@@ -147,97 +167,6 @@ pub fn add_item(text: &str, new: &str, plain: bool) -> String {
         }
     }
     join(&v)
-}
-
-impl BigGoal {
-    /// Every step is done. A goal without steps is not finished. As `finished` in plan-logic.ts.
-    pub fn finished(&self) -> bool { !self.steps.is_empty() && self.steps.iter().all(|s| s.done) }
-}
-
-pub fn parse_goal(file: &str, text: &str) -> BigGoal {
-    let mut g = BigGoal { file: file.into(), title: String::new(), area: String::new(), by: None, steps: parse_items(text, false), mtime: 0 };
-    for l in text.lines() {
-        if let Some(t) = l.strip_prefix("# ") && g.title.is_empty() { g.title = t.trim().into(); }
-        if let Some((k, v)) = l.split_once(':') {
-            match k.trim().to_lowercase().as_str() {
-                "area" if g.area.is_empty() => g.area = v.trim().into(),
-                "by" if g.by.is_none() => g.by = ymd(v.trim()).map(|d| d.format("%Y-%m-%d").to_string()),
-                _ => {}
-            }
-        }
-    }
-    if g.title.is_empty() { g.title = file.trim_start_matches("goals/").trim_end_matches(".md").into(); }
-    g
-}
-
-pub fn read_goals_in(dir: &Path) -> R<Vec<BigGoal>> {
-    static SEEN: crate::notes::Kept<BigGoal> = crate::notes::Kept::new();
-    let Ok(rd) = fs::read_dir(dir.join("goals")) else { return Ok(vec![]) };
-    let mut out = vec![];
-    for e in rd.flatten() {
-        let p = e.path();
-        if p.extension().is_some_and(|x| x == "md") && p.is_file() {
-            let stem = p.file_stem().unwrap_or_default().to_string_lossy().to_string();
-            let file = format!("goals/{stem}.md");
-            // One file that OneDrive holds does not hide the other goals. Nothing is written to it: a change reads it first.
-            let read = SEEN.of(&e, |t| parse_goal(&file, t)).unwrap_or_else(|_| BigGoal { title: stem, area: UNREAD.into(), by: None, steps: vec![], file, mtime: 0 });
-            out.push(BigGoal { mtime: crate::notes::changed(&e), ..read });
-        }
-    }
-    out.sort_by(|a, b| (a.by.is_none(), &a.by, &a.title).cmp(&(b.by.is_none(), &b.by, &b.title)));
-    Ok(out)
-}
-
-pub fn create_goal_in(dir: &Path, title: &str, area: &str, by: &str) -> R<String> {
-    let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
-    let stem = file_stem(&title);
-    if stem.is_empty() { return Err("Give the goal a name".into()); }
-    let by = match by { "" => String::new(), d => format!("By: {}\n", ymd(d).ok_or(format!("Bad date: {d}"))?.format("%Y-%m-%d")) };
-    let area = area.split_whitespace().collect::<Vec<_>>().join(" ");
-    let area = if area.is_empty() { String::new() } else { format!("Area: {area}\n") };
-    let mut name = stem.clone();
-    let mut n = 1;
-    while dir.join("goals").join(format!("{name}.md")).exists() || dir.join("goals").join("archive").join(format!("{name}.md")).exists() {
-        n += 1;
-        name = format!("{stem} {n}");
-    }
-    write_atomic(&dir.join("goals").join(format!("{name}.md")), &format!("# {title}\n\n{area}{by}\n## Steps\n\n"))?;
-    Ok(format!("goals/{name}.md"))
-}
-
-/// A new name, area and date. The file keeps its own name, so nothing that points at it breaks.
-pub fn set_goal(file: &str, text: &str, title: &str, area: &str, by: &str) -> R<String> {
-    let line = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
-    let (title, area) = (line(title), line(area));
-    if title.is_empty() { return Err("Give the goal a name".into()); }
-    let by = if by.is_empty() { String::new() } else { ymd(by).ok_or(format!("Bad date: {by}"))?.format("%Y-%m-%d").to_string() };
-    let now = parse_goal(file, text);
-    let mut out = if title == now.title { text.to_string() } else { set_title(text, &title) };
-    if area != now.area { out = set_key(&out, &["Area", "By"], "Area", &area, |v| !v.is_empty()); }
-    if by != now.by.unwrap_or_default() { out = set_key(&out, &["Area", "By"], "By", &by, |v| ymd(v).is_some()); }
-    // The app also reads both from under a heading. Those lines are the user's own.
-    let g = parse_goal(file, &out);
-    if g.area != area || g.by.unwrap_or_default() != by { return Err("The file has an Area or By line further down. Change it there.".into()); }
-    Ok(out)
-}
-
-fn set_some(file: &str, text: &str, title: Option<&str>, area: Option<&str>, by: Option<&str>) -> R<String> {
-    let now = parse_goal(file, text);
-    set_goal(file, text, title.unwrap_or(&now.title), area.unwrap_or(&now.area), by.unwrap_or(now.by.as_deref().unwrap_or_default()))
-}
-
-/// Moves a goal file to goals\archive\, keeping both if the name is taken there. Returns where it went, for `shelf_restore`.
-pub fn archive_goal_in(dir: &Path, file: &str) -> R<String> {
-    let from = list_path(dir, file)?;
-    if !file.starts_with("goals/") { return Err("Only a goal can be put away".into()); }
-    let to_dir = dir.join("goals").join("archive");
-    fs::create_dir_all(&to_dir).map_err(|e| e.to_string())?;
-    let stem = from.file_stem().unwrap_or_default().to_string_lossy().to_string();
-    let mut to = to_dir.join(format!("{stem}.md"));
-    let mut n = 1;
-    while to.exists() { n += 1; to = to_dir.join(format!("{stem} {n}.md")); }
-    fs::rename(&from, &to).map_err(|e| format!("Could not move {}: {e}", from.display()))?;
-    Ok(format!("goals/archive/{}", to.file_name().unwrap_or_default().to_string_lossy()))
 }
 
 // ---- Habits ----
@@ -279,6 +208,69 @@ fn add_habit(text: &str, name: &str) -> R<String> {
     let mut v = lines(text);
     match habit_lines(text).last() { Some((i, _)) => v.insert(i + 1, format!("- {name}")), None => v.push(format!("- {name}")) }
     Ok(join(&v))
+}
+
+/// The habit under another name, in its place.
+fn rename_habit(text: &str, old: &str, new: &str) -> R<String> {
+    let all = habit_lines(text);
+    if !all.iter().any(|(_, n)| n.eq_ignore_ascii_case(old)) { return Err(format!("{old} is not in the list any more")); }
+    if !old.eq_ignore_ascii_case(new) && all.iter().any(|(_, n)| n.eq_ignore_ascii_case(new)) { return Err(format!("{new} is already a habit")); }
+    let mut v = lines(text);
+    for (i, _) in all.iter().filter(|(_, n)| n.eq_ignore_ascii_case(old)) { v[*i] = format!("- {new}"); }
+    Ok(join(&v))
+}
+
+/// The habit in front of another one, or behind the last one when `before` is empty. Words between the habits stay where they are.
+fn move_habit(text: &str, name: &str, before: &str) -> R<String> {
+    let all = habit_lines(text);
+    let at = |n: &str| all.iter().position(|(_, h)| h.eq_ignore_ascii_case(n)).ok_or(format!("{n} is not in the list any more"));
+    let from = at(name)?;
+    let to = if before.is_empty() { all.len() } else { at(before)? };
+    let mut v = lines(text);
+    let mut order: Vec<String> = all.iter().map(|(i, _)| v[*i].clone()).collect();
+    let l = order.remove(from);
+    order.insert(if to > from { to - 1 } else { to }, l);
+    for ((i, _), l) in all.iter().zip(order) { v[*i] = l; }
+    Ok(join(&v))
+}
+
+/// The same in the file of a day, so no tick is lost. A day that has a line of the new name already keeps one, ticked when either was.
+fn rename_tick(text: &str, old: &str, new: &str) -> String {
+    let mut v = lines(text);
+    let Some(start) = v.iter().position(|l| is_habits_heading(l)) else { return text.into() };
+    let end = v[start + 1..].iter().position(|l| l.starts_with("## ")).map_or(v.len(), |i| start + 1 + i);
+    let at = |name: &str| (start + 1..end).filter_map(|i| item(&v[i]).and_then(todo_line).filter(|t| t.text.eq_ignore_ascii_case(name)).map(|t| (i, t.done))).collect::<Vec<_>>();
+    let was = at(old);
+    let Some(&(first, _)) = was.first() else { return text.into() };
+    let there = if old.eq_ignore_ascii_case(new) { vec![] } else { at(new) };
+    let done = was.iter().chain(&there).any(|x| x.1);
+    v[first] = format!("- [{}] {new}", if done { "x" } else { " " });
+    let mut more: Vec<usize> = was[1..].iter().chain(&there).map(|x| x.0).collect();
+    more.sort_unstable();
+    for i in more.into_iter().rev() { v.remove(i); }
+    join(&v)
+}
+
+/// Both together. All is read before the first save. When a save fails, the days that were changed go back.
+fn rename_habit_in(dir: &Path, old: &str, new: &str) -> R<()> {
+    let list = dir.join("habits.md");
+    let mut todo = vec![];
+    if let Ok(rd) = fs::read_dir(dir.join("today")) {
+        for e in rd {
+            let p = e.map_err(|e| e.to_string())?.path();
+            if p.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_suffix(".md")).and_then(ymd).is_none() { continue; }
+            let was = read(&p)?;
+            let now = rename_tick(&was, old, new);
+            if now != was { todo.push((p, was, now)); }
+        }
+    }
+    let was = read(&list)?;
+    let now = rename_habit(&was, old, new)?;
+    todo.push((list, was, now)); // last: until then the old name still stands in the list
+    for (n, (p, _, now)) in todo.iter().enumerate() {
+        if let Err(e) = write_atomic(p, now) { for (p, was, _) in &todo[..n] { let _ = write_atomic(p, was); } return Err(e); }
+    }
+    Ok(())
 }
 
 /// Ticked habit names in a day file's `## Habits` section.
@@ -380,7 +372,7 @@ fn log_on(dir: &Path, day: NaiveDate, head: &str, what: &str, on: bool) -> R<boo
 /// A tick stands in the file of its day. Taken back, it goes from there, also when it was made some days ago.
 fn log_tick(dir: &Path, today: NaiveDate, raw: &str, done: bool) {
     let Some(t) = item(raw).and_then(todo_line) else { return };
-    let what = split_date(&t.text).0;
+    let what = split_treat(&split_date(&t.text).0).0;
     // The tick itself is saved by now: a day file that is locked must not call it failed.
     if done { let _ = log_on(dir, today, DONE, &what, true); return; }
     for back in 0..7 { if log_on(dir, today - chrono::Days::new(back), DONE, &what, false) == Ok(true) { return; } }
@@ -444,6 +436,11 @@ pub fn render_year(existing: &str, year: i32, y: &Year) -> String {
         let mut body = vec![String::new()];
         if !note.is_empty() { body.extend(note.lines().map(String::from)); body.push(String::new()); }
         v.splice(s + 1..e, body);
+        // A second one, from two computers or by hand, was read as part of the note: left there it would double with each save.
+        while let Some(s) = (s + 1..v.len()).find(|&i| is_note_heading(&v[i])) {
+            let e = v[s + 1..].iter().position(|l| l.starts_with("## ")).map_or(v.len(), |i| s + 1 + i);
+            v.drain(s..e);
+        }
     } else if !note.is_empty() {
         while v.last().is_some_and(|l| l.trim().is_empty()) { v.pop(); }
         v.extend([String::new(), "## Note".into(), String::new()]);
@@ -453,7 +450,7 @@ pub fn render_year(existing: &str, year: i32, y: &Year) -> String {
     match (0..end).find(|&i| v[i].split_once(':').is_some_and(|(k, _)| k.trim().eq_ignore_ascii_case("word"))) {
         Some(i) => v[i] = format!("Word: {word}"),
         None => {
-            let at = v.iter().position(|l| l.starts_with("# ")).map_or(0, |i| i + 1);
+            let at = v[..end].iter().position(|l| l.starts_with("# ")).map_or(0, |i| i + 1); // a heading below is one of the note
             v.splice(at..at, [String::new(), format!("Word: {word}")]);
         }
     }
@@ -473,31 +470,13 @@ fn edit(p: &Path, start: &str, f: impl FnOnce(&str) -> R<String>) -> R<()> {
 pub(crate) fn start_for(file: &str) -> &'static str { if file == "todo.md" { TODO_START } else { "" } }
 
 #[tauri::command(async)]
-pub fn plan_goals() -> R<Vec<BigGoal>> { read_goals_in(&root()) }
-
-#[tauri::command(async)]
-pub fn plan_goal_create(title: String, area: String, by: String) -> R<String> { let _saving = crate::notes::saving(); create_goal_in(&root(), &title, &area, &by) }
-
-#[tauri::command(async)]
-pub fn plan_goal_archive(file: String) -> R<String> { let _saving = crate::notes::saving(); archive_goal_in(&root(), &file) }
-
-/// What is not given stays as it is in the file.
-#[tauri::command(async)]
-pub fn plan_goal_set(file: String, title: Option<String>, area: Option<String>, by: Option<String>) -> R<()> {
-    let _saving = crate::notes::saving();
-    let p = list_path(&root(), &file)?;
-    if !file.starts_with("goals/") || !p.is_file() { return Err("That goal is gone. Reload.".into()); }
-    edit(&p, "", |t| set_some(&file, t, title.as_deref(), area.as_deref(), by.as_deref()))
-}
-
-#[tauri::command(async)]
 pub fn plan_todos() -> R<Vec<Item>> { Ok(parse_items(&read(&root().join("todo.md"))?, true)) }
 
 #[tauri::command(async)]
 pub fn plan_item_add(file: String, text: String, date: String) -> R<()> {
     let _saving = crate::notes::saving();
     let p = change_path(&file)?;
-    if file != "todo.md" && !p.exists() { return Err("That goal is gone. Reload.".into()); }
+    if file != "todo.md" && !p.exists() { return Err("That list is gone. Reload.".into()); }
     let line = item_line(&text, Some(&date), false)?;
     edit(&p, start_for(&file), |t| Ok(add_item(t, &line, file == "todo.md")))
 }
@@ -506,6 +485,12 @@ pub fn plan_item_add(file: String, text: String, date: String) -> R<()> {
 pub fn plan_item_set(file: String, line: usize, raw: String, text: String, date: String) -> R<()> {
     let _saving = crate::notes::saving();
     edit(&change_path(&file)?, start_for(&file), |t| set_item(t, line, &raw, &text, &date))
+}
+
+#[tauri::command(async)]
+pub fn plan_item_treat(file: String, line: usize, raw: String, treat: String) -> R<()> {
+    let _saving = crate::notes::saving();
+    edit(&change_path(&file)?, start_for(&file), |t| set_treat(t, line, &raw, &treat))
 }
 
 #[tauri::command(async)]
@@ -569,6 +554,19 @@ pub fn plan_habit_remove(name: String) -> R<String> {
     crate::recycle::cut(&p, "deleted in Life OS habits", || edit(&p, HABITS_START, |t| Ok(remove_habit(t, &name))))
 }
 
+/// Another name for a habit. Its ticks of every day go with it.
+#[tauri::command(async)]
+pub fn plan_habit_rename(old: String, new: String) -> R<()> {
+    let _saving = crate::notes::saving();
+    rename_habit_in(&root(), &habit_name(&old)?, &habit_name(&new)?)
+}
+
+#[tauri::command(async)]
+pub fn plan_habit_move(name: String, before: String) -> R<()> {
+    let _saving = crate::notes::saving();
+    edit(&root().join("habits.md"), HABITS_START, |t| move_habit(t, name.trim(), before.trim()))
+}
+
 #[tauri::command(async)]
 pub fn plan_habit_ticks(from: String, to: String) -> R<BTreeMap<String, Vec<String>>> { ticks_in(&root(), &from, &to) }
 
@@ -612,6 +610,28 @@ pub fn plan_focus_log(date: String, time: String, minutes: u32, what: String) ->
     edit(&root().join("focus.md"), FOCUS_START, |t| Ok(add_focus(t, &line)))
 }
 
+/// The line of a session. Two never start in the same minute.
+fn focus_at(text: &str, date: &str, time: &str) -> R<usize> {
+    lines(text).iter().position(|l| parse_focus(l).first().is_some_and(|f| f.date == date && f.time == time)).ok_or("That session is gone. Look again.".into())
+}
+
+/// Other minutes or words for a session. It keeps its day and its start.
+#[tauri::command(async)]
+pub fn plan_focus_edit(date: String, time: String, minutes: u32, what: String) -> R<()> {
+    let _saving = crate::notes::saving();
+    if !(1..=1440).contains(&minutes) { return Err("Type the minutes, from 1 to 1440".into()); }
+    let line = focus_line(&date, &time, minutes, &what)?;
+    edit(&root().join("focus.md"), FOCUS_START, |t| { let i = focus_at(t, &date, &time)?; let mut v = lines(t); v[i] = line; Ok(join(&v)) })
+}
+
+/// Takes a session out. Returns the bin key for Undo.
+#[tauri::command(async)]
+pub fn plan_focus_remove(date: String, time: String) -> R<String> {
+    let _saving = crate::notes::saving();
+    let p = root().join("focus.md");
+    crate::recycle::cut(&p, "deleted in Life OS focus", || edit(&p, FOCUS_START, |t| { let i = focus_at(t, &date, &time)?; let mut v = lines(t); v.remove(i); Ok(join(&v)) }))
+}
+
 /// The year and the file's mtime, which the page sends back as `since` when it saves.
 #[derive(Serialize, Debug, PartialEq)]
 pub struct YearFile { #[serde(flatten)] pub year: Year, pub mtime: u64 }
@@ -650,6 +670,25 @@ mod tests {
     }
 
     #[test]
+    fn a_habit_with_another_name_keeps_every_tick() {
+        let d = tmp("rename");
+        let day = |n: &str, t: &str| { fs::create_dir_all(d.join("today")).unwrap(); fs::write(d.join("today").join(n), t).unwrap(); };
+        fs::write(d.join("habits.md"), "# Habits\n\nmine\n- Stretch\n- Read\n").unwrap();
+        day("2026-12-01.md", "# Tue\n\n## Top 3\n\n- [x] Stretch\n\n## Habits\n\n- [x] stretch\n- [x] Read\n\n## Notes\n\n- [x] Stretch\n");
+        day("2026-12-02.md", "## Habits\n\n- [ ] Yoga\n- [x] Stretch\n");
+        day("2026-12-03.md", "## Habits\n\n- [x] Read\n");
+        assert!(rename_habit_in(&d, "Stretch", "read").is_err() && rename_habit_in(&d, "Gone", "New").is_err());
+        rename_habit_in(&d, "Stretch", "Yoga").unwrap();
+        let of = |n: &str| fs::read_to_string(d.join(n)).unwrap();
+        assert_eq!(of("habits.md"), "# Habits\n\nmine\n- Yoga\n- Read\n");
+        assert_eq!(of("today/2026-12-01.md"), "# Tue\n\n## Top 3\n\n- [x] Stretch\n\n## Habits\n\n- [x] Yoga\n- [x] Read\n\n## Notes\n\n- [x] Stretch\n");
+        assert_eq!(of("today/2026-12-02.md"), "## Habits\n\n- [x] Yoga\n");
+        assert_eq!(of("today/2026-12-03.md"), "## Habits\n\n- [x] Read\n");
+        rename_habit_in(&d, "yoga", "YOGA").unwrap(); // only its capitals
+        assert_eq!(ticks_in(&d, "2026-12-01", "2026-12-31").unwrap().values().filter(|t| t.contains(&"YOGA".to_string())).count(), 2);
+    }
+
+    #[test]
     fn items_and_dates() {
         let t = "# To-do\n\n- [ ] Pay car tax (2026-12-28)\n- [x] Done thing\n- plain one\n- [ ] odd (soon)\n* [ ] bad date (2026-13-01)\n";
         let got = parse_items(t, true);
@@ -657,8 +696,28 @@ mod tests {
             ("Pay car tax", false, Some("2026-12-28")), ("Done thing", true, None), ("plain one", false, None),
             ("odd (soon)", false, None), ("bad date (2026-13-01)", false, None),
         ]);
-        assert_eq!(parse_items(t, false).len(), 4); // goal files skip plain bullets
+        assert_eq!(parse_items(t, false).len(), 4); // projects skip plain bullets
         assert_eq!(got[0].line, 2);
+    }
+
+    #[test]
+    fn a_treat_hangs_behind_a_task_and_stays_there() {
+        let one = |t: &str| parse_items(t, true).remove(0);
+        let t = "- [ ] Write the essay (2026-12-28)\n- [ ] Other\n";
+        let t = set_treat(t, 0, "- [ ] Write the essay (2026-12-28)", " The Bear\nS2 ").unwrap();
+        assert_eq!(t, "- [ ] Write the essay · treat: The Bear S2 (2026-12-28)\n- [ ] Other\n");
+        let i = one(&t);
+        assert_eq!((i.text.as_str(), i.treat.as_deref(), i.date.as_deref()), ("Write the essay", Some("The Bear S2"), Some("2026-12-28")));
+        let t = set_item(&t, 0, &i.raw, "Finish the essay", "").unwrap(); // other words and another day keep it
+        let t = set_done(&t, 0, &one(&t).raw, true).unwrap();
+        assert_eq!(t, "- [x] Finish the essay · treat: The Bear S2\n- [ ] Other\n");
+        let t = set_treat(&t, 0, &one(&t).raw, "").unwrap();
+        assert_eq!(t, "- [x] Finish the essay\n- [ ] Other\n");
+        // His own words: "treat:" alone is no treat, nor is one with nothing before it, and a plain line keeps its dash.
+        for l in ["- treat: a walk", "- [ ] Buy a treat: cake", "- a · b", "- [ ] · treat: x"] { assert_eq!(one(l).treat, None, "{l}"); }
+        assert_eq!(set_treat("- a · b\n", 0, "- a · b", "x · treat: y").unwrap(), "- a · b · treat: x - y\n");
+        assert!(set_treat("- a\n", 0, "- b", "x").is_err());
+        assert_eq!(set_treat("  - [ ] a (2026-12-28)\n", 0, "  - [ ] a (2026-12-28)", "").unwrap(), "  - [ ] a (2026-12-28)\n");
     }
 
     #[test]
@@ -675,9 +734,19 @@ mod tests {
         let two = parse_items(&t4, true).into_iter().find(|i| i.text == "Two").unwrap();
         let t5 = remove_line(&t4, two.line, &two.raw).unwrap();
         assert_eq!(t5, t3);
+        assert_eq!(add_item("- [ ] Call the bank\n  ask for Sam\n\t10 to 12\n\nend\n", "- [ ] A", true), "- [ ] Call the bank\n  ask for Sam\n\t10 to 12\n- [ ] A\n\nend\n", "a note under a task stays with it");
         assert_eq!(add_item("# To-do\n\nintro\n\n", "- [ ] A", true), "# To-do\n\nintro\n\n- [ ] A\n");
         assert_eq!(item_line(" a  b ", Some("2026-1-5"), false).unwrap(), "- [ ] a b (2026-01-05)");
         assert!(item_line("x", Some("nope"), false).is_err());
+    }
+
+    #[test]
+    fn a_tab_after_the_mark_or_the_box_is_a_space() {
+        let t = "-\t[ ] Milk (2027-01-02)\n- [ ]\tBread\n*\t[X]\tEggs\n";
+        let it = parse_items(t, false);
+        assert_eq!(it.iter().map(|i| (i.text.as_str(), i.done, i.date.as_deref())).collect::<Vec<_>>(), [("Milk", false, Some("2027-01-02")), ("Bread", false, None), ("Eggs", true, None)]);
+        assert_eq!(set_done(t, 1, &it[1].raw, true).unwrap(), "-\t[ ] Milk (2027-01-02)\n- [x] Bread\n*\t[X]\tEggs\n");
+        assert_eq!(set_done(t, 0, &it[0].raw, true).unwrap(), "- [x] Milk (2027-01-02)\n- [ ]\tBread\n*\t[X]\tEggs\n");
     }
 
     #[test]
@@ -687,14 +756,14 @@ mod tests {
         assert_eq!(file_stem(" Run my first 10k. "), "Run my first 10k");
         assert_eq!(file_stem("con"), "Goal con");
         let d = Path::new("C:/data");
-        assert!(list_path(d, "goals/../x.md").is_err());
-        assert!(list_path(d, "goals/..\\x.md").is_err());
-        assert!(list_path(d, "goals/a:b.md").is_err());
-        assert!(list_path(d, "goals/.md").is_err());
+        assert!(list_path(d, "projects/../x.md").is_err());
+        assert!(list_path(d, "projects/..\\x.md").is_err());
+        assert!(list_path(d, "projects/a:b.md").is_err());
+        assert!(list_path(d, "projects/.md").is_err());
         assert!(list_path(d, "habits.md").is_err());
-        assert_eq!(list_path(d, "goals/Run 10k.md").unwrap(), d.join("goals").join("Run 10k.md"));
-        assert!(list_path(d, "goals/Run  a  very long hand made name.md").is_ok());
-        assert!(list_path(d, "goals/...md").is_err());
+        assert!(list_path(d, "goals/Run 10k.md").is_err(), "a goal of before is not written any more");
+        assert!(list_path(d, "projects/Run  a  very long hand made name.md").is_ok());
+        assert!(list_path(d, "projects/...md").is_err());
         assert_eq!(list_path(d, "projects/Move house.md").unwrap(), d.join("projects").join("Move house.md"));
         assert_eq!(list_path(d, "work/UX Design.md").unwrap(), d.join("work").join("UX Design.md"));
         for bad in ["projects/../x.md", "projects/archive/x.md", "work/..\\x.md", "work/a:b.md", "projects/.md", "other/x.md", "projects\\x.md", "projectsx/a.md"] {
@@ -742,60 +811,6 @@ mod tests {
     }
 
     #[test]
-    fn goals_create_read_archive() {
-        let d = tmp("goals");
-        let f = create_goal_in(&d, "Run my first 10k", "Health", "2027-02-17").unwrap();
-        assert_eq!(f, "goals/Run my first 10k.md");
-        assert_eq!(create_goal_in(&d, "Run my first 10k", "", "").unwrap(), "goals/Run my first 10k 2.md");
-        assert!(create_goal_in(&d, "?:", "", "").is_err());
-        let p = list_path(&d, &f).unwrap();
-        let t = add_item(&read(&p).unwrap(), "- [ ] Sign up (2026-12-22)", false);
-        fs::write(&p, &t).unwrap();
-        let goals = read_goals_in(&d).unwrap();
-        assert_eq!(goals.len(), 2);
-        let g = &goals[0];
-        assert_eq!((g.title.as_str(), g.area.as_str(), g.by.as_deref()), ("Run my first 10k", "Health", Some("2027-02-17")));
-        assert_eq!(g.steps[0].date.as_deref(), Some("2026-12-22"));
-        assert!(goals.iter().all(|g| g.mtime > 0 && g.mtime == crate::notes::mtime(&d.join(&g.file))), "the page sorts by the time of the file");
-        assert_eq!(archive_goal_in(&d, &f).unwrap(), "goals/archive/Run my first 10k.md");
-        fs::write(d.join("goals/Odd bytes.md"), b"# Caf\xe9\n").unwrap();
-        let (one, two) = (read_goals_in(&d).unwrap(), "goals/Odd bytes.md");
-        assert_eq!(one.len(), 2, "a file that cannot be read stands beside the others");
-        assert!(one.iter().any(|g| g.file == two && g.title == "Odd bytes" && g.area == UNREAD));
-        assert!(edit(&d.join(two), "", |t| Ok(add_item(t, "- [ ] x", false))).is_err(), "and nothing is written over it");
-        fs::remove_file(d.join(two)).unwrap();
-        assert!(d.join("goals/archive/Run my first 10k.md").exists());
-        // An archived name is not reused.
-        assert_eq!(create_goal_in(&d, "Run my first 10k", "", "").unwrap(), "goals/Run my first 10k 3.md");
-        let _ = fs::remove_dir_all(&d);
-    }
-
-    #[test]
-    fn a_goal_gets_a_new_name_area_and_date() {
-        let t = "# Run my frist 10k\n\nArea: Healht\nBy: 2027-02-17\nWhy: to feel well\n\n## Steps\n\n- [x] Buy shoes (2026-12-01)\n- [ ] By: hand\n";
-        let set = |t: &str, title: &str, area: &str, by: &str| set_goal("goals/Run.md", t, title, area, by);
-        assert_eq!(set(t, "Run my  first 10k", "Health", "2027-03-01").unwrap(), t.replace("frist", "first").replace("Healht", "Health").replace("2027-02-17", "2027-03-01"));
-        assert_eq!(set(t, "Run my frist 10k", "Healht", "2027-02-17").unwrap(), t);
-        assert_eq!(set(t, "Run my frist 10k", "", "").unwrap(), t.replace("Area: Healht\nBy: 2027-02-17\n", ""));
-        // Old files: no title and no lines on top. The date goes in, the steps stay.
-        let old = "- [ ] Sign up\n";
-        let g = parse_goal("goals/Run.md", &set(old, "Run", "", "2027-03-01").unwrap());
-        assert_eq!((g.title.as_str(), g.by.as_deref(), g.steps.len()), ("Run", Some("2027-03-01"), 1));
-        assert_eq!(set("# Run\n\nBy: soon\n", "Run", "Health", "2027-03-01").unwrap(), "# Run\n\nBy: soon\nArea: Health\nBy: 2027-03-01\n");
-        assert!(set(t, " ", "", "").is_err() && set(t, "Run", "", "soon").is_err());
-        assert!(set("# Run\n\n## Notes\n\nBy: 2027-03-01\n", "Run", "", "").is_err());
-    }
-
-    #[test]
-    fn a_new_name_brings_no_old_date_along() {
-        // The other computer gave the goal a new date and area. This page still has the old ones, and he changes the name.
-        let t = "# Run\n\nArea: Sport\nBy: 2027-05-01\n";
-        assert_eq!(set_some("goals/Run.md", t, Some("Run 10k"), None, None).unwrap(), t.replace("# Run", "# Run 10k"));
-        assert_eq!(set_some("goals/Run.md", t, None, None, Some("")).unwrap(), "# Run\n\nArea: Sport\n");
-        assert_eq!(set_some("goals/Run.md", t, None, None, None).unwrap(), t);
-    }
-
-    #[test]
     fn habits_in_day_files() {
         assert_eq!(parse_habits("# Habits\n\n- Stretch\n- [ ] Read\n- stretch\n"), vec!["Stretch", "Read"]);
         let t = set_habit("", "Saturday 19 December 2026", "Stretch", true);
@@ -822,6 +837,8 @@ mod tests {
         let t = "# Habits\n\nSome note I wrote\n- Stretch\n- [ ] Read\n- Walk\n";
         assert_eq!(remove_habit(t, "read"), "# Habits\n\nSome note I wrote\n- Stretch\n- Walk\n");
         assert_eq!(remove_habit(t, "Nope"), t);
+        let left = remove_habit(t, "Read"); // Undo puts the line in its old place; the ticks never left the days
+        assert_eq!(crate::recycle::put_back(&left, &crate::recycle::taken(t, &left)).unwrap(), t);
         // Only the habits list is touched, not a same-named line in another section.
         let t = "# Habits\n\n- Read\n\n## Ideas\n\n- Read\n";
         assert_eq!(remove_habit(t, "Read"), "# Habits\n\n\n## Ideas\n\n- Read\n");
@@ -835,12 +852,9 @@ mod tests {
     }
 
     #[test]
-    fn reserved_names_and_archive_scope() {
+    fn reserved_names() {
         for n in ["com5", "COM9", "lpt4", "LPT9", "nul"] { assert!(file_stem(n).starts_with("Goal "), "{n}"); }
         assert_eq!(file_stem("COM10"), "COM10");
-        let d = tmp("archive-scope");
-        write_atomic(&d.join("projects/P.md"), "# P\n").unwrap();
-        assert!(archive_goal_in(&d, "projects/P.md").is_err() && archive_goal_in(&d, "work/P.md").is_err() && d.join("projects/P.md").exists());
     }
 
     #[test]
@@ -871,6 +885,23 @@ mod tests {
     }
 
     #[test]
+    fn a_habit_changes_its_place_and_the_words_between_stay() {
+        let t = "# Habits\n\n- A\n- B\nMorning ones above.\n- C\n";
+        assert_eq!(move_habit(t, "c", "A").unwrap(), "# Habits\n\n- C\n- A\nMorning ones above.\n- B\n");
+        assert_eq!(move_habit(t, "A", "").unwrap(), "# Habits\n\n- B\n- C\nMorning ones above.\n- A\n");
+        assert_eq!(move_habit(t, "A", "C").unwrap(), "# Habits\n\n- B\n- A\nMorning ones above.\n- C\n");
+        assert_eq!(move_habit(t, "B", "B").unwrap(), t);
+        assert!(move_habit(t, "D", "A").is_err() && move_habit(t, "A", "D").is_err());
+    }
+
+    #[test]
+    fn a_session_is_found_by_its_start() {
+        let t = "# Focus\n\n- 2026-12-19 14:00 25m Report\n- 2026-12-19 15:00 5m\n";
+        assert_eq!(focus_at(t, "2026-12-19", "15:00"), Ok(3));
+        assert!(focus_at(t, "2026-12-20", "15:00").is_err());
+    }
+
+    #[test]
     fn focus_lines() {
         let f = parse_focus("# Focus\n\n- 2026-12-19 14:00 25m Pay car tax\n- 2026-12-19 15:00 45m\n- junk line\n- 2026-12-19 25:00 5m x\n");
         assert_eq!(f.len(), 2);
@@ -898,6 +929,11 @@ mod tests {
         let t = render_year(hand, 2026, &Year { word: "Bold".into(), note: "new".into() });
         assert!(t.contains("Word: Bold") && t.contains("## Note\n\nnew\n\n## Trips\n\n- Lisbon"), "{t}");
         assert_eq!(render_year(&t, 2026, &parse_year(&t)), t);
+        // Two notes are read as one, and saved as one: left there, the second would come again with each save.
+        let two = format!("{t}\n## Other\n\nkeep\n\n## Note\n\nFrom the PC\n");
+        let y = parse_year(&two);
+        let new = render_year(&two, 2026, &y);
+        assert!(y.note.contains("From the PC") && parse_year(&new) == y && new.contains("## Other\n\nkeep") && new.matches("## Note").count() == 1, "{new}");
     }
 
     #[test]
@@ -921,4 +957,34 @@ mod tests {
         assert!(read(&p).unwrap().contains("hand edit"));
         let _ = fs::remove_dir_all(p.parent().unwrap());
     }
+}
+
+/// For fuzz.rs: what this module does with the text of a file.
+#[cfg(test)]
+pub(crate) fn shake(g: &mut crate::fuzz::Gen, t: &str) {
+    let (w, x, d) = (g.word(), g.word(), g.day());
+    let (n, raw) = g.line(t);
+    g.run("parse_items", || { parse_items(t, true); parse_items(t, false); });
+    g.edit("set_done", t, 1, || set_done(t, n, &raw, true));
+    g.edit("set_item", t, 1, || set_item(t, n, &raw, &w, &d));
+    g.edit("remove_line", t, 1, || remove_line(t, n, &raw));
+    g.edit("add_item", t, 0, || Ok(add_item(t, "- [ ] new", true)));
+    g.run("file_stem", || drop(file_stem(&w)));
+    g.run("habits", || { parse_habits(t); day_habits(t); });
+    g.edit("add_habit", t, 0, || add_habit(t, &habit_name(&w)?));
+    let own = habit_lines(t).first().map_or(w.clone(), |h| h.1.clone());
+    g.edit("remove_habit", t, t.lines().count(), || Ok(remove_habit(t, &own)));
+    if let Ok(h) = habit_name(&x) { g.edit("set_habit", t, 1, || Ok(set_habit(t, "Title", &h, true))); g.edit("set_habit off", t, 1, || Ok(set_habit(t, "Title", &h, false))); }
+    g.edit("set_log", t, 1, || Ok(set_log(t, "Title", DONE, &w, true)));
+    g.run("look", || drop(look(t)));
+    g.run("parse_focus", || drop(parse_focus(t)));
+    g.edit("add_focus", t, 1, || Ok(add_focus(t, &focus_line("2026-12-20", "10:00", u32::MAX, &w)?)));
+    g.run("focus_line", || drop(focus_line(&d, &w, 1, &x)));
+    let y = g.run("parse_year", || parse_year(t)).unwrap_or_default();
+    let again = g.run("render_year", || render_year(t, 2026, &y)).unwrap_or_default();
+    let z = parse_year(&again);
+    g.same("render_year word", &z.word, &y.word);
+    g.same("render_year note", &z.note, &y.note);
+    let r = g.run("item_line", || item_line(&w, Some(&d), true));
+    if let Some(Ok(l)) = r { g.run("its line", || drop(parse_items(&l, true))); }
 }

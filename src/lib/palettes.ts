@@ -26,8 +26,3 @@ export const ids: readonly string[] = ALL.map((t) => t.id);
 export const label = (id: string) => ALL.find((t) => t.id === id)?.label ?? id;
 /** The ten, and the ones of `mine` that left the list: the palette in use never goes from under you. */
 export const choices = (...mine: string[]) => ALL.filter((t) => PALETTES.includes(t as never) || mine.includes(t.id));
-/** The ticked palettes, for the timer and for a new one at each start. One that left the list does not come by itself; none left means all of them. */
-export const poolOf = (stored: string): PaletteId[] => {
-  const now = PALETTES.map((p) => p.id), kept = now.filter((i) => stored.split(",").includes(i));
-  return kept.length ? kept : now;
-};

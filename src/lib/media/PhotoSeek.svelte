@@ -3,6 +3,7 @@
   import { url } from "$lib/media/library";
   import Face from "$lib/people/Face.svelte";
   import { pop } from "$lib/ui/pop";
+  import { room } from "$lib/ui/room";
   import SearchField from "./SearchField.svelte";
 
   let { q = $bindable(""), people, things, dates }: { q: string; people: { name: string; face: string }[]; things: { name: string; src: string }[]; dates: string[] } = $props();
@@ -21,7 +22,7 @@
   <SearchField bind:q hint="Thing, person or month" label="Search photos" />
   {#if open}
     <!-- A press beside a button keeps the panel: the field stays the one in use. -->
-    <div class="float panel nobar" data-tell="People, things and months to look for in your photos." transition:pop onpointerdown={(e) => { if (!(e.target as Element).closest("button")) e.preventDefault(); }} onmousedown={(e) => e.preventDefault()}>
+    <div class="float panel nobar" use:room transition:pop onpointerdown={(e) => { if (!(e.target as Element).closest("button")) e.preventDefault(); }} onmousedown={(e) => e.preventDefault()}>
       {#if people.length}
         <p>People</p>
         <div class="faces">{#each people.slice(0, 8) as p (p.name)}<button onclick={() => pick(p.name)}><Face face={p.face} name={p.name} size={60} /><span>{p.name}</span></button>{/each}</div>

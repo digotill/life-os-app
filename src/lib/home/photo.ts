@@ -1,5 +1,4 @@
-// A photo for the closet or for Shopping, made small enough before it is sent: a phone photo is 3 to 15 MB, a card shows it 460 pixels wide.
-import { addClosetPhoto } from "./home";
+// A photo for Shopping, made small enough before it is sent: a phone photo is 3 to 15 MB, a card shows it 460 pixels wide.
 import { fitIn } from "./home-logic";
 
 const SIDE = 1600, LARGE = 1024 * 1024;
@@ -21,8 +20,8 @@ async function shrunk(f: File): Promise<File> {
 }
 
 /** Saves a chosen photo and gives its file name, or "" for none. Do it first, so a line never points at a missing file.
-    `keep` is where it goes: the closet, or the pictures of Shopping. */
-export async function keepPhoto(f: File | null, keep = addClosetPhoto): Promise<string> {
+    `keep` is where it goes. */
+export async function keepPhoto(f: File | null, keep: (name: string, data: string) => Promise<string>): Promise<string> {
   if (!f) return "";
   const small = await shrunk(f);
   const data = await new Promise<string>((ok, no) => {

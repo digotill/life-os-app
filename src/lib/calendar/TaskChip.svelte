@@ -1,4 +1,4 @@
-<!-- A dated to-do, goal step or project task in a calendar view: an outlined chip with a round tick, apart from events.
+<!-- A dated to-do or project task in a calendar view: an outlined chip with a round tick, apart from events.
      The tick works right here, and a ticked one stays until the lists are read again, so a wrong press can be taken back.
      The words open its card; with `onpull` they can be dragged into the hours. -->
 <script lang="ts">

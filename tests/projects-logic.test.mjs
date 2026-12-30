@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  num, money, spent, left, days, status, kindOf, withKind, areaOf, dueOf, nextDate, groupsOf, coloursOf, colourName, freshColour, keyed, soon, above, COLOURS, listsOf, badgeOf, nextUp, upNext, dueSays, rowOf, MAIN,
+  num, money, spent, left, days, status, kindOf, withKind, areaOf, dueOf, nextDate, groupsOf, coloursOf, colourName, freshColour, keyed, soon, above, COLOURS, listsOf, ends, nextUp, upNext, dueSays, rowOf, MAIN,
 } from "../src/lib/projects/logic.ts";
 
 let line = 0;
@@ -100,40 +100,34 @@ test("due in the next 7 days, over all groups", () => {
   assert.deepEqual(soon([], today), []);
 });
 
-const goal = (title, steps, by = null) => ({ file: `goals/${title}.md`, title, area: "", by, steps });
-
-test("the page has the main list first, then the projects, then the goals", () => {
-  const all = listsOf([it("Call mum")], [goal("Done", [it("a", null, true)], "2026-12-20"), goal("No date", [it("b")]), goal("Run", [it("c")], "2027-02-06")], [e("Hall", [it("paint")])], [e("UX", [], {}, "work")]);
-  assert.deepEqual(all.map((g) => [g.is, g.id, g.closed]), [["main", MAIN, false], ["project", "Hall", false], ["project", "UX", false], ["goal", "goals/Run.md", false], ["goal", "goals/No date.md", false], ["goal", "goals/Done.md", true]]);
-  assert.equal(all[3].due, "2027-02-06");
-  const two = [goal("Run", [it("c", null, true)], "2027-02-06"), goal("Sea", [it("d")], "2027-05-01")], ids = (...a) => listsOf([], two, [], [], ...a).slice(1).map((g) => g.title);
-  assert.deepEqual([ids(), ids("goals/Run.md")], [["Sea", "Run"], ["Run", "Sea"]], "a goal that is reached now keeps its place");
-  // By last use: what was used last has the lowest number, a goal that is done still stands last.
-  const at = (...order) => (id) => order.indexOf(id), used = (place, aim) => listsOf([], [goal("Done", [it("a", null, true)]), goal("Run", [it("c")], "2027-02-06"), goal("Sea", [it("d")], "2027-05-01")], [e("Hall"), e("Attic"), e("Zoo")], [], "", place, aim).slice(1).map((g) => g.title);
-  assert.deepEqual(used(at("Zoo", "Hall", "Attic"), at("goals/Done.md", "goals/Sea.md", "goals/Run.md")), ["Zoo", "Hall", "Attic", "Sea", "Run", "Done"]);
-  assert.deepEqual(used(at("Zoo", "Hall", "Attic")), ["Zoo", "Hall", "Attic", "Run", "Sea", "Done"], "the goals by their date");
+test("the page has the main list first, then the projects", () => {
+  const all = listsOf([it("Call mum")], [e("Hall", [it("paint")])], [e("UX", [], {}, "work")]);
+  assert.deepEqual(all.map((g) => [g.is, g.id, g.closed]), [["main", MAIN, false], ["project", "Hall", false], ["project", "UX", false]]);
+  // By last use: what was used last has the lowest number.
+  const at = (...order) => (id) => order.indexOf(id);
+  assert.deepEqual(listsOf([], [e("Hall"), e("Attic"), e("Zoo")], [], at("Zoo", "Hall", "Attic")).slice(1).map((g) => g.title), ["Zoo", "Hall", "Attic"]);
 });
 
-test("a goal shows the badge of what is done", () => {
-  const badge = (done, of, by) => badgeOf(listsOf([], [goal("G", Array.from({ length: of }, (_, i) => it(`${i}`, null, i < done)), by)], [], [])[1], "2026-12-23");
-  assert.deepEqual([badge(0, 4), badge(1, 4), badge(2, 4), badge(4, 4), badge(4, 4, "2027-01-01"), badge(4, 4, "2026-12-01"), badge(0, 0)], ["", "first-step", "half-way", "goal-done", "early", "goal-done", ""]);
+test("a project with every task ticked is not due, one without tasks still is", () => {
+  const due = { due: "2026-12-20" }, list = [e("Done", [it("a", null, true)], due), e("Half", [it("a", null, true), it("b")], due), e("New", [], due), e("Said", [], { ...due, status: "Done" }), e("No day", [it("a")])];
+  assert.deepEqual(ends(list), [{ title: "Half", by: "2026-12-20" }, { title: "New", by: "2026-12-20" }]);
+  assert.deepEqual(soon(listsOf([], list, []), "2026-12-23").map((x) => x.name), ["Half", "New"]);
 });
 
-test("the next task is the one due first, else the first of the main list, a goal, a project", () => {
+test("the next task is the one due first, else the first of the main list, then a project", () => {
   const today = "2026-12-23", next = (...a) => nextUp(listsOf(...a), today)?.key;
-  assert.equal(next([it("later", "2027-03-01")], [goal("G", [it("late", "2026-12-20")])], [], []), "goals/G.md|late|1");
-  assert.equal(next([it("done", null, true), it("open")], [goal("G", [it("step")])], [], []), `${MAIN}|open|1`);
-  assert.equal(next([], [goal("G", [it("step")])], [e("P", [it("task")])], []), "goals/G.md|step|1");
-  assert.equal(next([], [], [e("P", [it("task")])], []), "P|task|1");
-  assert.equal(next([], [], [], []), undefined);
-  // The whole order, as Focus shows it: by date over all lists, then the main list, goals and projects. A time stands not in the name.
-  const all = upNext(listsOf([it("main"), it("Call mum 18:00", "2026-12-24"), it("ticked", null, true)], [goal("G", [it("step")])], [e("P", [it("task"), it("late", "2026-12-20")])], []), today);
-  assert.deepEqual(all.map((x) => [x.name, x.from, x.date]), [["late", "P", "2026-12-20"], ["Call mum", "Main list", "2026-12-24"], ["main", "Main list", ""], ["step", "G", ""], ["task", "P", ""]]);
+  assert.equal(next([it("later", "2027-03-01")], [e("P", [it("late", "2026-12-20")])], []), "P|late|1");
+  assert.equal(next([it("done", null, true), it("open")], [e("P", [it("task")])], []), `${MAIN}|open|1`);
+  assert.equal(next([], [e("P", [it("task")])], []), "P|task|1");
+  assert.equal(next([], [], []), undefined);
+  // The whole order, as Focus shows it: by date over all lists, then the main list and the projects. A time stands not in the name.
+  const all = upNext(listsOf([it("main"), it("Call mum 18:00", "2026-12-24"), it("ticked", null, true)], [e("P", [it("task"), it("late", "2026-12-20")])], []), today);
+  assert.deepEqual(all.map((x) => [x.name, x.from, x.date]), [["late", "P", "2026-12-20"], ["Call mum", "Main list", "2026-12-24"], ["main", "Main list", ""], ["task", "P", ""]]);
 });
 
 test("a row says its day and its time, not in its words", () => {
   const today = "2026-12-23"; // Wednesday
-  assert.deepEqual(["2026-12-20", "2026-12-23", "2026-12-24", "2026-12-27", "2027-01-04"].map((d) => dueSays(d, today)), ["3 days late", "Today", "Tomorrow", "Sunday", "Mon, 4 Jan 2027"]);
+  assert.deepEqual(["2026-12-20", "2026-12-23", "2026-12-24", "2026-12-27", "2027-01-04"].map((d) => dueSays(d, today)), ["3 days late", "Today", "Tomorrow", "Sunday", "Mon 4 Jan"]);
   assert.deepEqual(rowOf(it("Call mum 18:00", "2026-12-25")), { kind: "", name: "Call mum", time: "18:00" });
   for (const t of ["15:00-15:45", "15:00 - 15:45", "15:00 – 15:45"]) assert.deepEqual(rowOf(it(`Write the essay ${t}`, "2026-12-25")), { kind: "", name: "Write the essay", time: "15:00-15:45" }, t);
   assert.deepEqual(rowOf(it("Exam: Final 9:30", "2026-12-25")), { kind: "Exam", name: "Final", time: "09:30" });

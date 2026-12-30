@@ -73,11 +73,15 @@ export function linesFor(items: { text: string; done: boolean }[], words: string
 
 /** The cards of a wall by column. `gone` is where one that left stood, so it comes back to that place. */
 export type Seats = { cols: string[][]; gone: Record<string, [col: number, at: number]> };
-/** Gives each card its column: the first time in the order of reading, from left to right. After that a card stays in its column, and
-    only what comes or goes changes one: something new stands on top (or at the end) of the column with the fewest cards. */
-export function seats(was: Seats | null, files: string[], cols: number, top: boolean): Seats {
-  if (!was?.cols.some((c) => c.length) || was.cols.length !== cols)
-    return { cols: Array.from({ length: cols }, (_, c) => files.filter((_, i) => i % cols === c)), gone: {} };
+/** Gives each card its column: the first time in their order, each in the column that is the shortest by then. After that a card stays in its
+    column, and only what comes or goes changes one: something new stands on top (or at the end) of the shortest. `tall` is the height of a card. */
+export function seats(was: Seats | null, files: string[], cols: number, top: boolean, tall: (file: string) => number = () => 1): Seats {
+  const shortest = (all: number[]) => all.indexOf(Math.min(...all));
+  if (!was?.cols.some((c) => c.length) || was.cols.length !== cols) {
+    const out: string[][] = Array.from({ length: cols }, () => []), ends = out.map(() => 0);
+    for (const f of files) { const c = shortest(ends); out[c].push(f); ends[c] += tall(f); }
+    return { cols: out, gone: {} };
+  }
   const here = new Set(files), gone = { ...was.gone };
   const out = was.cols.map((col, c) => col.filter((f, i) => { if (!here.has(f)) gone[f] = [c, i]; return here.has(f); }));
   const there = new Set(out.flat());
@@ -86,7 +90,7 @@ export function seats(was: Seats | null, files: string[], cols: number, top: boo
     const back = gone[f];
     delete gone[f];
     if (back) { out[back[0]].splice(back[1], 0, f); continue; }
-    const least = Math.min(...out.map((c) => c.length)), col = out.find((c) => c.length === least)!;
+    const col = out[shortest(out.map((c) => c.reduce((sum, x) => sum + tall(x), 0)))];
     if (top) col.unshift(f); else col.push(f);
   }
   return { cols: out, gone };

@@ -1,22 +1,19 @@
-// The wallpaper behind the pages: which picture, what lies over it, and the glass on it. The settings hold the choice, `trial` what a slider
-// shows before it is let go. While one moves, the filters are live (Paint.svelte). Then all that belongs to the picture is baked into one
-// still picture, so nothing is worked out again while a page scrolls over it.
+// The wallpaper behind the pages: which picture, what lies over it, and the glass on it. The settings hold the choice, `trial` what the
+// slider of the dark edges shows before it is let go. What was once set for a picture (`wall_tune`) still holds. It is baked into one still picture, so nothing is worked out again while a page scrolls over it.
 import { invoke } from "@tauri-apps/api/core";
 import { url } from "$lib/media/library";
 import { prefs, setPref } from "$lib/prefs.svelte";
 import { onLook, schemeIsDark, theme } from "$lib/theme.svelte";
-import { FRESH, SMALL, clearAs, edgeOf, isFlat, isFresh, tone, toneCss, veil, wallOf, type Look, type Tune } from "./wall-logic";
+import { FRESH, SMALL, clearAs, edgeOf, isFlat, tone, toneCss, veil, wallOf, type Edges, type Look, type Tune } from "./wall-logic";
 
-type Trial = { id?: string; tune?: Tune; edges?: number; clear?: number; kind?: string };
-/** `ticks`: something that was looked up has come, such as the brightness of a picture. `scene`: the slow scene that is tried behind the page.
-    `back`: Overview was opened from the page Wallpapers to see it whole, and shows the way back. */
-export const wall = $state({ trial: {} as Trial, ticks: 0, scene: "", back: false });
+/** `ticks`: something that was looked up has come, such as the brightness of a picture. */
+export const wall = $state({ trial: {} as Partial<Edges>, ticks: 0 });
 
-export const idNow = () => wall.trial.id ?? prefs.background;
-export const kindNow = () => wall.trial.kind ?? prefs.glassKind;
-export const clearNow = () => wall.trial.clear ?? prefs.glassClear;
-export const edgesNow = () => wall.trial.edges ?? prefs.wallEdges;
-export const tuneNow = (id = idNow()): Tune => (id === idNow() && wall.trial.tune) || prefs.wallTune[id] || FRESH;
+export const idNow = () => prefs.background;
+export const kindNow = () => prefs.glassKind;
+export const clearNow = () => prefs.glassClear;
+export const edgesNow = (dark = schemeIsDark()) => { const k = dark ? "dark" : "light"; return wall.trial[k] ?? prefs.wallEdges[k]; };
+export const tuneNow = (id = idNow()): Tune => prefs.wallTune[id] ?? FRESH;
 
 /** The file of a wallpaper in one look. Your own picture is the same in both. "" when there is none. */
 export const fileOf = (id: string, dark: boolean) => (isFlat(id) ? "" : id === "own" ? (prefs.wallOwn ? url(prefs.wallOwn) : "") : `/wall/${id}-${dark ? "d" : "l"}.webp`);
@@ -58,11 +55,9 @@ function sums(id: string, dark: boolean): [number, number, number] {
   if (held[key]) return held[key];
   if (!look || look instanceof Promise) { void lookUp(id, dark); return Object.entries(held).find(([k]) => k.startsWith(lookKey(id, dark) + " "))?.[1] ?? [1, 0, 0.3]; }
   const { slope, up } = tone(t, look.mid), all: [number, number, number] = [slope, up, veil(look, dark, { slope, up })];
-  if (!wall.trial.tune) { // a slider on its way asks for many that nobody needs again
-    held[key] = all;
-    held = Object.fromEntries(Object.entries(held).slice(-24));
-    try { localStorage.setItem(KEY, JSON.stringify(held)); } catch {}
-  }
+  held[key] = all;
+  held = Object.fromEntries(Object.entries(held).slice(-24));
+  try { localStorage.setItem(KEY, JSON.stringify(held)); } catch {}
   return all;
 }
 
@@ -78,7 +73,7 @@ export function shown(dark = schemeIsDark()): Shown | undefined {
   wall.ticks;
   const id = idNow(), src = fileOf(id, dark);
   if (!src) return undefined;
-  const [slope, up, v] = sums(id, dark), filter = toneCss({ slope, up }), light = lightOf(id, dark, tuneNow(id).shine), over = { veil: v, edges: edgeOf(edgesNow(), dark) };
+  const [slope, up, v] = sums(id, dark), filter = toneCss({ slope, up }), light = lightOf(id, dark, tuneNow(id).shine), over = { veil: v, edges: edgeOf(edgesNow(dark), dark) };
   const done = baked.get(keyOf(src, filter, light));
   return done ? { src: done, filter: "", glow: "", hot: false, shine: 0, ...over } : { src, filter, ...light, ...over };
 }
@@ -127,14 +122,14 @@ export async function bake(s: Shown, dark: boolean) {
 
 const ready = new Map<string, Promise<unknown>>();
 /** Loads and decodes the picture of a wallpaper in one look, and knows its veil. A change that starts before that blinks. */
-export function prepare(dark: boolean, id = idNow()): Promise<unknown> {
+export function prepare(dark: boolean, id = idNow(), most = 900): Promise<unknown> {
   const src = fileOf(id, dark);
   if (!src) return Promise.resolve();
   const all = [id === idNow() ? (shown(dark)?.src ?? src) : src, ...(wallOf(id).lit ? [`/wall/${id}-m.webp`] : [])];
   // The images are held for a while: a decoded picture that nobody holds is thrown away.
   const p = Promise.all([lookUp(id, dark), ...all.map((s) => load(s).catch(() => undefined))]);
   ready.set(src, p); setTimeout(() => ready.get(src) === p && ready.delete(src), 5000);
-  return Promise.race([p, new Promise((r) => setTimeout(r, 900))]); // a press never waits longer than this
+  return Promise.race([p, new Promise((r) => setTimeout(r, most))]); // a press never waits longer than this
 }
 onLook((dark) => prepare(dark));
 
@@ -145,18 +140,10 @@ export function dress() {
   el.dataset.look = kindNow();
   el.dataset.font = prefs.font;
   el.toggleAttribute("data-bare-words", !prefs.wordGlow);
-  el.toggleAttribute("data-film", !!wall.scene);
   el.style.setProperty("--clear", clearAs(clearNow()));
 }
 
 // ---- The choices
-
-/** One wallpaper keeps its own values. Fresh ones leave no line in the file. */
-export function keepTune(id: string, t: Tune) {
-  const all = { ...prefs.wallTune };
-  if (isFresh(t)) delete all[id]; else all[id] = t;
-  return setPref("wallTune", all);
-}
 
 const LONG = 2880, HIGH = 1800;
 /** Makes the picture in use from any picture or film: as large as the screen, its middle, as a JPEG on this PC. A film gives one still frame:

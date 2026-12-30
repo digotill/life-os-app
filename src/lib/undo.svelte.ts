@@ -1,8 +1,9 @@
 // Undo for deletes: a delete that went to the bin offers its key here for 10 seconds.
+import { onPhone } from "$lib/phone";
 import { invoke } from "@tauri-apps/api/core";
 import { waiting } from "$lib/undo-wait";
 
-export const undo = $state({ key: "", keys: [] as string[], what: "", n: 0, problem: "", verb: "Deleted", back: undefined as undefined | (() => Promise<unknown>) });
+export const undo = $state({ key: "", keys: [] as string[], what: "", n: 0, /** the `n` that the one field shows itself (shell/Search.svelte): the bar waits */ held: -1, problem: "", verb: "Deleted", back: undefined as undefined | (() => Promise<unknown>) });
 
 const after = waiting();
 
@@ -38,7 +39,10 @@ export async function takeBack() {
   after.drop();
   const fails: string[] = [];
   if (undo.back) await undo.back().catch((e) => fails.push(String(e)));
-  for (const k of keys) await invoke("bin_restore", { kept: k }).catch((e) => fails.push(String(e)));
+  // Many go back with one write of the bin's log. A phone may not ask for that: one by one there.
+  const stay = keys.length > 20 && !onPhone() ? await invoke<number>("bin_restore_many", { kept: keys }).catch(() => -1) : -1;
+  if (stay > 0) fails.push(`${stay} of ${keys.length} could not go back. They are still in the bin.`);
+  if (stay < 0) for (const k of keys) await invoke("bin_restore", { kept: k }).catch((e) => fails.push(String(e)));
   window.dispatchEvent(new Event("focus"));
   if (fails.length) undo.problem = fails[0];
 }

@@ -1,13 +1,13 @@
 <!-- One list of the page: the main list, a project or a class. Its head folds it (the arrow says which way), under it the tasks, ready to tick, open and move. -->
 <script lang="ts">
   import Art from "$lib/art/Art.svelte";
-  import { near } from "$lib/media/near";
   import { phone } from "$lib/phone";
   import { onBack } from "$lib/ui/back";
   import Roll from "$lib/overview/Roll.svelte";
   import Ring from "$lib/viz/Ring.svelte";
   import { fmtDate } from "$lib/fmt";
   import { parse } from "$lib/plan-logic";
+  import Lots from "$lib/ui/Lots.svelte";
   import Unfold from "$lib/ui/Unfold.svelte";
   import ProjectForm from "./ProjectForm.svelte";
   import Task from "./Task.svelte";
@@ -18,7 +18,6 @@
   let { desk, g, built, onadd }: { desk: Desk; g: Group; built: boolean; onadd: (id: string) => void } = $props(); // `built`: its rows are wanted now
 
   const rows = $derived(desk.rows(g));
-  const most = $derived(desk.most.get(g.id) ?? (built ? 60 : 0)); // a long list is built as far as it is scrolled
   const tall = $derived(phone.current ? 62 : 44);
   const todo = $derived(g.items.length - g.done);
   const shut = $derived(desk.folded.has(g.id));
@@ -26,16 +25,17 @@
   const under = $derived(desk.spot?.id === g.id);
   const facts = $derived([
     g.area, g.due ? `By ${fmtDate(parse(g.due), { day: "numeric", month: "short", year: "numeric" })}${g.closed ? "" : `, ${left(g.due, desk.today)}`}` : "",
-    g.closed ? "Done" : status(g.e) === "On hold" ? "On hold" : "", g.e.fields.details ?? "", spent(g.e),
+    ["Done", "On hold"].find((s) => s === status(g.e)) ?? "", g.e.fields.details ?? "", spent(g.e),
   ].filter(Boolean).join(" · "));
 
-  let old = $state(60); // done tasks that are built
+  // A row that is being changed stays, however far it is scrolled: its words are only there.
+  const wanted = $derived([desk.want, desk.editing, desk.asked?.key, desk.landing, desk.held].filter(Boolean).map((k) => rows.open.findIndex((r) => r.key === k)));
   const take = () => { const f = desk.from; desk.from = null; return f; };
   const stop = () => { desk.editing = ""; };
   $effect(() => (phone.current && changing ? onBack(stop) : undefined)); // Android's Back closes the form first
 </script>
 
-<section class="group" data-tell="One list; press a line to open it, tick it when done." data-group={g.id} data-glide class:over={under && (shut || g.is === "main")} aria-label={g.title} style:--pc={g.colour}>
+<section class="group" data-group={g.id} data-glide class:over={under && (shut || g.is === "main")} aria-label={g.title} style:--pc={g.colour}>
   <header>
     <h2>
       <button class="fold" data-stays aria-expanded={!shut} onclick={() => desk.fold(g.id)}>
@@ -56,20 +56,20 @@
   <Unfold open={!shut}>
     <div class="body">
       {#if facts}<p class="note">{facts}</p>{/if}
-      {#each rows.open.slice(0, most) as r (r.key)}
-        <div class="task" data-task={r.key} data-glide class:held={desk.held === r.key} class:landing={desk.landing === r.key} in:arrive={{ from: take, still: desk.landing === r.key }}>
-          <Task {desk} {g} id={r.key} it={r.it} />
-        </div>
-      {/each}
-      {#if rows.open.length > most}{#key most}<div style:height="{(rows.open.length - most) * tall}px" use:near={() => desk.most.set(g.id, most + 200)}></div>{/key}{/if}
+      <Lots list={rows.open} key={(r) => r.key} {tall} first={built} want={wanted}>
+        {#snippet row(r, i)}
+          <div class="task" data-task={r.key} data-at={i} data-glide class:held={desk.held === r.key} class:landing={desk.landing === r.key} in:arrive={{ from: take, still: desk.landing === r.key }}>
+            <Task {desk} {g} id={r.key} it={r.it} />
+          </div>
+        {/snippet}
+      </Lots>
       {#if g.id === MAIN && !rows.open.length}<div class="empty"><Art name="empty/todo" width={150} /><p>Nothing to do. Type a line in the field above.</p></div>{/if}
       <div class="foot" data-glide>
-        {#if rows.done.length}<button class="more" aria-expanded={desk.all.has(g.id)} onclick={() => { old = 60; if (!desk.all.delete(g.id)) desk.all.add(g.id); }}>{desk.all.has(g.id) ? "Hide" : ""} {rows.done.length} done</button>{/if}
+        {#if rows.done.length}<button class="more" aria-expanded={desk.all.has(g.id)} onclick={() => { if (!desk.all.delete(g.id)) desk.all.add(g.id); }}>{desk.all.has(g.id) ? "Hide" : ""} {rows.done.length} done</button>{/if}
         {#if g.is !== "main"}<button class="more" onclick={() => onadd(g.id)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>Add here</button>{/if}
       </div>
       {#if desk.all.has(g.id)}
-        <div class="old">{#each rows.done.slice(0, old) as r (r.key)}<div data-task={r.key}><Task {desk} {g} id={r.key} it={r.it} /></div>{/each}</div>
-        {#if rows.done.length > old}{#key old}<div style:height="{(rows.done.length - old) * tall}px" use:near={() => (old += 200)}></div>{/key}{/if}
+        <div class="old"><Lots list={rows.done} key={(r) => r.key} {tall} want={desk.editing ? [rows.done.findIndex((r) => r.key === desk.editing)] : []}>{#snippet row(r)}<div data-task={r.key}><Task {desk} {g} id={r.key} it={r.it} /></div>{/snippet}</Lots></div>
       {/if}
     </div>
   </Unfold>
@@ -79,6 +79,7 @@
 <style>
   .group { position: relative; padding: 6px 0 8px; border-bottom: 1px solid var(--card-line); scroll-margin-top: calc(var(--top) + 76px); --viz: oklch(from var(--pc) min(l, 0.6) c h); --viz-track: color-mix(in oklab, var(--viz) 28%, transparent); }
   :global([data-scheme="dark"]) .group { --viz: oklch(from var(--pc) max(l, 0.7) c h); }
+  :global(html[data-bg="pic"] .pane.bare) > .group:last-child { border-bottom-color: transparent; } /* the pane ends there */
   .group::after { content: ""; position: absolute; inset: 2px -14px; border-radius: 16px; border: 2px solid var(--viz); opacity: 0; pointer-events: none; transition: opacity 150ms var(--ease-out); }
   .over::after { opacity: 1; }
   .group:global(.flash)::after { animation: flash 1.4s var(--ease-out); }

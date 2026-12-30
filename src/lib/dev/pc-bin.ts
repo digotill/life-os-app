@@ -1,6 +1,6 @@
 // Dev only: a made-up Recycle Bin for PC > Bin, with the shapes of src-tauri/src/pc/bin.rs. The bin of Life OS beside it is that of
 // mock.ts. localStorage "mock.bin": "few" (three things), "empty", "broken" (no disk lets us in), "many" (20,000), "odd" (a disk that
-// does not answer, and notes that cannot be read), "stuck" (nothing goes back). Without it 230 things, and three that are private.
+// does not answer, and notes that cannot be read), "stuck" (nothing goes back, and one thing stays when it is emptied). Without it 230 things, and three that are private.
 import type { Back, Peek, Thing } from "../pc/bin-logic";
 
 const how = globalThis.localStorage?.getItem("mock.bin") ?? "";
@@ -42,6 +42,8 @@ export const windows = (seen: string) => {
   return { stamp, things: seen === stamp ? null : list, odd: how === "odd" ? 2 : 0, shut: hidden.length, failed: how === "odd" ? ["The bin of D: cannot be read. The device is not ready."] : [] };
 };
 export const secret = () => hidden;
+/** False when something stays. */
+export function empty() { list = how === "stuck" ? list.slice(0, 1) : []; hidden = []; changes++; return how !== "stuck"; }
 export function peek(k: string, open: boolean, life: Life): Peek {
   const t = [...list, ...(open ? hidden : []), ...life.list()].find((x) => x.key === k);
   if (!t) throw "It is not in the bin any more.";

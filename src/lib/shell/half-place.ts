@@ -11,7 +11,7 @@ import { asked } from "./here.ts";
 /** `x` and `y`: its corner in the window. `z`: its scale. `w` and `h`: how large it is to its page. */
 export type Half = { x: number; y: number; z: number; w: number; h: number };
 /** What takes the whole window, over both halves. The same list stands in split.css. */
-const WHOLE = ".view, .reader, .cook, .pf, .film, .clipedit";
+const WHOLE = ".view, .reader, .pf, .film, .clipedit, .hands";
 
 /** Something covers the whole window: no key may change the pages below it. */
 export const covered = () => !!document.querySelector(`.layers > :is(${WHOLE})`);

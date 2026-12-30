@@ -26,19 +26,20 @@
   let busy = $state(false), done = $state(0), all = $state(0), over = $state(false);
   let got = $state.raw<Added>(), into = $state(""), hidden = $state(false), problem = $state("");
   let ask = $state.raw<Put[]>(); // the ones to date, while that list is open
+  let forAll = $state(""); // the day that all of them got
   let run = 0; // a press that is over: what it still brings does not count
   let locks = 0; // how often the private part was locked
   const ROWS = 60; // more at once would only be slow: the field on top dates them all
 
-  export async function pick() {
+  export async function pick(folders = false) {
     if (busy) return;
     const to = { album, secret, locks }; // as it is now: behind the picker the page may lock or change
-    try { const paths = await photosAddPick(); if (paths.length) await add(paths, to); } catch (e) { got = NOTHING; problem = String(e); }
+    try { const paths = await photosAddPick(folders); if (paths.length) await add(paths, to); } catch (e) { got = NOTHING; problem = String(e); }
   }
   async function add(paths: string[], to = { album, secret, locks }) {
     if (busy) return;
     const n = ++run;
-    done = all = 0; got = undefined; ask = undefined; problem = ""; hidden = to.secret; into = to.secret ? "" : to.album;
+    done = all = 0; forAll = ""; got = undefined; ask = undefined; problem = ""; hidden = to.secret; into = to.secret ? "" : to.album;
     if (to.secret && to.locks !== locks) { got = NOTHING; problem = "It locked meanwhile. Nothing was added."; return; }
     busy = true;
     try {
@@ -106,20 +107,21 @@
 {/if}
 
 {#if busy || got}
-  <div class="line float" data-still style:--n={+!!undo.key + +high} data-tell="Photos that come in, sorted by the day they were taken." transition:rise>
+  <div class="line float" data-still style:--n={+!!undo.key + +high} transition:rise>
     {#if busy}
       <p role="status">{all ? `Adding ${Math.min(done + 1, all).toLocaleString("en-GB")} of ${all.toLocaleString("en-GB")}` : "Looking for photos"}</p>
       <button class="btn sm" onclick={stop}>Stop</button>
     {:else if got}
       <div class="words">
         {#if !problem || got.files.length}<p role="status">{addedSays(got, prettyDay, into)}</p>{/if}
+        {#if got.files.length}<p class="soft">Your originals stay where they are.</p>{/if}
         {#if got.both}<p class="soft">{bothSays(got.both)}</p>{/if}
         {#if unsure}<p class="soft">{unsure}</p>{/if}
         {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
       </div>
       {#if ask}
         <div class="days scrolls">
-          {#if ask.length > 1}<label class="one all"><span>One day for all</span><input class="field" data-date use:dateField={["", (v) => date(ask!, v)]} aria-label="One day for all" /></label>{/if}
+          {#if ask.length > 1}<label class="one all"><span>One day for all</span><input class="field" data-date use:dateField={[forAll, (v) => date(ask!, (forAll = v && pastDay(v)))]} aria-label="One day for all" /></label>{/if}
           {#each ask.slice(0, ROWS) as f, i (i)}
             <label class="one"><span class="pic"><Thumb fill src={pic(f.path)} /></span><span class="nm">{nameOf(f.path)}</span><input class="field" data-date use:dateField={[f.day, (v) => date([f], v)]} aria-label="Day of {nameOf(f.path)}" /></label>
           {/each}

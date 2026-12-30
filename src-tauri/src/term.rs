@@ -44,7 +44,7 @@ impl App {
 
 /// The folder is one of the chosen ones, it is there, and neither way to write it leads under `01_Personal`.
 fn allowed(folder: &str, chosen: &[String], data: &Path) -> R<PathBuf> {
-    if !chosen.iter().any(|f| f == folder) { return Err("Choose that folder under Set up first.".into()); }
+    if !chosen.iter().any(|f| f == folder) { return Err("Choose that folder in Jarvis, Settings first.".into()); }
     crate::make::open::fits(folder, data)?;
     let p = PathBuf::from(folder);
     if !p.is_dir() { return Err(format!("That folder is not there any more: {folder}")); }
@@ -214,7 +214,7 @@ mod tests {
         let s = |p: &Path| p.to_string_lossy().into_owned();
         let (data, chosen) = (base.join("01_Personal").join("Life OS"), [s(&code), s(&private), s(&base.join("gone"))]);
         assert!(allowed(&chosen[0], &chosen, &data).is_ok());
-        assert!(allowed(&chosen[0], &[], &data).unwrap_err().contains("Set up"), "not chosen");
+        assert!(allowed(&chosen[0], &[], &data).unwrap_err().contains("Settings"), "not chosen");
         assert!(allowed(&chosen[1], &chosen, &data).unwrap_err().contains("01_Personal"));
         assert!(allowed(&chosen[2], &chosen, &data).unwrap_err().contains("not there"));
         let _ = std::fs::remove_dir_all(&base);

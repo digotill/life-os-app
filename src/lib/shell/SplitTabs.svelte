@@ -11,15 +11,11 @@
   // The menu itself starts 10 px from the top. The rows stand around the line of the window's buttons, or under the top bar.
   const y = $derived(top ? 54 + 10 * z : 20 - 20 * z);
 
-  // While the line moves a row keeps the width it had, and only its place and its scale change, as for the pages: nothing is laid out.
-  // What sticks out over the other half is cut off. Not a state: it is read right after it is written.
-  const stood: Partial<Record<Side, { w: number; end: number }>> = {};
+  // While the line moves a row follows it in each frame: these few names are laid out anew, the pages are not.
+  // What lies under the other half, on its way out, is cut off.
   function rowAt(s: Side, p: Place) {
-    const end = endOf(p, s, split.room, split.corner), foot = p.x + p.w * p.z - end; // where the last tab ends
-    const own = split.held && stood[s] ? stood[s] : (stood[s] = { w: (p.w * p.z) / z, end: end / z });
-    const x = foot - (own.w - own.end) * z, under = (p.under * p.z) / z;
-    const l = (p.x - x) / z + (s === "right" ? under : 0), r = own.end - end / z + (s === "left" ? under : 0);
-    return { ...own, x, cut: l > 1 || r > 1 ? `inset(-20px ${r > 1 ? r : -20}px -20px ${l > 1 ? l : -20}px)` : undefined };
+    const end = endOf(p, s, split.room, split.corner), w = (p.w * p.z) / z, under = (p.under * p.z) / z;
+    return { w, end: end / z, x: p.x + p.w * p.z - end - (w - end / z) * z, cut: under > 1 ? `inset(-20px ${s === "left" ? under : -20}px -20px ${s === "right" ? under : -20}px)` : undefined };
   }
 </script>
 

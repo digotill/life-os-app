@@ -8,7 +8,6 @@
   import { tripDays } from "$lib/life/life-logic";
   import { pageOn } from "$lib/overview/overview";
   import { ticketFor } from "$lib/overview/morning-logic";
-  import { morning } from "$lib/overview/morning-state.svelte";
   import { remember } from "$lib/remember";
   import { iso } from "$lib/today";
   import Skeleton from "$lib/ui/Skeleton.svelte";
@@ -19,7 +18,7 @@
   const KEY = "countdown.shown", had = localStorage.getItem(KEY) !== null; // a ticket last time: its place is kept, so nothing below moves
   let today = $state(iso(new Date()));
   $effect(() => {
-    const load = () => { today = iso(new Date()); (pageOn("/plan/travel") ? trips() : Promise.resolve([])).then((t) => (list = t), () => {}).finally(() => (read = true)); };
+    const load = () => { today = iso(new Date()); (pageOn("/travel") ? trips() : Promise.resolve([])).then((t) => (list = t), () => {}).finally(() => (read = true)); };
     load();
     window.addEventListener("focus", load);
     return () => window.removeEventListener("focus", load);
@@ -39,7 +38,7 @@
   const gone = $derived(!!on && (off || step === 3));
   let el = $state<HTMLElement>();
   $effect(() => {
-    if (!id || off || !el || morning.open) { step = 0; return; }
+    if (!id || off || !el) { step = 0; return; }
     if (fell === id) return;
     const me = id, waits: ReturnType<typeof setTimeout>[] = [];
     // The first look: the ticket is in the window, and the window is in front.
@@ -62,8 +61,8 @@
 </script>
 
 {#if t}
-  <a class="ticket" bind:this={el} data-tell="The days left until your next trip or big event." href={t.kind === "Trip" ? "/plan/travel" : "/"} onpointermove={lean} onpointerleave={() => (tilt = "")} style:transform={tilt}>
-    <span class="half main" class:gone>
+  <a class="ticket" bind:this={el} href={t.kind === "Trip" ? "/travel" : "/"} onpointermove={lean} onpointerleave={() => (tilt = "")} style:transform={tilt}>
+    <span class="half main" class:gone class:alone={off}>
       <span class="card face">
         <span class="two eyebrow"><span class="a" aria-hidden={gone}>{t.kind === "Trip" ? "Next trip" : "Counting down"}</span>{#if on}<span class="b" aria-hidden={!gone}>You are on it</span>{/if}</span>
         <span class="name serif-i">{mark(t.name).name}</span>
@@ -84,8 +83,8 @@
     {/if}
   </a>
 {:else if had && !read}
-  <div class="ticket" data-tell="The days left until your next trip or big event."><div class="half main"><div class="card face"><Skeleton lines={2} h={60} /></div></div><span class="half stub"><span class="card face"></span></span></div>
-{:else}<i hidden data-tell="The days left until your next trip will stand here."></i>{/if}
+  <div class="ticket"><div class="half main"><div class="card face"><Skeleton lines={2} h={60} /></div></div><span class="half stub"><span class="card face"></span></span></div>
+{/if}
 
 <style>
   .ticket {
@@ -103,6 +102,7 @@
   .face { flex: 1; min-width: 0; padding: 0; box-shadow: none; }
   .face { mask: radial-gradient(circle var(--cut) at var(--at) 0, transparent 96%, #000) top / 100% 51% no-repeat, radial-gradient(circle var(--cut) at var(--at) 100%, transparent 96%, #000) bottom / 100% 50% no-repeat; }
   .main .face { --at: 100%; display: flex; flex-direction: column; justify-content: center; gap: 2px; padding: 16px 24px; border-right: 0; border-radius: 20px 0 0 20px; }
+  .main.alone .face { mask: none; border-right: 1px solid var(--glass-edge, var(--card-line)); border-radius: 20px; } /* with no stub beside it there is no tear: it is a card like the others */
   .stub .face { --at: 0; display: grid; border-left: 2px dashed var(--card-line); border-radius: 0 20px 20px 0; }
   .num { grid-area: 1 / 1; display: flex; flex-direction: column; align-items: center; justify-content: center; min-width: 0; }
   .two { display: grid; }

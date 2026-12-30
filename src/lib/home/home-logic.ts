@@ -1,4 +1,4 @@
-// Pure date maths for Cleaning, and the names of clothes and shops for Shopping. No Tauri or $lib imports, so `npm test` runs it.
+// Pure date maths for what comes back in Self-care, and the names of clothes and shops for Shopping. No Tauri or $lib imports, so `npm test` runs it.
 // @ts-expect-error node needs the .ts extension here and the app build does not allow it
 import { fmtDate } from "../fmt.ts";
 
@@ -6,7 +6,6 @@ import { fmtDate } from "../fmt.ts";
 const parse = (s: string) => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
 const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const plus = (s: string, n: number) => { const d = parse(s); d.setDate(d.getDate() + n); return ymd(d); };
-const monday = (s: string) => plus(s, -((parse(s).getDay() + 6) % 7));
 
 export type JobDates = { last: string | null; days: number };
 
@@ -16,12 +15,6 @@ export const nextDue = (j: JobDates) => (j.last ? plus(j.last, j.days) : null);
 export const isDue = (j: JobDates, today: string) => {
   const n = nextDue(j);
   return n === null || n <= today;
-};
-
-/** Jobs whose last date falls in this week, Monday to today. */
-export const doneThisWeek = (jobs: JobDates[], today: string) => {
-  const mon = monday(today);
-  return jobs.filter((j) => j.last && j.last >= mon && j.last <= today).length;
 };
 
 /** Most overdue first; never done before everything. */
@@ -36,36 +29,20 @@ export function nextText(j: JobDates, today: string) {
   return `next ${fmtDate(parse(n), o)}`;
 }
 
-/** "Next is wipe benches, tomorrow" or "Next is BBQ grill, Tue 29 Dec": a day and a name in capitals keep their letters. */
-export const nextSays = (name: string, day: string) =>
-  `Next is ${/^\p{Lu}(?!\p{Lu})/u.test(name) ? name[0].toLowerCase() + name.slice(1) : name}, ${/^To/.test(day) ? day.toLowerCase() : day}`;
-
-/** How dusty a room is, 0 to 1: the middle of how far each of its jobs is on the way to its next time. A room with a job to do
-    is never less than "a bit dusty". It knows no "late": more than due is the same as due. */
-export function dust(jobs: JobDates[], today: string): number {
-  if (!jobs.length) return 0;
-  const gone = (j: JobDates) => (j.last ? Math.min(1, Math.max(0, Math.round((parse(today).getTime() - parse(j.last).getTime()) / 864e5) / Math.max(1, j.days))) : 1);
-  const mean = jobs.reduce((n, j) => n + gone(j), 0) / jobs.length;
-  return jobs.some((j) => isDue(j, today)) ? Math.max(0.7, mean) : Math.min(0.69, mean);
+/** How a thing stands: "new" when it was never done, "fresh", "soon" in the last quarter of its time, then "due". `part` fills its ring. */
+export function signOf(j: JobDates, today: string): { state: "new" | "fresh" | "soon" | "due"; part: number; says: string } {
+  if (!j.last) return { state: "new", part: 1, says: "not done yet" };
+  const gone = Math.round((parse(today).getTime() - parse(j.last).getTime()) / 864e5) / j.days; // a day of 23 hours is a day too
+  const part = Math.max(0, Math.min(1, gone));
+  if (gone < 1) return { state: gone >= 0.75 && j.days > 4 ? "soon" : "fresh", part, says: nextText(j, today) };
+  return { state: "due", part, says: gone < 1.5 ? "time for it again" : gone < 2.5 ? "a little dusty" : "quite dusty" };
 }
-export const dustWord = (d: number) => (d < 0.35 ? "fresh" : d < 0.7 ? "fine" : d < 0.95 ? "a bit dusty" : "dusty");
 
 /** The size of a picture with its longest side at `most`; a smaller one keeps its own. */
 export function fitIn(width: number, height: number, most: number): { w: number; h: number } {
   const k = Math.min(1, most / Math.max(width, height, 1));
   return { w: Math.max(1, Math.round(width * k)), h: Math.max(1, Math.round(height * k)) };
 }
-
-/** A key for each line of a list: its text, and a number when the same text stands there twice. It does not hold the line
-    number: after a delete every later card would be built again and load its photo again. */
-export function keysOf<T extends { raw: string }>(list: T[]): Map<T, string> {
-  const n = new Map<string, number>();
-  return new Map(list.map((p) => { const k = n.get(p.raw) ?? 0; n.set(p.raw, k + 1); return [p, k ? `${p.raw}\n${k}` : p.raw]; }));
-}
-
-export const CATEGORIES = ["Tops", "Bottoms", "Outerwear", "Shoes", "Accessories"];
-/** The five rack tabs, then any other category already in closet.md ("Dresses", "Other") so no piece is hidden. */
-export const rackTabs = (pieces: { category: string }[]) => [...CATEGORIES, ...new Set(pieces.map((p) => p.category || "Other"))].filter((c, i, a) => a.indexOf(c) === i);
 
 // ---- Links and names ----
 
@@ -86,5 +63,5 @@ const KINDS: [string, RegExp][] = [
   ["shirt", /\b(shirts?|blouses?|polos?)\b/i],
   ["top", /\b(tops?|vests?)\b/i],
 ];
-/** The paper cover for a piece without a picture: its name says what it is, else its category, else a label with its first letter. */
-export const wearKind = (name: string, category: string) => (KINDS.find((k) => k[1].test(name)) ?? KINDS.find((k) => k[1].test(category)))?.[0] ?? "any";
+/** The paper cover for a piece without a picture: its name says what it is, else a label with its first letter. */
+export const wearKind = (name: string) => KINDS.find((k) => k[1].test(name))?.[0] ?? "any";

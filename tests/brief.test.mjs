@@ -3,20 +3,15 @@ process.env.TZ = "Europe/London";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
-import { dueSoon, gymWeek, countdown, doing, bump, pageOf, left, nowNext, comingUp } from "../src/lib/overview/brief.ts";
+import { tomorrowStarts, dueSoon, gymWeek, countdown, doing, bump, pageOf, left, nowNext, comingUp, firstCard } from "../src/lib/overview/brief.ts";
 
 test("due soon keeps open dated items in range, soonest first", () => {
   const t = (text, date, done = false, goal = "") => ({ text, date, done, goal });
   const r = dueSoon(
-    [t("Late", "2026-12-18"), t("Far", "2027-02-01"), t("Done", "2026-12-20", true), t("Step", "2026-12-21", false, "Goal · Run"), t("Undated", null), t("Old", "2026-12-01")],
-    [{ title: "Run a 10k", by: "2026-12-25" }, { title: "No date", by: null }],
+    [t("Late", "2026-12-18"), t("Far", "2027-02-01"), t("Done", "2026-12-20", true), t("Step", "2026-12-21", false, "Project · Run"), t("Undated", null), t("Old", "2026-12-01")],
+    [{ title: "Run a 10k", by: "2026-12-25" }],
     "2026-12-20");
-  assert.deepEqual(r.map((d) => [d.text, d.days, d.href]), [["Late", -2, "/plan/todo"], ["Step", 1, "/plan/goals"], ["Run a 10k", 5, "/plan/goals"]]);
-});
-
-test("a finished goal is not due, one without steps still is", () => {
-  const g = (title, ...done) => ({ title, by: "2026-12-18", steps: done.map((d) => ({ done: d })) });
-  assert.deepEqual(dueSoon([], [g("Finished", true, true), g("Half", true, false), g("New")], "2026-12-20").map((d) => d.text), ["Half", "New"]);
+  assert.deepEqual(r.map((d) => [d.text, d.days, d.href]), [["Late", -2, "/plan/todo"], ["Step", 1, "/plan/projects"], ["Run a 10k", 5, "/plan/projects"]]);
 });
 
 test("a day with two workouts shows both", () => {
@@ -68,11 +63,29 @@ test("Overview shows no streak", () => {
 });
 
 test("visits count per page", () => {
-  const hrefs = ["/", "/overview/habits", "/plan/goals", "/plan/focus"];
+  const hrefs = ["/", "/overview/habits", "/plan/projects", "/plan/focus"];
   assert.equal(pageOf("/overview/habits/x", hrefs), "/overview/habits");
   assert.equal(pageOf("/", hrefs), null);
   assert.equal(pageOf("/settings", hrefs), null);
   let v = {};
   for (const p of ["/overview/habits", "/plan/focus", "/overview/habits", "/settings", "/"]) v = bump(v, p, hrefs);
   assert.deepEqual(v, { "/overview/habits": 2, "/plan/focus": 1 });
+});
+
+test("in the evening the first card is about tomorrow, once today is over", () => {
+  const e = (id, start, end, all_day = false) => ({ id, start, end, all_day }), at = (h) => Date.parse(`2026-12-28T${h}:00`);
+  const list = [e("dinner", "2026-12-28T19:00:00", "2026-12-28T21:00:00"), e("today", "2026-12-28", "2026-12-29", true), e("whole", "2026-12-29", "2026-12-30", true), e("late", "2026-12-29T14:00:00", "2026-12-29T15:00:00"), e("early", "2026-12-29T09:00:00", "2026-12-29T10:00:00")];
+  assert.equal(tomorrowStarts(list, at("20:30")), null, "dinner still goes on");
+  assert.deepEqual(tomorrowStarts(list, at("21:30")).map((x) => x.id), ["early", "late", "whole"]);
+  assert.deepEqual(tomorrowStarts([], at("21:30")), []);
+});
+
+test("the first card and its small lines name each event once, also in the evening", () => {
+  const ev = (id, start, end, all_day = false) => ({ id, start, end, all_day });
+  const list = [ev("call", "2026-12-23T20:30:00Z", "2026-12-23T21:00:00Z"), ev("bins", "2026-12-23", "2026-12-24", true), ev("run", "2026-12-24T07:00:00Z", "2026-12-24T08:00:00Z")];
+  const at = (t, night, l = list) => { const c = firstCard(l, Date.parse(`2026-12-23T${t}:00Z`), night); return [c.next && c.next.length, c.pick?.ev.id, ...c.rest.map((e) => e.id)]; };
+  assert.deepEqual(at("19:00", false), [null, "call", "bins", "run"]);
+  assert.deepEqual(at("20:15", true), [null, "call", "bins", "run"]); // something of today still comes
+  assert.deepEqual(at("21:30", true), [1, "run"]);
+  assert.deepEqual(at("21:30", true, list.slice(0, 2)), [0, undefined]);
 });

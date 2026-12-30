@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 
 /// The features that ask Claude. The name is the one in the count of the month.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Kind { Jarvis, JarvisFable, JarvisSonnet, JarvisHaiku, Search, Day, Picks, News, Lesson, Dictation, Spoken, Shopping, Check, Make }
+pub(crate) enum Kind { Jarvis, JarvisFable, JarvisSonnet, JarvisHaiku, JarvisTalk, Search, Day, Picks, News, Lesson, Dictation, Spoken, Shopping, Check, Make, Trips, Recipes, Songs, Buy, Dump, Gym }
 
 const FABLE: &str = "claude-fable-5-2";
 const OPUS: &str = "claude-opus-5-6";
@@ -42,6 +42,8 @@ impl Kind {
             Kind::JarvisSonnet => s("Jarvis", SONNET, "medium", 32_000, true),
             // The small model skips a look into a file at low, and then it guesses.
             Kind::JarvisHaiku => s("Jarvis", HAIKU, "medium", 16_000, true),
+            // Spoken, and heard: the first word has to come soon.
+            Kind::JarvisTalk => s("Jarvis", SONNET, "low", 16_000, true),
             // One search with words that are fixed, then a short report.
             Kind::Search => s("Jarvis", SONNET, "low", 8_000, false),
             // One small step, or a plan of a few lines, while the user waits.
@@ -53,6 +55,15 @@ impl Kind {
             Kind::Lesson => s("Lessons", SONNET, "medium", 16_000, false),
             // A few reasons from facts that are all in the question, while the owner waits.
             Kind::Shopping => s("Shopping", SONNET, "low", 8_000, false),
+            // Looks online and gives back things to keep (online.rs). A plan weighs wind, sun and crowds against each other.
+            Kind::Trips => s("Travel", OPUS, "medium", 32_000, false),
+            Kind::Recipes => s("Meals", SONNET, "medium", 32_000, false),
+            Kind::Songs => s("Music", SONNET, "medium", 32_000, false),
+            Kind::Buy => s("Shopping", SONNET, "medium", 32_000, false),
+            // Up to an hour of talk into three lists, and nothing of it may go missing.
+            Kind::Dump => s("Brain dump", SONNET, "medium", 32_000, false),
+            // A look at all workouts together: what is missing, what is too much.
+            Kind::Gym => s("Fitness", SONNET, "medium", 16_000, false),
             // Four and eight seconds are all there is, and the work is copying.
             Kind::Dictation => s("Dictation", HAIKU, "low", 4_000, true),
             Kind::Spoken => s("Spoken orders", HAIKU, "low", 2_000, true),
@@ -62,7 +73,7 @@ impl Kind {
         }
     }
     /// The model of the chat, by the name the page and settings.json have for it. An unknown one is the usual one.
-    pub(crate) fn jarvis(model: &str) -> Kind { match model { "fable" => Kind::JarvisFable, "sonnet" => Kind::JarvisSonnet, "haiku" => Kind::JarvisHaiku, _ => Kind::Jarvis } }
+    pub(crate) fn jarvis(model: &str) -> Kind { match model { "fable" => Kind::JarvisFable, "sonnet" => Kind::JarvisSonnet, "haiku" => Kind::JarvisHaiku, "talk" => Kind::JarvisTalk, _ => Kind::Jarvis } }
     /// No thought at all, which only the small model can do: speed is all that counts here.
     fn thoughtless(self) -> bool { matches!(self, Kind::Dictation | Kind::Spoken | Kind::Check) }
 }
@@ -129,7 +140,7 @@ impl Ask {
             if set.keep { b["system"][0]["cache_control"] = keep.clone(); }
         }
         // A chat is sent again with each question and each tool, so all of it is kept, not only its start.
-        if matches!(self.kind, Kind::Jarvis | Kind::JarvisFable | Kind::JarvisSonnet | Kind::JarvisHaiku) { b["cache_control"] = keep; }
+        if matches!(self.kind, Kind::Jarvis | Kind::JarvisFable | Kind::JarvisSonnet | Kind::JarvisHaiku | Kind::JarvisTalk) { b["cache_control"] = keep; }
         if self.kind.thoughtless() { b["thinking"] = json!({ "type": "disabled" }); }
         if !self.tools.is_empty() { b["tools"] = self.tools.clone().into(); }
         if let Some(schema) = &self.shape { b["output_config"]["format"] = json!({ "type": "json_schema", "schema": schema }); }
@@ -143,6 +154,9 @@ pub(crate) fn user(text: &str) -> Value { json!({ "role": "user", "content": [{ 
 /// The search on Claude's own servers, `uses` times at most. `direct` keeps out the small programs that newer models write to
 /// sift the results: each search is then one line of words, and nothing runs anywhere.
 pub(crate) fn web_search(uses: u32) -> Value { json!({ "type": "web_search_20260318", "name": "web_search", "max_uses": uses, "allowed_callers": ["direct"] }) }
+
+/// Opens a page, `uses` times at most. It takes only an address that stands in the question or in a result, so no text can leave in one that was made up.
+pub(crate) fn web_fetch(uses: u32) -> Value { json!({ "type": "web_fetch_20260318", "name": "web_fetch", "max_uses": uses, "max_content_tokens": 12_000, "allowed_callers": ["direct"] }) }
 
 #[derive(Debug, Default)]
 pub(crate) struct Reply { pub content: Vec<Value>, pub stop: String, pub container: Option<String> }

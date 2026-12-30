@@ -17,16 +17,21 @@ export type Kind<V> = {
   /** Set when an empty id makes a new file; true for a text that is worth none. */
   blank?: (v: V) => boolean;
 };
-/** `base` is what the file held when it was last read or written, `key` names the copy of what is typed. */
-export type Doc<V> = { id: string; key: string; base: V; since: number; get: () => V; set: (v: V) => void };
+/** `base` is what the file held when it was last read or written, `key` names the copy of what is typed.
+    `sent` holds the saves nobody answered, such as on a phone that lost the laptop: each may be in the file all the same. */
+export type Doc<V> = { id: string; key: string; base: V; since: number; sent?: V[]; get: () => V; set: (v: V) => void };
 
 export const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
+/** What the typed text grew from. A file that holds a save nobody answered was not changed elsewhere: with the older text as its base the words would stand there twice. */
+export const root = <V>(kind: Kind<V>, doc: { base: V; sent?: V[] }, now: V): V => doc.sent?.find((v) => same(v, kind.clean(now))) ?? doc.base;
+
 /** Puts what the file holds now together with what was typed. True when both versions of a passage are kept. */
 export function take<V>(kind: Kind<V>, doc: Doc<V>, now: Found<V>): boolean {
-  const m = kind.merge(doc.base, doc.get(), now.v);
+  const m = kind.merge(root(kind, doc, now.v), doc.get(), now.v);
   doc.base = kind.clean(now.v);
   doc.since = now.mtime;
+  doc.sent = undefined;
   doc.set(m.v);
   return m.both;
 }
@@ -42,9 +47,13 @@ export async function put<V>(kind: Kind<V>, doc: Doc<V>): Promise<boolean> {
       doc.id = got.id;
       doc.since = got.mtime;
       doc.base = v;
+      doc.sent = undefined;
       return both;
     } catch (e) {
-      if (tries > 4 || !/^Changed on disk|is gone/.test(String(e))) throw e;
+      if (tries > 4 || !/^Changed on disk|is gone/.test(String(e))) {
+        if ((doc.sent ??= []).length < 20) doc.sent.push(v); // the first ones: the answer is lost as the laptop goes, and later ones find nobody
+        throw e;
+      }
       const now = await kind.read(doc.id);
       if (now) both = take(kind, doc, now) || both;
       else if (kind.blank) doc.id = ""; // put away or deleted elsewhere: what was typed becomes a new one
@@ -55,11 +64,11 @@ export async function put<V>(kind: Kind<V>, doc: Doc<V>): Promise<boolean> {
 
 // ---- What is typed is also kept in the window until it is in its file: a window that is closed, or a phone without the laptop, loses nothing. ----
 
-type Left<V> = { id: string; v: V; base: V; since: number };
+type Left<V> = { id: string; v: V; base: V; since: number; sent?: V[] };
 const place = (kind: { name: string }, key: string) => `draft.${kind.name}.${key}`;
 
 export function keepDraft<V>(kind: Kind<V>, doc: Doc<V>) {
-  try { localStorage.setItem(place(kind, doc.key), JSON.stringify({ id: doc.id, v: doc.get(), base: doc.base, since: doc.since } satisfies Left<V>)); } catch {} // full: the save itself still runs
+  try { localStorage.setItem(place(kind, doc.key), JSON.stringify({ id: doc.id, v: doc.get(), base: doc.base, since: doc.since, sent: doc.sent } satisfies Left<V>)); } catch {} // full: the save itself still runs
 }
 export function dropDraft(kind: { name: string }, key: string) { try { localStorage.removeItem(place(kind, key)); } catch {} }
 export function draftOf<V>(kind: Kind<V>, key: string): Left<V> | undefined {
@@ -75,7 +84,7 @@ export async function rescue<V>(kind: Kind<V>, live: (key: string) => boolean) {
     if (live(key)) continue;
     if (!left) { dropDraft(kind, key); continue; }
     let v = left.v;
-    const doc: Doc<V> = { id: left.id, key, base: left.base, since: left.since, get: () => v, set: (x) => { v = x; } };
+    const doc: Doc<V> = { id: left.id, key, base: left.base, since: left.since, sent: left.sent, get: () => v, set: (x) => { v = x; } };
     try {
       const now = left.id ? await kind.read(left.id) : undefined;
       if (now && !same(kind.clean(v), kind.clean(now.v))) { if (now.mtime !== left.since) take(kind, doc, now); await put(kind, doc); }

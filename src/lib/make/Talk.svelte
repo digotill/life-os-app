@@ -30,7 +30,7 @@
   {#if bad.length}<div class="bad"><p>Still wrong:</p><ul>{#each bad as b (b)}<li>{b}</li>{/each}</ul></div>{/if}
 {/snippet}
 
-<div class="talk" data-tell="What you asked for, and what was looked at in it.">
+<div class="talk">
   <div class="turns nobar" bind:this={talk} aria-live="polite"><div class="list">
     {#if turns.length > shown.length}<button class="btn sm early" onclick={() => (all = true)}>Show the first {turns.length - shown.length}</button>{/if}
     {#each shown as v (v.n)}

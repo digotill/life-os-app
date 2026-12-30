@@ -15,7 +15,7 @@ export function typedDay(words: string, now: Date, off: string[] = [], date = ""
   const hours = q.s !== null && q.s < 1440 && (q.e ?? 0) < 1440; // a to-do ends on its day
   const marks = (q.marks as Mark[]).filter((m) => (m.kind === "day" ? !date : hours)).sort((x, y) => x.a - y.a);
   const name = tidy(marks.reduce(cutOut, words));
-  if (!marks.length || !name) return plain; // a line of only "friday" is about Friday
+  if (!marks.length || !/[^\s\p{P}]/u.test(name)) return plain; // a line of only "friday" is about Friday
   const time = hours ? toHHMM(q.s!) + (q.e === null ? "" : `-${toHHMM(q.e)}`) : "";
   // A time without a day is the next one that comes. With words for a day that nobody can read there is no guess.
   const day = date || (marks.some((m) => m.kind === "day") ? ymd(q.date!) : q.odd ? on : on || ymd(addDays(now, q.s! > now.getHours() * 60 + now.getMinutes() ? 0 : 1)));

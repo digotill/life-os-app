@@ -27,7 +27,7 @@
   }
 </script>
 
-<Row id="s-home" label="Your files" help="Files are not moved: what you have stays in the old folder, and Life OS uses the new one at once.">
+<Row id="s-home" label="Life OS folder" help={busy ? "A change moves no files." : ""}>
   {#snippet detail()}<p class="path">{path || "…"}</p>{/snippet}
   <button class="btn sm" aria-label="Change the folder of your files" disabled={busy || !path} onclick={change}>Change</button>
 </Row>

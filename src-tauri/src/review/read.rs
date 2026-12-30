@@ -55,8 +55,11 @@ pub fn zips(dir: &Path) -> Vec<Zip> {
 pub struct File { zip: usize, at: usize, folder: String, name: String, size: u64, crc: u32, day: Option<NaiveDateTime>, path: Option<PathBuf>, pub cloud: bool }
 impl File {
     pub fn id(&self) -> String { thumb_key(&format!("{}/{}", self.folder, self.name), self.size, self.crc.into()) }
+    fn part(&self) -> Part { Part { id: self.id(), sum: String::new(), size: self.size, crc: 0 } }
+    /// A picture of the phone's screen, by its name or its folder.
+    fn shot(&self) -> bool { !film(&self.name) && (self.name.to_lowercase().starts_with("screenshot") || self.folder.to_lowercase().contains("screenshot")) }
 }
-/// The photos and films of the old Camera Roll with all its folders.
+/// The photos and films of the Camera Roll with all its folders.
 pub fn rolled(dir: &Path) -> Vec<File> {
     let mut all = vec![];
     files(dir, 6, |p| takes(p) || kind(p) == JFIF, &mut all);
@@ -69,10 +72,21 @@ pub fn rolled(dir: &Path) -> Vec<File> {
 /// they say nothing. A number that Windows or Life OS put behind a name does not count.
 fn gone(d: &Dirs) -> HashSet<(String, u64)> {
     let mut all: HashSet<(String, u64)> = [d.home.photos.clone(), d.home.private()].iter().flat_map(|p| crate::photos::scan_library(p)).map(|c| (plain(&c.name), c.size)).collect();
+    all.extend(binned(d));
+    all
+}
+fn binned(d: &Dirs) -> HashSet<(String, u64)> {
     let mut bin = vec![];
     files(&d.trash, 12, |p| takes(p) || kind(p) == JFIF, &mut bin);
-    all.extend(bin.iter().map(|k| (plain(&stem(&k.path)), k.md.len())));
-    all
+    bin.iter().map(|k| (plain(&stem(&k.path)), k.md.len())).collect()
+}
+/// Says in the book what of the Camera Roll lies in the bin, also while its photos do not come in by themselves: once the bin is
+/// empty nobody knows any more that he deleted them.
+pub fn remember(d: &Dirs, book: &Mutex<Book>) -> io::Result<()> {
+    let bin = binned(d);
+    if bin.is_empty() { return Ok(()); }
+    let had: Vec<File> = { let b = lock(book); rolled(&d.roll).into_iter().filter(|f| bin.contains(&(plain(parts(&f.name).0), f.size)) && !b.is_done(&f.id())).collect() };
+    if had.is_empty() { Ok(()) } else { lock(book).add(Line::With { parts: had.iter().map(File::part).collect() }) }
 }
 
 /// What has one name in one folder: a picture, or a live photo with its film.
@@ -302,7 +316,7 @@ impl Run<'_> {
     fn each(&self) -> io::Result<End> {
         let mut new: Vec<Zip> = { let b = lock(self.book); zips(&self.d.zips).into_iter().filter(|z| !b.zips.contains_key(&z.key)).collect() };
         // The Camera Roll comes last: what is in a zip too has its day there.
-        let roll: Vec<File> = { let b = lock(self.book); rolled(&self.d.roll).into_iter().filter(|f| !f.cloud && !b.is_done(&f.id())).collect() };
+        let roll: Vec<File> = if self.d.phone { let b = lock(self.book); rolled(&self.d.roll).into_iter().filter(|f| !b.is_done(&f.id())).collect() } else { vec![] };
         if !roll.is_empty() { new.push(Zip { path: self.d.roll.clone(), name: String::new(), size: 0, key: String::new() }); }
         let mut z = Zips { files: new.iter().map(|z| z.path.clone()).collect(), open: vec![] };
         let kept = self.d.wait.join("facts.json");
@@ -334,8 +348,11 @@ impl Run<'_> {
             let gone = gone(self.d);
             let (had, fresh): (Vec<File>, Vec<File>) = roll.into_iter().partition(|f| gone.contains(&(plain(parts(&f.name).0), f.size)));
             // Said in the book too: the bin is emptied one day, and what he deleted must not come back then.
-            if !had.is_empty() { lock(self.book).add(Line::With { parts: had.iter().map(|f| Part { id: f.id(), sum: String::new(), size: f.size, crc: 0 }).collect() })?; }
+            if !had.is_empty() { lock(self.book).add(Line::With { parts: had.iter().map(File::part).collect() })?; }
             let n = new.len() - 1;
+            let fresh = self.fetched(fresh, n + 1, new.len())?;
+            let (shots, fresh): (Vec<File>, Vec<File>) = fresh.into_iter().partition(File::shot);
+            self.shots(&shots)?;
             fresh.into_iter().for_each(|f| set(File { zip: n, ..f }));
         }
         facts.save(&kept)?;
@@ -365,6 +382,37 @@ impl Run<'_> {
             lock(self.prints).save(&self.d.prints);
         }
         Ok(if held { End::Failed("Another program has a zip file open. Close it and try again.".into()) } else { End::Done })
+    }
+    /// Brings those that lie only in the cloud onto this computer, by reading them. One that does not come, as without the internet, waits for
+    /// the next time and keeps no other one.
+    fn fetched(&self, l: Vec<File>, zip: usize, of: usize) -> io::Result<Vec<File>> {
+        let (cloud, mut here): (Vec<File>, Vec<File>) = l.into_iter().partition(|f| f.cloud);
+        let need: u64 = cloud.iter().map(|f| f.size).sum();
+        if need > 0 && (self.free)(&self.d.roll).is_some_and(|free| free < need + SPARE) { return Err(io::Error::from(io::ErrorKind::StorageFull)); }
+        for f in cloud {
+            (self.tell)(Step { zip, of, ..Step::default() });
+            let (Some(p), mut b) = (&f.path, vec![0u8; 1 << 20]) else { continue };
+            let Ok(mut r) = fs::File::open(p) else { continue };
+            let all = loop { if !(self.go)() { return Err(io::Error::from(io::ErrorKind::Interrupted)); } match r.read(&mut b) { Ok(0) => break true, Ok(_) => {} Err(_) => break false } };
+            if all { here.push(f); }
+        }
+        Ok(here)
+    }
+    /// Screenshots of the phone go to Screenshots, as the game "Phone". One that stands there already, by name and size, is only noted.
+    fn shots(&self, l: &[File]) -> io::Result<()> {
+        let dir = self.d.home.shots.join("Phone");
+        let mut there = vec![];
+        files(&dir, 2, |_| true, &mut there);
+        let there: HashSet<(String, u64)> = there.iter().map(|k| (plain(&stem(&k.path)), k.md.len())).collect();
+        for f in l {
+            let Some(p) = &f.path else { continue };
+            if !there.contains(&(plain(parts(&f.name).0), f.size)) {
+                let at = match taken_or(p, &stem(p), None) { Ok(t) => t.at, Err(e) if e.kind() == io::ErrorKind::InvalidData => { lock(self.book).add(Line::Bad { parts: vec![f.part()] })?; continue; } Err(_) => continue };
+                crate::photoadd::copy(p, &dir, &f.name, at, self.go)?;
+            }
+            lock(self.book).add(Line::With { parts: vec![f.part()] })?;
+        }
+        Ok(())
     }
     fn zip(&self, z: &Zip, bad: bool, others: (usize, Vec<String>)) -> io::Result<()> { if z.key.is_empty() { return Ok(()); } lock(self.book).add(Line::Zip { key: z.key.clone(), name: z.name.clone(), size: z.size, bad, others: others.0, kinds: others.1 }) }
 

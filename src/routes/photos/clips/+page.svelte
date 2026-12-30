@@ -14,15 +14,17 @@
 </script>
 
 <script lang="ts">
+  import FileBox from "$lib/media/FileBox.svelte";
   import AddFiles from "$lib/media/AddFiles.svelte";
+  import { strip } from "$lib/shell/strips";
   import SearchField from "$lib/media/SearchField.svelte";
   import ViewMenu from "$lib/media/ViewMenu.svelte";
   import PicMenu, { menuAt, type Menu } from "$lib/media/PicMenu.svelte";
   import Art from "$lib/art/Art.svelte";
   import { fromPill, keep, lists, look, looked, made, moveLook, onCapture, saved } from "$lib/media/captures.svelte";
-  import { albumsList, clips, mediaRename, mediaCopy, privateState, url, type Album, type Clip } from "$lib/media/library";
+  import { albumsList, clips, mediaGame, mediaRename, mediaCopy, privateState, url, type Album, type Clip } from "$lib/media/library";
   import { breakUp, fadeOut, redraws } from "$lib/media/signs";
-  import { binThings, hideThings } from "$lib/media/things";
+  import { ASKS, binThings, hides, hideThings } from "$lib/media/things";
   import { relOf } from "$lib/media/album-logic";
   import AddTo from "$lib/media/AddTo.svelte";
   import { clipName, dayShort, fileSays, gameNames, whenSays } from "$lib/media/names";
@@ -38,6 +40,7 @@
   import { schemeOf, tintOf } from "$lib/media/tints.svelte";
   import GamePic from "$lib/media/GamePic.svelte";
   import { near } from "$lib/media/near";
+  import { onceDrawn } from "$lib/evenly";
   import { afterSwap } from "$lib/motion";
   import { navigating } from "$app/state";
   import { invoke } from "@tauri-apps/api/core";
@@ -54,7 +57,6 @@
   import { post } from "$lib/media/post.svelte";
   import { fade } from "svelte/transition";
   import { lift } from "$lib/ui/pop";
-  import { Sure } from "$lib/sure.svelte";
   import { offerBack, undo } from "$lib/undo.svelte";
   import { closes } from "$lib/shell/first.svelte";
   import { here as keptPage, leaves, shows, whileShown } from "$lib/shell/keep.svelte";
@@ -79,7 +81,6 @@
   const rat = ratios("lifeos.clips.ratio");
   let copied = $state("");
   let editing = $state.raw<Clip>(), posting = $state.raw<Clip>(); // the clip that is made shorter or smaller, and the one for YouTube
-  const sure = new Sure();
   let selecting = $state(false);
   let picked = $state<string[]>([]); // paths chosen in Select mode
   let anchor = ""; // the file of the last plain click, where a shift-click range starts: another order moves it
@@ -128,7 +129,7 @@
   leaves(() => {
     if (saving) saveBoxes();
     stop(); stopLen(); running = false;
-    return () => { came = true; };
+    return () => { came = true; if (hides.size) list = list.filter((c) => !hides.has(c.path)); };
   });
   let came = false;
   $effect(() => {
@@ -189,10 +190,20 @@
   let still = $state(true); // nothing opens: the grid under an open folder is not drawn
   let shelf = $state<HTMLElement>();
   let grid = { scroll: 0, y: undefined as number | undefined }; // where the grid was left, and where it lies while a folder moves
-  let shade: Animation | undefined;
+  let shade: { runs: Animation[]; at: () => number } | undefined;
   let since = 0;
   if (untrack(() => at) !== undefined) { const v = new View(untrack(() => at!)); v.ready = true; views = [v]; }
   const scroller = () => document.querySelector<HTMLElement>(".main")!;
+
+  /** The grid goes and comes. Each folder does by itself: glass in a parent that is half there sees nothing behind it, and was a flat grey until the end. */
+  function dim(s: Spring, look: (k: number) => number) {
+    const all = [...shelf!.querySelectorAll<HTMLElement>(".page-head h1, .page-head .find, .page-head .btn, .gb, .end, .problem, .none")];
+    const seen = all.map((el) => [el, el.getBoundingClientRect()] as const).filter(([, r]) => r.bottom > -300 && r.top < innerHeight + 300).map(([el]) => el);
+    shade?.runs.forEach((a) => a.cancel());
+    const f = frames(s, (k) => ({ opacity: look(k) })), runs = seen.map((el) => el.animate(f, { duration: s.ms, fill: "both" }));
+    shade = { runs, at: () => (runs.length ? look(now({ spring: s, runs }).x) : 1) };
+  }
+  const undim = () => { shade?.runs.forEach((a) => a.cancel()); shade = undefined; };
 
   /** Opens folder `to`, or folds back to the grid. What is asked for takes its place in the page at once, the other one lies over or
       under it at the spot where it was, and goes. So a press always counts, also in the middle of the way. */
@@ -202,7 +213,7 @@
     const out = views.find((v) => v.game === from), came = views.find((v) => v.game === to);
     const v = to === undefined ? out : (came ?? new View(to));
     const from1 = to === undefined ? 1 : 0, { x, v: speed } = v?.way ? now(v.way) : { x: from1, v: 0 };
-    const lit = views.some((w) => w.way) ? +getComputedStyle(shelf!).opacity : from === undefined ? 1 : 0;
+    const lit = views.some((w) => w.way) && shade ? shade.at() : from === undefined ? 1 : 0;
     const top = to === undefined ? (grid.y === undefined ? grid.scroll : had - grid.y) : came ? had - came.y : 0;
     if (from === undefined) grid = { scroll: had, y: 0 };
     if (out) { out.items = shown; out.y = 0; }
@@ -220,7 +231,7 @@
     const lay = (el: HTMLElement | undefined, y: number) => { if (el) el.style.top = y ? `${y}px` : ""; return y; };
     grid.y = to === undefined ? lay(shelf, 0) : grid.y === undefined ? undefined : lay(shelf, grid.y + by);
     for (const w of views) w.y = lay(w.el, w.game === to ? 0 : w.y + by);
-    if (!move || !v?.el) { shade?.cancel(); return; }
+    if (!move || !v?.el) { undim(); return; }
 
     const { way, body, small } = fly(v, card, x, speed);
     const waits = !v.ready || body.style.opacity === "0"; // its clips are not on the page yet
@@ -231,8 +242,7 @@
     }
     // The grid goes and comes with the same number. After a quick second press it is not where the number says: that rest runs out on the way.
     const s = way.spring, f = (k: number) => 1 - part(k, 0, 0.45), rest = x === s.to ? 0 : (lit - f(x)) / (x - s.to);
-    shade?.cancel();
-    shade = shelf!.animate(frames(s, (k) => ({ opacity: Math.min(1, Math.max(0, f(k) + rest * (k - s.to))) })), { duration: s.ms, fill: "both" });
+    dim(s, (k) => Math.min(1, Math.max(0, f(k) + rest * (k - s.to))));
     // The press is answered first. Then the focus goes along, and the files are built.
     requestAnimationFrame(() => setTimeout(() => {
       if (v.way !== way) return;
@@ -272,6 +282,7 @@
     if (at !== v.game) return; // folded in between: they stay unseen
     body.style.opacity = "";
     moveClips(v, body, box, spring(0, 0, 1));
+    onceDrawn(v.out!.runs);
   }
   function moveClips(v: View, body: HTMLElement, box: Rect | undefined, s: Spring) {
     const way = (v.out = spill(body, box, s));
@@ -286,7 +297,7 @@
     if (v.way !== way) return;
     for (const a of way.runs) a.cancel(); // each part rests where its last frame is
     v.way = undefined;
-    if (open || !views.length) shade?.cancel();
+    if (open || !views.length) undim();
   }
 
   // The history goes with it. A Back that the page asks for comes a moment later, and by then the next folder may be open.
@@ -343,7 +354,7 @@
   }
   whileShown(() => {
     if (onPhone()) return;
-    untrack(take);
+    untrack(() => { take(); if (noPin) privateState().then((v) => (noPin = !v.has_pin), () => {}); });
     const off = getCurrentWindow().listen("clip-open", take);
     return () => { off.then((f) => f(), () => {}); };
   });
@@ -365,12 +376,30 @@
     post.moved(path, r.path);
     list = list.map((x) => (x.path === path ? { ...x, path: r.path, name: r.name, key: r.key, thumb: r.thumb } : x));
     lists.clips = list;
+    load(); // a scan that began before this still lists the old name
     if (playing) playing.items = playing.items.map((x) => (x.path === path ? playable({ ...c, path: r.path, name: r.name }) : x));
     offerBack("Renamed to", clipName({ game: c.game, name: r.name, path: r.path }), () => mediaRename("clips", r.path, c.name));
   }
+  let regame = $state.raw<Clip[]>([]); // these go to another game
+  /** Each into the folder of that game. The ones that went stay there when a later one is refused. */
+  async function toGame(items: Clip[], game: string) {
+    const went: { from: string; to: string }[] = [];
+    let bad = "";
+    for (const c of items) {
+      if (c.game === game) continue;
+      try { const r = await mediaGame("clips", c.path, game); went.push({ from: c.game, to: r.path }); moveLook(c.key, r.key, r.thumb); post.moved(c.path, r.path); if (lens[c.key]) lens[r.key] = lens[c.key]; const s = rat.get(c.key); if (s) rat.set(r.key, s); } catch (e) { bad = String(e); }
+    }
+    if (went.length) {
+      endSelect();
+      await load();
+      offerBack("Moved to", game, async () => { for (const w of went) await mediaGame("clips", w.to, w.from); await load(); });
+    }
+    if (bad) throw bad;
+  }
   /** Takes files off the page at once, then to the bin. A failure brings them back and says why. */
   async function bin(gone: Clip[], work: () => Promise<unknown>, falls = true) {
-    const paths = new Set(gone.map((c) => c.path));
+    const paths = new Set(gone.map((c) => c.path)), folder = at, were = held;
+    held = false;
     for (const p of paths) binning.add(p);
     const boxes = gone.map((c) => ({ key: c.path, el: tileWith(c.path) })), told = work();
     told.catch(() => {}); // it is asked for below
@@ -385,14 +414,18 @@
     if (!err) return;
     await fresh;
     problem = err;
+    if (were && at === folder && !selecting) { selecting = true; picked = list.filter((c) => paths.has(c.path)).map((c) => c.path); } // they are there again, and so is the choice
   }
   const tileWith = (path: string) => tileOf(shown.findIndex((c) => c.path === path))?.closest<HTMLElement>(".jw");
   let glides = false, sheet = $state<HTMLElement>(); // something went: the others close the gap. And the wall of clips
   $effect.pre(() => { const l = shown; untrack(() => { redraws(sheet, l, tileWith, glides); glides = false; }); });
-  const del = (c: Clip) => bin([c], () => binThings([c]));
+  let binned = 0;
+  /** One press, and Undo brings it back. The next clip comes to the same place: the second press of a double one is not for that. */
+  function del(c: Clip) { if (performance.now() - binned < 500) return; binned = performance.now(); return bin([c], () => binThings([c])); }
   // With the last one unpicked the picking is over and the bar goes. Not while a drag runs: it may pick again.
   let pulling = $state(false), had = false;
   $effect(() => { if (picked.length) had = true; else if (had && !pulling) { had = false; untrack(endSelect); } });
+  let held = false; // the next ones that go were picked
   function endSelect() { selecting = false; picked = []; anchor = ""; asking = false; adding = false; noPin = false; }
   closes(() => at !== undefined || q || selecting || adding, () => { if (selecting || adding) endSelect(); q = ""; if (at !== undefined) leave(); });
   function toggle(n: number, shift: boolean) {
@@ -410,10 +443,16 @@
   }
   function selectAll() { picked = picked.length === shown.length ? [] : shown.map((c) => c.path); asking = false; }
   const chosen = () => { const has = new Set(picked); return list.filter((c) => has.has(c.path)); };
-  function recycle() { const items = chosen(); endSelect(); return bin(items, () => binThings(items)); }
+  function recycle() { const items = chosen(); endSelect(); held = true; return bin(items, () => binThings(items)); }
+
+  /** Only a lot at once is asked for. */
+  function binMany() { if (picked.length > ASKS) asking = true; else recycle(); }
 
   // ---- Albums and hiding: the same as for photos and screenshots ----
   let adding = $state(false), albums = $state.raw<Album[]>([]); // the "Add to album" box
+  /** What the bar of picked things says. While it goes away it stands as it was at the press. */
+  let stood = { n: 0, asking: false, adding: false };
+  const bar = $derived(selecting ? (stood = { n: picked.length, asking, adding }) : stood);
   let noPin = $state(false); // Hide was pressed and there is no PIN yet
   async function addTo(c?: Clip) {
     if (c) { selecting = true; picked = [c.path]; asking = false; }
@@ -422,6 +461,7 @@
   async function hide(items: Clip[]) {
     const v = await privateState().catch(() => undefined);
     if (v && !v.has_pin) { noPin = true; return; }
+    held = selecting;
     endSelect();
     return bin(items, () => hideThings(items), false);
   }
@@ -443,11 +483,14 @@
   };
   let grille = $state<{ show: (n: number) => void }>();
   const tileOf = (n: number) => (sheet ?? document).querySelector<HTMLElement>(`.jw[data-n="${n}"] .jt`); // the page beside it may have a wall too
+  let wasGame = false; // a folder that folds back keeps the words it had
+  const inGame = $derived(at === undefined ? wasGame : (wasGame = at !== ALL)); // its name stands in the head: a clip says only what differs
   $effect(() => (selecting ? onBack(endSelect) : undefined));
   $effect(() => (adding ? onBack(() => (adding = false)) : undefined));
   $effect(() => (phone.current && at !== undefined ? onBack(leave) : undefined));
   function onkey(e: KeyboardEvent) {
     if (e.defaultPrevented || (e.target instanceof HTMLInputElement && e.target.type !== "range")) return;
+    if (e.key === "Delete" && selecting && picked.length && !playing) { if (!e.repeat) binMany(); e.preventDefault(); return; }
     if (e.key !== "Escape" || playing || editing || posting || !(selecting || at !== undefined)) return;
     if (selecting) endSelect(); else leave();
     e.preventDefault();
@@ -458,10 +501,11 @@
     menu = menuAt(e, said(c), [
       { label: "Play", run: () => open(n()) },
       { label: "Select", run: () => { selecting = true; toggle(n(), false); } },
-      ...(onPhone() ? [] : [{ label: "Edit", run: () => (editing = c) }, { label: "Post to YouTube", run: () => (posting = c) }]),
+      ...(onPhone() ? [] : [{ label: "Cut", run: () => (editing = c) }, { label: "Post to YouTube", run: () => (posting = c) }]),
       { label: "Add to album", run: () => addTo(c) },
-      ...(onPhone() ? [] : [{ label: "Hide", run: () => hide([c]) }]),
-      { label: "Delete", sure: true, run: () => del(c) },
+      { label: "Another game", run: () => (regame = [c]) },
+      ...(onPhone() ? [] : [{ label: "Make private", run: () => hide([c]) }]),
+      { label: "Delete", run: () => del(c) },
     ]);
   }
 </script>
@@ -483,7 +527,7 @@
 <!-- data-still: the folders have a motion of their own. The page's glides (ui/glides.ts) moved them once more, and set the opened folder back for a moment after it had gone. -->
 <div class="stage" class:folds={views.some((v) => v.game !== at) || (at !== undefined && !still)} data-still>
 <div class="shelf" class:under={at !== undefined && !still} class:off={at !== undefined && still} bind:this={shelf}>
-  <header class="page-head">
+  <header class="page-head stays" use:strip={".find, .btn"}>
     <div>
       <h1 class="page-title rise" style="--d: 40ms">{boxes?.n ? many(boxes.n) : "Clips"}</h1>
     </div>
@@ -493,7 +537,7 @@
     </div>
   </header>
   {#if problem && at === undefined}<p class="problem" role="alert">{problem}</p>{/if}
-  <div data-tell="A folder for each game; press one to open it.">
+  <div>
   {#snippet folder(g: string, n: number, key = "", few = false)}
     <button class="gb card" class:all={g === ALL} class:few data-folder={g} data-key={key} use:watch aria-label="Open {nameOf(g)}, {many(n)}" onclick={() => enter(g)} oncontextmenu={(e) => other(e, g)}>
       <span class="pic" class:away={views.some((v) => v.game === g)}>{@render art(g)}</span>
@@ -526,7 +570,7 @@
 {#each views as v (v)}
 {@const tint = tintFor(v.game)}
 <section class="in" class:over={v.game !== at} bind:this={v.el} inert={v.game !== at} aria-label={nameOf(v.game)}>
-  <header class="head" data-tell="The open folder, and the order and size of its files." class:tinted={!!tint} data-scheme={schemeOf(tint)} style={tint} class:all={v.game === ALL}>
+  <header class="head" class:tinted={!!tint} data-scheme={schemeOf(tint)} style={tint} class:all={v.game === ALL}>
     <span class="plate card" aria-hidden="true">{#if tint}<span class="wash" transition:fade={{ duration: 240 }}></span>{/if}</span>
     <span class="hp"><span class="face"><span class="tone"></span>{@render art(v.game, true)}</span></span>
     <div class="words">
@@ -550,27 +594,28 @@
 
 {#snippet files(shown: Clip[], of: string)}
 {#if selecting}
-  <div class="selbar float" class:up={!!undo.key} data-tell="What you picked, to add, hide or delete together." data-foot transition:lift>
-    <span class="count" role="status">{picked.length} selected</span>
-    {#if asking}
-      <span>Move {many(picked.length)} to the bin?</span>
+  <div class="selbar float" class:up={!!undo.key} data-foot transition:lift>
+    <span class="count" role="status">{bar.n} selected</span>
+    {#if bar.asking}
+      <span>Move {many(bar.n)} to the bin?</span>
       <button class="btn pri sm" onclick={recycle}>Move</button>
       <button class="btn sm" onclick={() => (asking = false)}>Cancel</button>
     {:else}
-      <button class="btn sm" onclick={selectAll}>{picked.length === shown.length && shown.length ? "Select none" : "Select all"}</button>
-      {#if adding}<AddTo rels={picked.map((p) => relOf(p, ""))} {albums} ondone={endSelect} onfail={(e) => (problem = e)} />
-      {:else}<button class="btn sm" disabled={!picked.length} onclick={() => addTo()}>Add to album</button>{/if}
-      {#if !onPhone()}<button class="btn sm" disabled={!picked.length} onclick={() => hide(chosen())}>Hide {picked.length || ""}</button>{/if}
-      <button class="btn pri sm" disabled={!picked.length} onclick={() => (asking = true)}>Delete {picked.length || ""}</button>
+      <button class="btn sm" onclick={selectAll}>{bar.n === shown.length && shown.length ? "Select none" : "Select all"}</button>
+      {#if bar.adding}<AddTo rels={picked.map((p) => relOf(p, ""))} {albums} ondone={endSelect} onfail={(e) => (problem = e)} />
+      {:else}<button class="btn sm" disabled={!bar.n} onclick={() => addTo()}>Add to album</button>{/if}
+      <button class="btn sm" disabled={!bar.n} onclick={() => (regame = chosen())}>Another game</button>
+      {#if !onPhone()}<button class="btn sm" disabled={!bar.n} onclick={() => hide(chosen())}>Make {bar.n || ""} private</button>{/if}
+      <button class="btn pri sm" disabled={!bar.n} onclick={binMany}>Delete {bar.n || ""}</button>
       <button class="btn sm" onclick={endSelect}>Clear</button>
     {/if}
   </div>
 {/if}
 
 {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
-{#if noPin}<p class="problem" role="alert">Set a PIN first. Then press Hide once more. <a class="btn sm" href="/photos/private">Set a PIN</a></p>{/if}
+{#if noPin}<p class="problem" role="alert">Choose a PIN first. Then press Make private once more. <a class="btn sm" href="/photos/private">Choose a PIN</a></p>{/if}
 
-  <div data-tell={shown.length ? "Press one to open it." : "Your clips will stand here."} bind:this={sheet} class:picking={selecting} use:holdSelect={{ armed: () => selecting, begin, end: () => (pulling = false) }}>
+  <div bind:this={sheet} class:picking={selecting} use:holdSelect={{ armed: () => selecting, begin, end: () => (pulling = false) }}>
     {#if shown.length}
       <Justified bind:this={grille} groups={[{ key: "all", items: shown }]} ratios={rat} def={16 / 9} target={ROW_HEIGHTS[size] * (phone.current ? 0.6 : 1)} gap={phone.current ? 4 : 8} id={(c) => c.path} rkey={(c) => c.key} tile={jtile} />
     {:else}
@@ -585,13 +630,14 @@
     <button class="jt" class:picked={picked.includes(c.path)} data-key={c.key} use:watch onclick={(e) => open(n, e)} oncontextmenu={(e) => openMenu(e, c)} aria-pressed={selecting ? picked.includes(c.path) : undefined} aria-label={`${selecting ? "Select" : "Play"} ${said(c)}`}>
       {#if selecting}<span class="box" aria-hidden="true">{#if picked.includes(c.path)}<svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7" /></svg>{/if}</span>{/if}
       {#if looked[c.key] === 1}<GamePic game={groupOf(c.game)} />{:else}<Thumb fill whole src={pic(c)} cloud={c.cloud} ratio={(r) => rat.set(c.key, r)} />{/if}
-      <span class="ov"><span class="on">{clipName(c)}</span><span class="wh">{phone.current ? dayShort(clipDate(c)) : whenSays(clipDate(c), size === "s" ? "short" : "long")}</span><span>{sort === "size" ? bytes(c.size) : lens[c.key] ? clock(lens[c.key]) : ""}</span></span>
+      <span class="ov">{#if !inGame || clipName(c) !== c.game}<span class="on">{clipName(c)}</span>{/if}<span class="wh">{phone.current ? dayShort(clipDate(c)) : whenSays(clipDate(c), size === "s" ? "short" : "long")}</span><span>{sort === "size" ? bytes(c.size) : lens[c.key] ? clock(lens[c.key]) : ""}</span></span>
     </button>
-    {#if !selecting}<button data-nohold class="x btn sm" class:arm={sure.key === c.path} onclick={() => sure.hit(c.path, () => del(c))} aria-label={`Delete ${said(c)}`}>{sure.key === c.path ? "Sure?" : "Delete"}</button>{/if}
+    {#if !selecting}<button data-nohold class="x btn sm" onclick={() => del(c)} aria-label={`Delete ${said(c)}`}>Delete</button>{/if}
   </div>
 {/snippet}
 
-{#if playing}<Player items={playing.items} start={playing.start} track={false} back={(it) => { const n = shown.findIndex((c) => c.path === it.path); grille?.show(n); return tileOf(n); }} onclose={() => (playing = undefined)} oncopy={(it) => copy(it.path)} said={copied} onrename={(it, to) => rename(it.path, to)} onedit={onPhone() ? undefined : outOf((c) => (editing = c))} onpost={onPhone() ? undefined : outOf((c) => (posting = c))} onadd={(it) => { const c = list.find((x) => x.path === it.path); playing = undefined; if (c) addTo(c); }} onhide={onPhone() ? undefined : (it) => { const c = list.find((x) => x.path === it.path); playing = undefined; if (c) hide([c]); }} ondelete={(it) => { const c = list.find((x) => x.path === it.path); playing = undefined; if (c) del(c); }} />{/if}
+{#if regame.length}<FileBox ask="game" value={regame.every((c) => c.game === regame[0].game) ? regame[0].game : ""} games={[DESKTOP, ...live.games.map((b) => b.game)]} onsave={(g) => toGame(regame, g)} onclose={() => (regame = [])} />{/if}
+{#if playing}<Player once items={playing.items} start={playing.start} track={false} back={(it) => { const n = shown.findIndex((c) => c.path === it.path); grille?.show(n); return tileOf(n); }} onclose={() => (playing = undefined)} oncopy={(it) => copy(it.path)} said={copied} onrename={(it, to) => rename(it.path, to)} onedit={onPhone() ? undefined : outOf((c) => (editing = c))} onpost={onPhone() ? undefined : outOf((c) => (posting = c))} onadd={(it) => { const c = list.find((x) => x.path === it.path); playing = undefined; if (c) addTo(c); }} onhide={onPhone() ? undefined : (it) => { const c = list.find((x) => x.path === it.path); playing = undefined; if (c) hide([c]); }} ondelete={(it) => { const c = list.find((x) => x.path === it.path); playing = undefined; if (c) del(c); }} />{/if}
 
 {#if editing}{@const c = editing}<ClipEdit path={c.path} name={clipName(c)} back={() => tileWith(c.path)?.querySelector<HTMLElement>(".jt")} onsaved={edited} onclose={() => (editing = undefined)} />{/if}
 {#if posting}{@const c = posting}<PostBox path={c.path} name={clipName(c)} game={![DESKTOP, LOOSE].includes(groupOf(c.game))} back={() => tileWith(c.path)?.querySelector<HTMLElement>(".jt")} onclose={() => (posting = undefined)} />{/if}
@@ -675,7 +721,7 @@
   .stage:not(.folds) .gb:hover { transform: translateY(-2px); } /* not while its picture comes home */
   .jt { position: relative; display: block; width: 100%; height: 100%; padding: 0; border-radius: var(--tile); overflow: hidden; text-align: left; }
   .jw .x { top: 6px; right: 6px; }
-  :global(.jg:not([data-calm])) .jw:hover .x, .x:focus-visible, .x.arm { opacity: 1; }
+  :global(.jg:not([data-calm])) .jw:hover .x, .x:focus-visible { opacity: 1; }
   .ov { position: absolute; inset: auto 0 0 0; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; padding: 18px 8px 6px; text-align: left; font-size: 12px; color: #fff; background: linear-gradient(transparent, rgb(0 0 0 / 0.65)); opacity: 0; transition: opacity 120ms var(--ease-out); pointer-events: none; font-variant-numeric: tabular-nums; }
   .ov .on, .ov .wh { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .ov .on { grid-column: 1 / -1; font-weight: 600; }

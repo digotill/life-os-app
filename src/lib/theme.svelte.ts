@@ -3,8 +3,9 @@
 import { tick } from "svelte";
 import { sound } from "$lib/delight";
 import { endSwap } from "$lib/motion";
+import { steady } from "$lib/evenly";
 import { boxOf, windowSize } from "$lib/shell/half-place";
-import { choices, ids, PALETTES, poolOf, type PaletteId } from "$lib/palettes";
+import { choices, ids, type PaletteId } from "$lib/palettes";
 
 export type SchemePick = "auto" | "light" | "dark";
 
@@ -46,6 +47,7 @@ function apply() {
 }
 
 let running: ViewTransition | undefined;
+let going: Promise<unknown> = Promise.resolve(); // resolves as the new look begins to come in
 /** What has to be there before a look can come, such as the wallpaper of it (look/wall.svelte.ts). */
 let ahead: (dark: boolean) => Promise<unknown> = () => Promise.resolve();
 export const onLook = (run: typeof ahead) => { ahead = run; };
@@ -59,7 +61,8 @@ export const covered = () => cover;
 
 /** Recolour with a view transition of the root (app.css): a circle that grows from (x, y) when a point is given
     (light/dark), else a slow crossfade (palette). Colour fades are cut while it runs, so the new snapshot is final.
-    A click during a running one skips it first, so every click applies at once. Resolves when the new look stands. */
+    A click during a running one skips it first, so every click applies at once. Resolves when the new look stands.
+    The opening shows its page with the same circle (shell/Opening.svelte). */
 export function reveal(change: () => void, at?: [number, number]): Promise<void> {
   const el = document.documentElement;
   if (!document.startViewTransition) { change(); return Promise.resolve(); }
@@ -68,6 +71,7 @@ export function reveal(change: () => void, at?: [number, number]): Promise<void>
   running?.skipTransition();
   endSwap(); // a page change under it would show through the pictures of the two looks
   el.dataset.recolor = at ? "circle" : "";
+  el.dataset.held = ""; // the old look stands until all of the new one is drawn
   if (at) {
     const [x, y] = at, { w, h } = windowSize();
     el.style.setProperty("--rx", `${x}px`);
@@ -78,14 +82,19 @@ export function reveal(change: () => void, at?: [number, number]): Promise<void>
   const t = (running = document.startViewTransition(() => { if (at) el.dataset.under = el.dataset.scheme; change(); return tick(); })); // tick: the new picture hears of its wallpaper
   const ready = t.ready.then(() => new Promise((r) => setTimeout(r, COVER)), () => {}); // a skipped fade rejects `ready`; that is expected
   if (at) cover = ready;
+  going = t.ready.then(async () => { await steady(); if (running === t) delete el.dataset.held; }).catch(() => {});
   // The skipped one finishes after the new one starts: only the latest clears the flag.
   return t.finished.catch(() => {}).then(() => {
     if (running !== t) return;
     running = turning = undefined;
     delete el.dataset.recolor;
+    delete el.dataset.held;
     delete el.dataset.under;
   });
 }
+
+/** The new look stands at once. */
+export const standNow = () => running?.skipTransition();
 
 /** A circle of light and dark that is on its way. The next press turns it round where it is: `back` runs once it has closed, unseen. */
 let turning: { dark: boolean; t: ViewTransition; back?: () => void } | undefined;
@@ -93,10 +102,11 @@ const circleOf = () => document.documentElement.getAnimations({ subtree: true })
 async function turnRound(set: () => void) {
   const me = turning!, on = !me.back;
   me.back = on ? set : undefined;
-  await me.t.ready.catch(() => {});
+  await going;
   if (turning !== me || !!me.back !== on) return;
   const all = circleOf();
-  for (const a of all) { a.reverse(); }
+  // Not begun yet: it stays at nothing. To turn it round there would show all of it.
+  for (const a of all) if (on && !((a.currentTime as number) > 0)) a.pause(); else a.reverse();
   if (!on) return;
   // Shut again: the circle is held at nothing while the page under it takes its old look back, so no picture of the new one is left to blink.
   const look = () => {
@@ -113,13 +123,11 @@ async function turnRound(set: () => void) {
 function showPalette(id: PaletteId, from?: [number, number]) {
   reveal(() => { save("palette", (theme.palette = id)); apply(); }, from);
 }
-/** A palette picked by hand stays its full time: the rotation timer starts again from now.
-    With a click, the new colours spread out from it. */
+/** With a click, the new colours spread out from it. */
 export function choosePalette(id: PaletteId, e?: MouseEvent) {
   theme.picks++;
   if (id === theme.palette && !running) save("palette", id); // the one in use: kept as the pick, with nothing to show
   else showPalette(id, e ? at(e) : undefined);
-  schedule();
 }
 
 /** The centre of the clicked control, or the top middle of the window when there is none. */
@@ -153,47 +161,6 @@ export function flipScheme(e?: MouseEvent) {
   const dark = turning ? (turning.back ? !turning.dark : turning.dark) : waits ?? schemeIsDark();
   void setScheme(dark ? "light" : "dark", e);
 }
-
-// Palette rotation: every `rotate` minutes the palette moves to the next ticked one, with the slow crossfade.
-export const ROTATE = [{ min: 0, label: "Off" }, { min: 15, label: "15 min" }, { min: 30, label: "30 min" }, { min: 60, label: "1 hour" }] as const;
-export const rotation = $state({
-  min: Number(read("palette.rotate", ["0", "15", "30", "60"], "0")),
-  pool: ((): PaletteId[] => { try { return poolOf(localStorage.getItem("palette.pool") ?? ""); } catch { return poolOf(""); } })(), // the ticked ones
-});
-
-let timer: ReturnType<typeof setInterval> | undefined;
-function schedule() {
-  clearInterval(timer);
-  if (!rotation.min || rotation.pool.length < 2) return;
-  timer = setInterval(() => {
-    if (document.hidden) return;
-    const order: PaletteId[] = PALETTES.map((p) => p.id);
-    const i = order.indexOf(theme.palette);
-    const next = [...order.slice(i + 1), ...order.slice(0, i + 1)].find((id) => rotation.pool.includes(id));
-    if (next && next !== theme.palette) showPalette(next);
-  }, rotation.min * 60_000);
-}
-
-export function setRotate(min: number) {
-  save("palette.rotate", String((rotation.min = min)));
-  schedule();
-}
-
-/** "Each start": src/app.html picks the palette before the first paint. */
-export const launch = $state({ on: read<string>("palette.launch", ["0", "1"], "0") === "1" });
-export function setLaunch(on: boolean) {
-  save("palette.launch", (launch.on = on) ? "1" : "0");
-}
-
-/** Tick or untick a palette. The last ticked one stays. */
-export function togglePool(id: PaletteId) {
-  const on = rotation.pool.includes(id);
-  if (on && rotation.pool.length === 1) return;
-  rotation.pool = PALETTES.map((p): PaletteId => p.id).filter((p) => (p === id ? !on : rotation.pool.includes(p)));
-  save("palette.pool", rotation.pool.join(","));
-  schedule();
-}
-schedule();
 
 dark.addEventListener("change", () => {
   const set = () => { theme.windowsDark = dark.matches; apply(); };

@@ -1,5 +1,8 @@
 // Remembers each picture's width / height (by its preview key) so the thumbnail grid can lay out rows before the images load, and how wide
 // a small one is, so it never stands larger than it is.
+import { newestOf } from "$lib/quota";
+
+const MOST = 60_000; // kept for the next start: all of 200,000 photos would fill the 5 MB that the whole app has
 const LARGE = 3000; // px: wider ones fill every window, their width says nothing
 export function ratios(storeKey: string) {
   let m: Record<string, number> = {};
@@ -26,8 +29,8 @@ export function ratios(storeKey: string) {
       timer ??= setTimeout(() => { // one update per 200 ms, however many images loaded
         timer = undefined; ver++;
       }, 200);
-      // 29,000 photos make a text of 1 MB, so it is written once he stops scrolling, not five times a second.
-      clearTimeout(saver); saver = setTimeout(() => { try { localStorage.setItem(storeKey, JSON.stringify(m)); } catch { /* full: the ratios are rebuilt as images load */ } }, 1500);
+      // 30,000 photos make a text of 1 MB, so it is written once he stops scrolling, not five times a second.
+      clearTimeout(saver); saver = setTimeout(() => { try { localStorage.setItem(storeKey, JSON.stringify(newestOf(m, MOST))); } catch { /* full: the ratios are rebuilt as images load */ } }, 1500);
     },
   };
 }

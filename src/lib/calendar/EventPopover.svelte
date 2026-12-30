@@ -1,5 +1,5 @@
-<!-- Create or edit one event: title (with quick add for new ones), date, times, all day, how often it comes, note, calendar.
-     A place that an event has from before is not shown, and stays with it. Enter saves, Esc cancels. -->
+<!-- Create or edit one event: title (with quick add for new ones), date, times, all day, its calendar, how often it comes, note.
+     Where it is: one of the places of Life > Map, kept by the name of the event, so its own words about a place stay with it. Enter saves, Esc cancels. -->
 <script module lang="ts">
   import { fmtDate } from "$lib/fmt";
   import { keeper } from "./kept";
@@ -9,6 +9,7 @@
     id: string | null; // null: a new event
     calendar_id: string;
     title: string;
+    named?: string; // a new event of this calendar has this name when none is typed, like "Work". With it, also "", the calendar was chosen already
     date: Date; // local midnight of the start day
     s: number; // wall-clock minutes on `date`; `e` may pass 1440 when it ends after midnight
     e: number;
@@ -25,8 +26,8 @@
   };
   export type Cal = { id: string; name: string; color: string; primary: boolean; writable: boolean; /** another person owns it at Google */ shared?: boolean };
 
-  // A click outside closes the card. What was typed or changed waits here: a new event's words for the next new one,
-  // an old event's changes for that event. Save, Delete, Cancel and Esc drop it; a save that fails puts it back.
+  // A click outside closes the card and saves it, and so does each other way out: only Cancel and Esc throw words away. What cannot be
+  // saved yet waits here, and a line says so: a new event's words for the next new one, an old event's changes for that event.
   const card = keeper<Partial<Draft>>();
 
   // Two cards are never read at once: when another event was open, its card goes first, and the new one waits for it.
@@ -40,11 +41,11 @@
   import TimeField from "./TimeField.svelte";
   import Pauses from "./Pauses.svelte";
   import WhichDays from "./WhichDays.svelte";
-  import Segmented from "$lib/settings/Segmented.svelte";
   import Switch from "$lib/settings/Switch.svelte";
   import { home } from "./home.svelte";
   import { thereWords } from "./there";
   import { EVERY, lastDay, ruleWords } from "./repeat";
+  import { tagFor } from "./kinds";
   import { plain } from "./note";
   import Glide from "$lib/ui/Glide.svelte";
   import Select from "$lib/ui/Select.svelte";
@@ -56,6 +57,12 @@
   import { portal } from "$lib/media/portal";
   import { pop } from "$lib/ui/pop";
   import { onBack } from "$lib/ui/back";
+  import { hold } from "$lib/mind/autosave";
+  import { undo } from "$lib/undo.svelte";
+  import { onPhone as far } from "$lib/phone";
+  import { pageOn } from "$lib/overview/overview";
+  import { places, stopsOf, type Stop } from "$lib/life/places.svelte";
+  import { leaveWords, wayWords } from "$lib/life/places-logic";
 
   let {
     draft = $bindable(),
@@ -79,8 +86,9 @@
     by?: () => Element | null | undefined;
     height?: number;
     /** How an event repeats, and when it rests. Only the event itself knows, its days do not. */
-    cal: Pick<CalendarStore, "rule" | "pauses" | "leftOut" | "daysOf" | "back">;
-    onsave: (d: Draft) => Promise<boolean>; // false: it was not saved
+    cal: Pick<CalendarStore, "rule" | "pauses" | "leftOut" | "daysOf" | "back"> & Partial<Pick<CalendarStore, "every">>;
+    /** False: it was not saved. `gone`: the card went by itself, and `draft` can be another event by now. */
+    onsave: (d: Draft, gone?: boolean) => Promise<boolean>;
     ondelete: (how: Gone) => void;
     oncancel: () => void;
   } = $props();
@@ -103,23 +111,31 @@
     origin = `${within(r.left + r.width / 2 - box.left - form.offsetLeft, form.offsetWidth)}px ${within(r.top + r.height / 2 - box.top - (phone.current ? form.offsetTop : top), height)}px`;
   });
   let confirm = $state(false);
-  let which = $state<"" | "ask" | "stretch">(""); // a repeat: Delete asks which days, in the place of the rows
+  let which = $state<"" | "ask" | "stretch" | "change">(""); // a repeat: Delete and Save ask which days, in the place of the rows
   const ask = async (w: typeof which) => { which = w; await tick(); if (!phone.current) form?.scrollIntoView({ block: "nearest", behavior: "smooth" }); };
   let badStart = $state(false);
   let badEnd = $state(false);
   // Quick add works from the times the user picked on the grid; typing "8pm" overrides them, deleting it brings them back.
-  const base = { date: draft.date, s: draft.s, e: draft.e };
+  const base = { date: draft.date, s: draft.s, e: draft.e, allDay: draft.allDay };
   let quick = $state<ReturnType<typeof quickParse> | null>(null);
-  let off = $state.raw<string[]>([]); // pieces that were read and taken back: they are only words
+  // Pieces that were read and taken back: they are only words. What the name of an old event says already, such as "Monday run", never moves it.
+  const words = (q: ReturnType<typeof quickParse>, of: string) => q.marks.map((m) => of.slice(m.a, m.b).toLowerCase());
+  const named0 = draft.id ? words(quickParse(draft.title, new Date()), draft.title) : [];
+  let off = $state.raw<string[]>(named0);
   const seen = $state({ day: "", time: "" }); // the pieces that count already: what he picks by hand after them stays
 
   const kept = card(draft.id);
-  onDestroy(kept.close);
+  onDestroy(() => { if (shown && kept.get()) leave(true); kept.close(); });
   const was = { ...draft };
   const back = kept.get();
   if (back) {
     Object.assign(draft, back);
-    typed(); // in a new event a typed time counts again
+    if (!draft.id) typed(); // in a new event a typed time counts again
+    else { // an old one kept its new day and time too, also one picked by hand
+      const { date, s, e, allDay } = draft;
+      typed();
+      Object.assign(draft, { date, s, e, allDay });
+    }
     noEarlyEnd();
   }
   const drop = () => kept.set();
@@ -127,7 +143,17 @@
     if (!draft || readOnly) return; // it closes
     const now = draft.id ? changes(was, draft) : changes({ title: "", note: "", repeat: "", until: "" }, { title: draft.title, note: draft.note ?? "", repeat: draft.repeat ?? "", until: draft.until ?? "" }) as Partial<Draft>;
     kept.set(Object.keys(now).some((k) => k !== "later") ? now : undefined); // which days it counts for is no change by itself
+    shown = { d: { ...$state.snapshot(draft), title }, no: series() ? "Open it and say which days it counts for." : ok ? "" : title ? "Its times are not right yet." : "It has no name yet." };
+    if (kept.get()) return hold(async () => !kept.get() || leave(false)); // the window closes
   });
+  /** The card as it was last, as `draft` is gone or another one when the card goes. `no`: why it cannot be saved as it stands. */
+  let shown: { d: Draft; no: string } | undefined;
+  async function leave(gone: boolean): Promise<boolean> {
+    const { d, no } = shown!;
+    if (!no) return keep(d, gone);
+    undo.problem = `${d.title ? `“${d.title}”` : "The event"} is not saved. ${no}`;
+    return false;
+  }
 
   onMount(() => {
     // On a phone an old event opens to be read: no keyboard over it.
@@ -143,8 +169,7 @@
   const onPhone = (node: HTMLElement) => (phone.current ? portal(node) : undefined);
 
   function typed() {
-    if (draft.id) return;
-    if (!draft.title.trim()) off = [];
+    if (!draft.title.trim()) off = named0;
     const q = quickParse(draft.title, new Date(), off);
     quick = q.s !== null || q.date ? q : null;
     const said = (day: boolean) => q.marks.filter((m) => (m.kind === "day") === day).map((m) => draft.title.slice(m.a, m.b).toLowerCase()).join(" ");
@@ -154,7 +179,7 @@
     seen.time = time;
     draft.s = q.s ?? base.s;
     draft.e = q.e ?? (q.s !== null ? q.s + base.e - base.s : base.e);
-    if (q.s !== null) draft.allDay = false;
+    draft.allDay = q.s === null && base.allDay;
   }
   /** Keeps the day or the time in the title as a word. */
   function asWord(day: boolean) {
@@ -171,16 +196,16 @@
       const e = (draft.e % 1440 || 1440) + (draft.days - 1) * 1440;
       draft.e = e > draft.s ? e : draft.s + 60;
     }
-    draft.allDay = on;
+    draft.allDay = base.allDay = on;
   }
 
   function setStart(v: number) {
-    if (!draft.id) Object.assign(base, { s: v, e: v + draft.e - draft.s });
+    Object.assign(base, { s: v, e: v + draft.e - draft.s });
     draft.e = v + draft.e - draft.s;
     draft.s = v;
   }
   function setEnd(v: number) {
-    if (!draft.id) base.e = v;
+    base.e = v;
     draft.e = v;
   }
 
@@ -190,7 +215,7 @@
   function setDay(v: string) {
     // "Clear" has no meaning here: the field shows its day again.
     draft.date = v ? midnight(new Date(`${v}T00:00`)) : new Date(draft.date);
-    if (!draft.id) base.date = draft.date;
+    base.date = draft.date;
     noEarlyEnd();
   }
   const last = $derived(iso(addDays(draft.date, draft.days - 1)));
@@ -217,13 +242,24 @@
     if (!step || readOnly) return;
     e.preventDefault();
     const n = (choices.findIndex((c) => c.id === draft.calendar_id) + step + choices.length) % choices.length;
+    picked = true;
     draft.calendar_id = choices[n].id;
     (e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>("[role=radio]")[n].focus();
   }
 
+  // Every event has a tag: its calendar. A new one gets the likely tag while its name is typed, until he picks one himself.
+  let picked = $state(!!draft.id || draft.named !== undefined || !!back?.calendar_id);
+  const first = draft.calendar_id;
+  $effect(() => {
+    if (picked || !draft || readOnly) return;
+    const to = tagFor(title, untrack(() => calendars.filter((c) => c.writable)), untrack(() => cal.every ?? [])) || first;
+    untrack(() => { if (draft.calendar_id !== to) draft.calendar_id = to; });
+  });
+
   // Writable calendars to pick from; a read-only event shows only its own.
   const choices = $derived(readOnly ? calendars.filter((c) => c.id === draft.calendar_id) : calendars.filter((c) => c.writable));
-  const title = $derived((quick?.title || draft.title).trim());
+  const named = $derived(!draft.id && draft.calendar_id === was.calendar_id ? draft.named ?? "" : "");
+  const title = $derived((quick ? quick.title : draft.title).trim() || named || draft.title.trim());
   const ok = $derived(!!title && (draft.allDay || ((draft.e > draft.s || (!!draft.id && draft.s === was.s && draft.e === was.e)) && !badStart && !badEnd)) && !readOnly);
   // An end on another day names it: "Thu" the next morning, "Sat 26 Dec" after days.
   const endDay = $derived(draft.e > 1440 ? fmtDate(addDays(draft.date, Math.floor(draft.e / 1440)), draft.e - draft.s >= 1440 ? { weekday: "short", day: "numeric", month: "short" } : { weekday: "short" }) + " · " : "");
@@ -231,19 +267,43 @@
   // Its own clock, when that is not this laptop's.
   const there = $derived(thereWords(draft.from?.zone, atMinutes(draft.date, draft.s), atMinutes(draft.date, draft.e)));
 
-  // "Count down": the Overview ticket counts to this event.
+  // ---- Where it is. An event that exists takes it at once, as the count on Overview does, a new one when it is saved. ----
+
+  const mapped = !far() && pageOn("/map");
+  let stop = $state.raw<Stop>();
+  let spot = $state<string>(); // picked for a new event
+  const whereNow = async () => { const day = midnight(was.date); stop = (await stopsOf(day, addDays(day, 1))).find((s) => s.id === was.id && s.start === was.from?.start); };
+  onMount(() => { if (mapped) places.load().then((all) => (all.length && was.id && !was.allDay ? whereNow() : undefined)).catch(() => {}); });
+  const byName = $derived(places.list.find((p) => p.events.some((e) => e.toLowerCase() === title.toLowerCase()))?.name ?? "");
+  const place = $derived(spot ?? (stop?.at || byName));
+  async function settle(at: string) {
+    if (!draft.id) return void (spot = at);
+    try { await places.event(was.title, at); await whereNow(); } catch (e) { undo.problem = String(e); }
+  }
+
+  // The Overview ticket counts to this event. Not offered for a day of a repeat: one that counts already can still be stopped.
   const counted = $derived(!!draft.id && prefs.countdown?.id === draft.id);
   const mark = () => ({ id: draft.id!, title: title.slice(0, 200), date: iso(draft.date), place: "" });
   const count = (on: boolean) => setPref("countdown", on ? mark() : null).catch(() => {});
 
+  /** A change of a repeat asks which days take it. A new last day counts for all of them anyway. */
+  const series = () => !!draft.series && home.own && Object.keys(changes(was, draft)).some((k) => k !== "later" && k !== "ends");
   function submit(e: SubmitEvent) {
     e.preventDefault();
     if (!ok || !draft) return; // no draft: a second Enter while the card goes
+    if (series()) return void ask("change");
+    send();
+  }
+  function send(later?: boolean) {
+    if (draft) keep({ ...draft, title, later });
+  }
+  async function keep(d: Draft, gone = false) {
     const words = kept.get();
     drop(); // at once: the next new event starts empty while this one is on its way
-    onsave({ ...draft, title }).then((saved) => {
-      if (!saved && words && !kept.get()) kept.set(words);
-    });
+    const saved = await onsave(d, gone);
+    if (!saved && words && !kept.get()) kept.set(words);
+    if (saved && place && (spot !== undefined || d.title !== was.title)) places.event(d.title, place).catch((e) => (undo.problem = String(e))); // the place goes along with a new name
+    return saved;
   }
 </script>
 
@@ -268,16 +328,16 @@
     bind:this={titleInput}
     bind:value={draft.title}
     oninput={typed}
-    placeholder={draft.id ? "Title" : "Add a title"}
+    placeholder={draft.id ? "Title" : named || "Add a title"}
     aria-label="Title"
     maxlength="200"
     autocomplete="off"
     disabled={readOnly}
   />
-  {#if !draft.id}
+  {#if !draft.id || quick}
     <!-- Always there for a new event, so typing never moves the rows below. -->
     <p class="hint new" aria-live="polite">
-      {#if quick}<strong>{quick.title || "Untitled"}</strong> 
+      {#if quick}<strong>{quick.title || named || "Untitled"}</strong> 
         {#each [true, false] as day (day)}{#if day ? quick.date : quick.s !== null}{@const says = day ? seen.day : seen.time}
           <button type="button" class="read" aria-label="{says}. Press to keep it as a word" onclick={() => asWord(day)}>{says}<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5 5l6 6M11 5l-6 6" /></svg></button>{/if}{/each}
       {:else}You can type a time too: “Gym 18:00-19:30”{/if}
@@ -287,9 +347,9 @@
   {/if}
 
   {#if which}
-    <WhichDays day={iso(midnight(new Date(draft.from!.start.length === 10 ? `${draft.from!.start}T00:00` : draft.from!.start)))} stretch={which === "stretch"} own={home.own}
+    <WhichDays day={iso(midnight(new Date(draft.from!.start.length === 10 ? `${draft.from!.start}T00:00` : draft.from!.start)))} stretch={which === "stretch"} change={which === "change"} own={home.own}
       days={async (from, to) => (await cal.daysOf(draft.from!, from, to)).map((e) => iso(new Date(e.all_day ? `${e.start}T00:00` : e.start)))}
-      onpick={(how) => { drop(); ondelete(how); }} onback={() => (which = "")} />
+      onpick={(how) => { if (which === "change") return send(how === "later" || undefined); drop(); ondelete(how); }} onback={() => (which = "")} />
   {:else}
   <div class="row when">
     <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" /><path d="M8 4.8V8l2.2 1.4" /></svg>
@@ -308,6 +368,30 @@
       <span class="len">{draft.e > draft.s ? endDay + duration(draft.e - draft.s) : ""}</span>
     </div>
     {#if badStart || badEnd}<p class="hint" role="alert">That is not a time. Try 18:30 or 6pm.</p>{:else if there}<p class="hint in">{there}</p>{/if}
+  {/if}
+
+  {#if choices.length}
+    <div class="row where"><span class="lab">Tag</span>
+    <!-- The radios take focus, not the group. -->
+    <!-- svelte-ignore a11y_interactive_supports_focus -->
+    <div class="cals" role="radiogroup" aria-label="Tag" onkeydown={arrows} style:--cal={choices.find((c) => c.id === draft.calendar_id)?.color}>
+      <Glide />
+      {#each choices as c (c.id)}
+        <button
+          type="button"
+          class="glide-chip"
+          role="radio"
+          aria-checked={draft.calendar_id === c.id}
+          tabindex={draft.calendar_id === c.id ? 0 : -1}
+          style:--cal={c.color}
+          disabled={readOnly}
+          onclick={() => { picked = true; draft.calendar_id = c.id; }}
+        >
+          <i></i>{c.name}
+        </button>
+      {/each}
+    </div>
+    </div>
   {/if}
 
   {#if draft.series || !readOnly}
@@ -331,39 +415,27 @@
     {#if draft.series && (home.own || !readOnly)}<Pauses list={() => cal.pauses(untrack(() => draft))} one={() => cal.leftOut(untrack(() => draft))} back={(from, to, id) => { cal.back(draft, from, to, id); drop(); oncancel(); }} more={() => ask("stretch")} {readOnly} />{/if}
   {/if}
 
+  {#if mapped && places.list.length && !draft.allDay}
+    <div class="row often at">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 14.2C4.9 11.1 3.4 8.8 3.4 6.5a4.6 4.6 0 0 1 9.2 0c0 2.3-1.5 4.6-4.6 7.7z" /><circle cx="8" cy="6.5" r="1.5" /></svg>
+      <Select class="sm" label="Where it is" options={[{ value: "", label: "No place" }, ...places.list.map((p) => ({ value: p.name, label: p.name }))]} value={place} onchange={settle} />
+      {#if stop?.way && place === stop.at}<span class="len">{leaveWords(stop.way, new Date())}, {wayWords(stop.way)}</span>{/if}
+    </div>
+  {/if}
+
   {#if !readOnly || was.note}
     <div class="row">
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h7" /></svg>
-      <textarea class="note" data-prose rows="1" use:grow={draft.note} bind:value={() => (marked !== null && draft.note === was.note ? marked : draft.note ?? ""), (v) => (draft.note = v)} placeholder="Add a note" aria-label="Note" maxlength="4000" readonly={readOnly}></textarea>
+      <textarea class="note" data-prose rows="1" use:grow={draft.note} bind:value={() => (marked !== null && draft.note === was.note ? marked : draft.note ?? ""), (v) => (draft.note = v)} placeholder="Note" aria-label="Note" maxlength="4000" readonly={readOnly}></textarea>
     </div>
   {/if}
 
-  {#if choices.length > 1 || readOnly}
-    <!-- The radios take focus, not the group. -->
-    <!-- svelte-ignore a11y_interactive_supports_focus -->
-    <div class="cals" role="radiogroup" aria-label="Calendar" onkeydown={arrows} style:--cal={choices.find((c) => c.id === draft.calendar_id)?.color}>
-      <Glide />
-      {#each choices as c (c.id)}
-        <button
-          type="button"
-          class="glide-chip"
-          role="radio"
-          aria-checked={draft.calendar_id === c.id}
-          tabindex={draft.calendar_id === c.id ? 0 : -1}
-          style:--cal={c.color}
-          disabled={readOnly}
-          onclick={() => (draft.calendar_id = c.id)}
-        >
-          <i></i>{c.name}
-        </button>
-      {/each}
-    </div>
-  {/if}
+  {#if draft.series && !readOnly && draft.ends !== undefined}<p class="hint in">The new last day counts for every day of it.</p>
+  {:else if draft.series && !readOnly && !home.own}<p class="hint in">Other changes are for this day only.</p>{/if}
 
-  {#if draft.series && !readOnly && home.own}
-    <div class="which"><Segmented label="What changes" options={[{ v: "one", label: "This day" }, { v: "later", label: "Later ones too" }]} value={draft.later ? "later" : "one"} onchange={(v) => (draft.later = v === "later" || undefined)} /></div>
-    {#if draft.ends !== undefined && !draft.later}<p class="hint">The new last day counts for every day of it.</p>{/if}
-  {:else if draft.series && !readOnly}<p class="hint in">{draft.ends === undefined ? "Other changes are for this day only." : "The new last day counts for every day of it."}</p>{/if}
+  {#if draft.id && title && (counted || (!draft.series && iso(draft.date) >= iso(new Date())))}
+    <label class="row whole down"><Switch small on={counted} label="Count down to it on Overview" onchange={count} />Count down to it on Overview</label>
+  {/if}
 
   <div class="foot">
     {#if readOnly}
@@ -372,9 +444,6 @@
       <button type="button" class="del" class:sure={confirm} onclick={() => (draft.series ? ask("ask") : confirm ? (drop(), ondelete("one")) : (confirm = true))}>
         {confirm ? "Delete?" : "Delete"}
       </button>
-    {/if}
-    {#if draft.id && title && !confirm && (counted || iso(draft.date) >= iso(new Date()))}
-      <button type="button" class="del count" class:on={counted} aria-pressed={counted} onclick={() => count(!counted)}>Count down</button>
     {/if}
     <span class="gap"></span>
     <button type="button" class="ghost" onclick={() => (drop(), oncancel())}>{readOnly ? "Close" : "Cancel"}</button>
@@ -441,8 +510,11 @@
     font-size: 12px; font-weight: 500; color: var(--ink-soft);
   }
 
+  .down { justify-self: start; margin: 0; padding: 0 4px; }
+  .where { flex-wrap: nowrap; align-items: baseline; }
+  .lab { flex: none; padding-left: 4px; font-size: 12px; font-weight: 500; color: var(--ink-soft); }
   .cals {
-    display: flex; flex-wrap: wrap; gap: 6px; --rest: var(--field);
+    flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 6px; --rest: var(--field);
     --glide: color-mix(in oklab, var(--cal) 22%, var(--card));
     --glide-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--cal) 70%, var(--card));
   }
@@ -455,10 +527,7 @@
   .cals i { width: 8px; height: 8px; border-radius: 50%; background: var(--cal); }
   .cals button[aria-checked="true"] { color: var(--ink); font-weight: 600; }
 
-  .which { display: grid; }
-  .which :global(button) { white-space: nowrap; }
-
-  .foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 4px; margin-top: 2px; } /* the four buttons of an old event fit one row */
+  .foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 4px; margin-top: 2px; }
   .gap { flex: 1; }
   .ro { font-size: 12px; color: var(--ink-faint); }
   .ghost, .save, .del { padding: 0 10px; min-height: 32px; font-size: 12px; font-weight: 600; }
@@ -467,7 +536,6 @@
   .save { background: var(--accent); color: var(--accent-ink); }
   .save:disabled { opacity: 0.45; }
   .del { padding: 0 10px; color: var(--ink-soft); }
-  .del.on { background: color-mix(in oklab, var(--gold) 26%, transparent); color: var(--ink); }
   .del:hover { color: var(--accent); background: var(--hover); }
   .del.sure { background: var(--accent-deep); color: var(--accent-ink); }
 

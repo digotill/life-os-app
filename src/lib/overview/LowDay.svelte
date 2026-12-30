@@ -13,8 +13,8 @@
   const when = $derived.by(() => { const t = next ? timeOf(next, clock()) : ""; return Number(t[0]) >= 0 ? `at ${t}` : t.toLowerCase(); }); // "at 18:00", or "until 06:00" for a night that began yesterday
 </script>
 
-<section class="card lowday" data-tell="Three small things, and they are enough today.">
-  <h2 class="serif-i">Low day</h2>
+<section class="card lowday">
+  <h2 class="serif-i">A lighter day</h2>
   <p>Three small things are enough. Your habits wait and lose nothing.</p>
   {#each list as t (t.text)}
     <TaskRow full it={{ line: 0, raw: "", text: t.text, done: t.done, date: null }} {today} ontoggle={() => lows.tick(today, t.text, !t.done)} />

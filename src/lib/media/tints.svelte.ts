@@ -10,16 +10,18 @@ const load = (): Kept => { try { return JSON.parse(localStorage.getItem(KEY) ?? 
 const store = $state<{ map: Kept }>({ map: load() });
 const asked = new Set<string>(); // being read now, or would not load
 
-/** The colours of a picture as palette variables, "" for a grey one. Kept nowhere. */
-export async function read(src: string) {
+/** The two colours of a picture, none for a grey one. Kept nowhere. */
+export async function pairOf(src: string) {
   const img = new Image();
   img.crossOrigin = "anonymous"; // the app's file server allows it; without this the canvas gives no pixels
   img.src = src;
   await img.decode();
   const g = new OffscreenCanvas(32, 48).getContext("2d", { willReadFrequently: true })!;
   g.drawImage(img, 0, 0, 32, 48);
-  return vars(pair(g.getImageData(0, 0, 32, 48).data));
+  return pair(g.getImageData(0, 0, 32, 48).data);
 }
+/** The same as palette variables, "" for a grey one. */
+export const read = async (src: string) => vars(await pairOf(src));
 
 /** The palette variables for a title's cover, for a `style`: "" while it has none, or when it is grey. `art` is a picture to use when there is no cover. */
 export function tintOf(title: string, art = ""): string {

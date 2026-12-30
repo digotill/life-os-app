@@ -1,6 +1,8 @@
 <!-- Habits: the list in habits.md, each day's ticks in that day's file under ## Habits.
-     A row is one thread of beads, a bead for each day: 25 weeks in bows (strand.ts), then the last seven days, large and to tick. -->
+     A row is one thread of beads, a bead for each day: 25 weeks in bows (strand.ts), then the last seven days, large and to tick.
+     Remove takes only its line out of habits.md: the ticks stay in the days, so Undo brings all of it back. -->
 <script lang="ts">
+  import { tick } from "svelte";
   import Skeleton from "$lib/ui/Skeleton.svelte";
   import Art from "$lib/art/Art.svelte";
   import HeadArt from "$lib/art/HeadArt.svelte";
@@ -9,11 +11,11 @@
   import { fmtDate } from "$lib/fmt";
   import { takeFocus } from "$lib/run";
   import Unsaved from "$lib/Unsaved.svelte";
-  import { Sure } from "$lib/sure.svelte";
   import { keepFresh } from "$lib/lists.svelte";
   import { habitList as habits } from "$lib/plan-lists.svelte";
-  import { plus, parse, strengths, total, ticked } from "$lib/plan-logic";
+  import { monday, plus, parse, spares, strengths, total, ticked } from "$lib/plan-logic";
   import { lows } from "$lib/overview/low.svelte";
+  import Rename from "$lib/media/Rename.svelte";
   import HabitWeek from "$lib/overview/HabitWeek.svelte";
   import { BOW, HIGH, TAIL, bead, bows, nearest, strand, wordOf } from "$lib/overview/strand";
 
@@ -25,7 +27,6 @@
   const ticks = $derived(habits.shown.ticks);
   const today = $derived(habits.today);
   const draft = habits.draft;
-  const sure = new Sure(); // a habit asks twice before it goes
   let shift = $state(0); // weeks back from the last seven days
   let making = $state(!!draft.text); // words that were typed before the page went away
   opensOnNew(() => (making = true));
@@ -48,13 +49,16 @@
     for (const h of list) first[h] = all.find((d) => ticked(ticks, d, h)) ?? "";
     return first;
   });
-  const strands = $derived(list.map((h) => strand(before, (d) => ticked(ticks, d, h), began[h])));
+  const paid = $derived(list.map((h) => spares(ticks, h, today, low)));
+  const strands = $derived(list.map((h, r) => strand(before, (d) => ticked(ticks, d, h), began[h], paid[r])));
+  /** Said only when one is used: what is left of the two spare days of this week. */
+  const leftOf = (r: number) => { const n = [...paid[r]].filter((d) => d >= monday(today)).length; return shift || !n ? "" : n === 1 ? "1 spare day left" : "spare days used"; };
   // The name of a month stands over the week it begins in, when the next one leaves it room.
   const months = $derived(before.flatMap((d, i) => (d.endsWith("-01") ? [{ k: Math.floor(i / 7), name: label(d, { month: "short" }) }] : [])));
 
   // The day under the mouse: one mark that goes from bead to bead.
   let at = $state<{ row: number; i: number } | null>(null);
-  const said = (h: string, d: string) => `${longDay(d)}: ${ticked(ticks, d, h) ? "done" : d === today ? "not yet" : low[d] ? "a low day" : !began[h] || d < began[h] ? "before it began" : "not done"}`;
+  const said = (h: string, d: string, spare: boolean) => `${longDay(d)}: ${ticked(ticks, d, h) ? "done" : d === today ? "not yet" : low[d] ? "a lighter day" : spare ? "a spare day" : !began[h] || d < began[h] ? "before it began" : "not done"}`;
   function look(e: PointerEvent, row: number) {
     const r = (e.currentTarget as Element).getBoundingClientRect(), k = wide / r.width;
     at = { row, i: nearest((e.clientX - r.left) * k, ((e.clientY - r.top) / r.height) * HIGH, before.length) };
@@ -65,6 +69,11 @@
     if (!draft.text.trim()) return;
     making = false;
     habits.add(draft.take().text);
+  }
+  /** One place up or down. The button that was pressed keeps the focus, at the end of the list the other one takes it. */
+  function shove(h: string, by: 1 | -1, on: HTMLButtonElement) {
+    void habits.move(h, by);
+    tick().then(() => (on.disabled ? on.parentElement!.querySelector<HTMLElement>("button:not(:disabled)") : on)?.focus());
   }
   // Arrow keys move between the large beads.
   function nav(e: KeyboardEvent) {
@@ -85,7 +94,7 @@
     {#if list.length}<p class="page-sub rise" style="--d: 60ms">{shift ? `${label(days[0], { day: "numeric", month: "short" })} to ${label(end, { day: "numeric", month: "short" })}` : `${done} of ${list.length} today`}</p>{/if}
   </div>
   <div class="acts rise" style="--d: 70ms">
-    {#if list.length || !habits.loaded}<button class="btn pri" aria-label="New habit" onclick={() => (making = !making)} aria-expanded={making}>
+    {#if list.length || !habits.loaded || habits.problem}<button class="btn pri" aria-label="New habit" onclick={() => (making = !making)} aria-expanded={making}>
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg><span>New<span class="more-room">&nbsp;habit</span></span>
     </button>{/if}
     {#if list.length}
@@ -97,7 +106,7 @@
 </header>
 
 {#if making}
-  <form class="card make" data-tell="Name the habit and press Add." onsubmit={make}>
+  <form class="card make" onsubmit={make}>
     <input bind:value={draft.text} placeholder="Stretch for 10 minutes" aria-label="New habit" use:takeFocus />
     <button class="btn pri" disabled={!draft.text.trim()}>Add habit</button>
   </form>
@@ -107,7 +116,7 @@
 
 {#if list.length}
   <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-  <section class="table pane bare rise" class:more={list.length > 4} class:many={list.length > 7} role="grid" tabindex="-1" onkeydown={nav} data-tell="Each bead is a day, press a large one to tick it." data-real="This is your real list." style="--d: 90ms">
+  <section class="table pane bare rise" class:more={list.length > 4} class:many={list.length > 7} role="grid" tabindex="-1" onkeydown={nav} style="--d: 90ms">
     <div class="row top" role="presentation">
       <span></span>
       <span class="months" aria-hidden="true" bind:contentRect={room}>{#each months as m, i}{#if (months[i + 1]?.k ?? weeks + 1) - m.k > 1}<span style:left="{(m.k * BOW * 100) / wide}%">{m.name}</span>{/if}{/each}</span>
@@ -118,22 +127,27 @@
       {@const n = total(ticks, h)}
       <div class="row" role="row" style:--c={colors[r % colors.length]}>
         <div class="who" role="rowheader">
-          <span class="nm">{h}</span>
-          <span class="word" use:tip={`${Math.round(lines[r].at(-1) ?? 0)} of 100, ${n} ${n === 1 ? "time" : "times"} in all`}>{wordOf(lines[r])}</span>
-          <button class="x" class:ask={sure.key === h} aria-label={sure.key === h ? `Confirm: remove ${h}` : `Remove ${h}`} onclick={() => sure.hit(h, () => habits.remove(h))} onblur={() => sure.key === h && (sure.key = "")}>{sure.key === h ? "Sure?" : "Remove"}</button>
+          <span class="nm"><Rename name={h} onrename={(to) => habits.rename(h, to)} /></span>
+          <span class="word" use:tip={`${Math.round(lines[r].at(-1) ?? 0)} of 100, ${n} ${n === 1 ? "time" : "times"} in all`}>{wordOf(lines[r])}</span>{#if leftOf(r)}<span class="word spare">{leftOf(r)}</span>{/if}
+          <button class="x" aria-label="Remove {h}" onclick={() => habits.remove(h)}>Remove</button>
+          {#if list.length > 1}<span class="mv">
+            <button disabled={!r} aria-label="Move {h} up" onclick={(e) => shove(h, -1, e.currentTarget)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 10l4-4 4 4" /></svg></button>
+            <button disabled={r === list.length - 1} aria-label="Move {h} down" onclick={(e) => shove(h, 1, e.currentTarget)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 6l4 4 4-4" /></svg></button>
+          </span>{/if}
         </div>
         <div class="strand" role="gridcell" tabindex="-1" onpointermove={(e) => look(e, r)} onpointerleave={() => (at = null)}>
           <svg viewBox="0 0 {wide} {HIGH}" role="img" aria-label="{h}, the {weeks} weeks before: {before.filter((d) => ticked(ticks, d, h)).length} of {before.length} days">
-            <path class="thread" d={s.thread} /><path class="rings" d={s.rings} /><path class="beads" d={s.beads} />
+            <path class="thread" d={s.thread} /><path class="rings" d={s.rings} /><path class="paid" d={s.paid} /><path class="beads" d={s.beads} />
           </svg>
-          {#if at?.row === r && at.i < before.length}<span class="spot" style:left="{(bead(at.i)[0] * 100) / wide}%" style:top="{(bead(at.i)[1] * 100) / HIGH}%" use:tip={said(h, before[at.i])}></span>{/if}
+          {#if at?.row === r && at.i < before.length}<span class="spot" style:left="{(bead(at.i)[0] * 100) / wide}%" style:top="{(bead(at.i)[1] * 100) / HIGH}%" use:tip={said(h, before[at.i], paid[r].has(before[at.i]))}></span>{/if}
         </div>
-        <div class="seven" role="gridcell"><HabitWeek beads habit={h} {days} {today} {ticks} color={colors[r % colors.length]} row={r} onpress={(d, on) => habits.tick(h, d, on)} /></div>
+        <div class="seven" role="gridcell"><HabitWeek beads spare={paid[r]} habit={h} {days} {today} {ticks} color={colors[r % colors.length]} row={r} onpress={(d, on) => habits.tick(h, d, on)} /></div>
       </div>
     {/each}
   </section>
+{:else if habits.problem} <!-- said above: a list that was not read is not an empty one -->
 {:else if habits.loaded}
-  <div class="empty" data-tell="Your habits will hang here, one thread for each."><Art name="empty/beads" width={300} /><p>No habits yet.</p><button class="btn pri" onclick={() => (making = true)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>New habit</button></div>
+  <div class="empty"><Art name="empty/beads" width={300} /><p>No habits yet.</p><button class="btn pri" onclick={() => (making = true)}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" /></svg>New habit</button></div>
 {:else}
   <Skeleton id="habits" lines={7} h={340} />
 {/if}
@@ -156,18 +170,25 @@
   .letters { display: grid; grid-template-columns: repeat(7, 1fr); justify-items: center; }
   .letters span { width: 24px; text-align: center; }
   .letters .now { color: var(--accent); }
-  .who { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; column-gap: 12px; }
+  .who { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; column-gap: 12px; }
   .nm { grid-column: 1 / -1; font-size: 18px; font-weight: 700; line-height: 1.2; overflow-wrap: anywhere; }
+  .nm :global(.nm) { margin-left: -6px; }
+  .nm :global(.rn) { width: 100%; margin-left: -10px; }
   .word { font-size: 14.5px; color: var(--ink-soft); }
   .x { justify-self: start; min-height: 24px; padding: 0 6px; margin: 0 -6px; border-radius: 12px; font-size: 13px; font-weight: 600; color: var(--ink-faint); opacity: 0; transition: opacity 150ms var(--ease-out); }
-  .row:hover .x, .x:focus-visible, .x.ask { opacity: 1; }
-  .x.ask { color: var(--accent); }
+  .row:hover .x, .x:focus-visible { opacity: 1; }
+  .mv { position: absolute; right: 0; bottom: 0; display: flex; opacity: 0; transition: opacity 150ms var(--ease-out); }
+  .row:hover .mv, .mv:focus-within { opacity: 1; }
+  .mv button { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 12px; color: var(--ink-faint); }
+  .mv button:hover { background: var(--hover); color: var(--ink); }
+  .mv button:disabled { opacity: 0.35; background: none; }
+  .mv svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
   .strand { position: relative; min-width: 0; }
   .strand svg { display: block; width: 100%; height: auto; overflow: visible; }
   .strand path { fill: none; }
   .thread { stroke: var(--thread); }
   .rings { stroke: color-mix(in oklab, var(--ink) 34%, transparent); }
-  .strand .beads { fill: var(--c); }
+  .strand :is(.beads, .paid) { fill: var(--c); }
   .seven { position: relative; }
   .seven::before { content: ""; position: absolute; right: calc(100% - (var(--step) - var(--dot)) / 2 - 1px); width: calc(var(--gap) + (var(--step) - var(--dot)) / 2 + 1px); top: calc(50% - 0.75px); height: 1.5px; background: var(--thread); }
   .spot { position: absolute; width: 14px; height: 14px; margin: -7px; border-radius: 50%; box-shadow: 0 0 0 1.5px var(--ink); }
@@ -186,7 +207,9 @@
     .months { height: 0; visibility: hidden; }
     .strand { order: 1; }
     .seven::before { display: none; }
-    .x { opacity: 1; min-height: 44px; margin-block: -12px; }
+    .x, .mv { opacity: 1; }
+    .x { min-height: 44px; margin-block: -12px; }
+    .mv button { width: 44px; height: 44px; }
     .letters, .seven { --dot: 38px; margin: 0 -4px; }
   }
 </style>

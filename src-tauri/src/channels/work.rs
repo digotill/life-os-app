@@ -298,7 +298,10 @@ fn get(job: &Job, lists: &Lists, note: &str) -> R<()> {
         say(&d);
     }, go_on)?;
     match job {
-        Job::Link(id) => change(|b| { b.links.retain(|l| l != id); b.done.push((id.clone(), crate::library::text(&file))); }),
+        Job::Link(id) => {
+            crate::sponsor::came(&file, id);
+            change(|b| { b.links.retain(|l| l != id); b.done.push((id.clone(), crate::library::text(&file))); })
+        }
         Job::Own(id, _) if file_of(id).is_some_and(|f| f.is_file()) => Ok(()),
         Job::Own(..) => Err("yt-dlp finished but the file was not found".into()),
     }

@@ -55,6 +55,13 @@ test("a card has a fixed column, whatever its height, and none is lost", () => {
   assert.equal(seats(null, Array.from({ length: 500 }, (_, i) => `${i}`), 4, true).cols.flat().length, 500);
 });
 
+test("each card goes to the column that is the shortest by then", () => {
+  const high = { a: 300, b: 40, c: 100, d: 50, e: 200, new: 10 }, tall = (f) => high[f];
+  const first = seats(null, ["a", "b", "c", "d", "e"], 3, true, tall);
+  assert.deepEqual(first.cols, [["a"], ["b", "d", "e"], ["c"]]);
+  assert.deepEqual(seats(first, ["new", "a", "b", "c", "d", "e"], 3, true, tall).cols, [["a"], ["b", "d", "e"], ["new", "c"]]);
+});
+
 test("a card that is pinned and unpinned goes back to its place", () => {
   const all = ["a", "b", "c", "d", "e", "f", "g"], first = seats(null, all, 3, true), left = seats(first, all.filter((f) => f !== "d"), 3, true);
   assert.deepEqual(left.cols, [["a", "g"], ["b", "e"], ["c", "f"]], "only its own column closes the gap");

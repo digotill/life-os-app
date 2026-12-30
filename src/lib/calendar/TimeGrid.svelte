@@ -5,12 +5,13 @@
   import { fmtDate } from "$lib/fmt";
   import { Spring } from "svelte/motion";
   import { tick } from "svelte";
+  import { thereAt } from "./there";
   import { STEP, snap, midnight, addDays, minutesInDay, atMinutes, shift, toHHMM, nextFree, timedOn, timesOn, daysBetween, runs, barsIn, mark, runWhen, instanceOn, dragged, labelled, drawnLanes, DAY_MIN, MIN_EV, MIN_EV_TOUCH, beside as nextTo, ymd } from "../calendar-time";
   import { goto } from "$app/navigation";
   import Mark from "./Mark.svelte";
   import TaskChip from "./TaskChip.svelte";
   import type { Beside, Due } from "./beside.svelte";
-  import { linesOver, roomOver } from "./over";
+  import { fitted, linesOver, roomOver } from "./over";
   import { bandsIn, isStretch, quietOn, type Quiet } from "./quiet";
   import { TODO_LEN } from "./todo-time";
   import "./bar.css";
@@ -60,18 +61,20 @@
   };
   const cols = $derived(days.map((d, i) => drawnLanes(timedOn(blocks(d, i), d), PX, least)));
   const allRuns = $derived(runs(cal.events));
-  const bars = $derived(barsIn(runs(beside.events).filter((r) => !isStretch(r)), days[0], n));
+  const most = $derived(Math.floor((allH * 0.3) / 27));
+  const allBars = $derived(barsIn(runs(beside.events).filter((r) => !isStretch(r)), days[0], n));
   const bands = $derived(bandsIn(beside.quiet, days[0], n));
   // Each day has one colour, as in the month: that of its shortest period.
   const tints = $derived(days.map((d) => quietOn(beside.quiet, d)[0]).flatMap((q, i, all) => (q && q !== all[i - 1] ? [{ q, s: i, e: ((e) => (e < 0 ? n : e))(all.findIndex((x, k) => k > i && x !== q)) }] : [])));
   // A timed repeat takes its band's colour in the grid too, so the days read as one thing.
   const toneOf = $derived(new Map(allRuns.filter((r) => r.band).flatMap((r) => r.events.map((e) => [e.id, r.tone] as const))));
   const colorOf = (ev: Block) => ev.kind === "todo" ? "var(--todo, var(--accent))" : ev.kind === "gym" ? "var(--ring-3)" : toneOf.get(ev.id) ?? cal.tint(ev);
+  const fit = $derived(fitted(bands, allBars, n, most)), bars = $derived(fit.bars);
   const over = $derived(linesOver(bands, bars, n));
   type Top = { due: Due } | { gym: string; done: boolean };
   const tops = $derived(days.map((d, i): Top[] => [...plans[i].filter((g) => g.at === null).map((g) => ({ gym: g.name, done: g.done })), ...beside.dueOn(d).filter((t) => !t.time).map((due) => ({ due }))]));
   // The part over the hours takes about a third of a low window at most, so the hours keep their height. The rest is "N more", which opens the day.
-  const rooms = $derived(roomOver(tops.map((t) => t.length), over.from, Math.floor((allH * 0.3) / 27)));
+  const rooms = $derived(roomOver(tops.map((t) => t.length), over.from, most));
   const todayIdx = $derived(days.findIndex((d) => daysBetween(d, clock) === 0));
   const nowMin = $derived(minutesInDay(clock, midnight(clock)));
   const label = (d: Date, o: Intl.DateTimeFormatOptions) => fmtDate(d, o);
@@ -216,7 +219,7 @@
 
   // ---- The popover: create and edit ----
 
-  let popH = $state(0);
+  let popH = $state(0); // the tallest the open card was: when it gets lower, as for "Delete which days?", its top stays
   let dayWas = 0; // the day of the open event before the card changed it
   let draftKey = $state(0); // a new popover for each open, not for each change inside it
   let by: Element | null = null; // what was pressed; a new event has its outline in the hours
@@ -227,6 +230,7 @@
     if (ev.due) return ontodo(ev.due, days[i], gridEl!.querySelector(`[data-ev="${CSS.escape(ev.id)}"]`) ?? gridEl!);
     if (cal.openPerson(ev, el) || ev.id.startsWith("tmp-")) return; // a tmp- one is still saving
     draftKey++;
+    popH = 0;
     picked = { i, s: Math.max(0, s) };
     by = el === gridEl ? gridEl.querySelector(`[data-ev="${CSS.escape(ev.id)}"][data-i="${i}"]`) : el;
     draft = toDraft(ev);
@@ -237,6 +241,7 @@
     const to = cal.newCal();
     if (!to) return cal.cantNew();
     draftKey++;
+    popH = 0;
     picked = { i, s };
     by = null;
     draft = newDraft(to.id, days[i], s, e);
@@ -244,7 +249,7 @@
 
   /** A period of the user's own opens as its event, a trip in Travel. A holiday only says its name. */
   function openQuiet(q: Quiet<Ev>, d: Date, i: number, el: Element) {
-    if (q.trip) goto("/plan/travel");
+    if (q.trip) goto(`/travel?trip=${encodeURIComponent(q.trip)}`);
     else if (q.events.length) open(instanceOn(q as { events: Ev[] } as Parameters<typeof instanceOn<Ev>>[0], d), i, 0, el);
   }
   /** A card beside the day opens its event here, at the top of what is on screen. */
@@ -260,8 +265,8 @@
     scrollTo(s, smooth);
   }
 
-  async function save(d: Draft) {
-    draft = null;
+  async function save(d: Draft, gone = false) {
+    if (!gone) draft = null;
     const old = !!d.id && cal.events.some((x) => x.id === d.id);
     const saved = await cal.save(d);
     if (saved && !days.some((x) => daysBetween(x, d.date) === 0) && (!old || dayWas !== +d.date)) cal.say(`${old ? "Moved" : "Added"} to ${label(d.date, { weekday: "long", day: "numeric", month: "long" })}.`);
@@ -436,13 +441,15 @@
       {/each}
       {#each tops as list, i}
         {@const room = rooms[i]}
-        {#if list.length}
+        {@const out = fit.out[i]}
+        {@const cut = out || list.length > room}
+        {#if list.length || out}
           <div class="own" style:grid-column={i + 1} style:grid-row="{over.from[i] + 1} / {over.lines + 2}">
-            {#each list.slice(0, list.length > room ? room - 1 : room) as t ("due" in t ? t.due.key : t.gym)}
+            {#each list.slice(0, cut ? room - 1 : room) as t ("due" in t ? t.due.key : t.gym)}
               {#if "due" in t}<TaskChip due={t.due} {beside} wrap={allH >= 600} pulling={pulled?.on && pulled.due.key === t.due.key} onopen={(el) => ontodo(t.due, days[i], el)} onpull={(e) => pull(e, t.due)} />
               {:else}<a class="plan" class:done={t.done} href="/fitness"><Mark is="gym" /><i>{t.gym}</i></a>{/if}
             {/each}
-            {#if list.length > room}<button class="more-tasks" onclick={() => onday(days[i])}>{room > 1 ? `${list.length - room + 1} more` : `${list.length} to do`}</button>{/if}
+            {#if cut}<button class="more-tasks" onclick={() => onday(days[i])}>{room > 1 || out ? `${out + Math.max(0, list.length - room + 1)} more` : `${list.length} to do`}</button>{/if}
           </div>
         {/if}
       {/each}
@@ -453,7 +460,7 @@
   <div class="scroll nobar" bind:clientHeight={boxH}>
     <div class="grid" bind:this={gridEl} bind:clientWidth={gridW} style:height="{DAY_MIN * PX}px">
       {#each HOURS as h (h)}
-        <div class="row" style:top="{py(h * 60)}px">
+        <div class="row" data-hour={h} style:top="{py(h * 60)}px">
           {#if h && h % labelled(PX) === 0}<span class="hour" class:under={todayIdx >= 0 && Math.abs(py(h * 60) - py(nowMin)) < 18}>{toHHMM(h * 60)}</span>{/if}
         </div>
       {/each}
@@ -508,7 +515,7 @@
               <!-- A short block beside another has room for its title only, in two lines when it is narrow. -->
               {#if moving || ev.cols === 1 || h >= (phone.current ? 52 : narrow ? 50 : 32)}
                 <span class="ev-time">
-                  {#if moving && drag!.out}No time{:else if moving}{#if drag!.dd}{label(addDays(d, drag!.dd), { weekday: "short" })}{" "}{/if}{toHHMM(s)} – {toHHMM(en)}{:else}{#each (h >= 32 && !thin ? says.full : says.short).split(/ (?=–)/) as part, k}{k ? " " : ""}<span>{part}</span>{/each}{/if}
+                  {#if moving && drag!.out}No time{:else if moving}{#if drag!.dd}{label(addDays(d, drag!.dd), { weekday: "short" })}{" "}{/if}{toHHMM(s)} – {toHHMM(en)}{:else}{#each (h >= 32 && !thin ? says.full : says.short).split(/ (?=–)/) as part, k}{k ? " " : ""}<span>{part}</span>{/each}{#if n === 1 && !thin && own(ev)}{@const away = thereAt(ev.zone, new Date(ev.start))}{#if away}{" "}<span>· {away}</span>{/if}{/if}{/if}
                 </span>
               {/if}
               {#if own(ev)}
@@ -520,7 +527,7 @@
           {#if ghost?.i === i}
             <div class="ev draft" class:short={py(ghost.e) - py(ghost.s) < 34} style:top="{py(ghost.s)}px" style:height="{Math.max(least, py(ghost.e) - py(ghost.s) - 2)}px">
               <span class="ev-title">{pulled ? pulled.due.name : draft?.title.trim() || "New event"}</span>
-              <span class="ev-time">{toHHMM(ghost.s)} – {toHHMM(ghost.e)}</span>
+              <span class="ev-time">{toHHMM(ghost.s)} – {toHHMM(sel || pulled ? ghost.e : draft?.e ?? ghost.e)}</span>
             </div>
           {/if}
 
@@ -544,7 +551,7 @@
         <div class="pop-at" style:left="{anchor.left - 12}px" style:width="{POP + 24}px">
           <EventPopover
             bind:draft={() => draft!, (d) => (draft = d)}
-            bind:height={popH}
+            bind:height={() => popH, (h) => (popH = Math.max(popH, h))}
             calendars={cal.calendars}
             readOnly={!!draft?.id && !cal.calendars.find((c) => c.id === draft!.calendar_id)?.writable}
             top={anchor.top}

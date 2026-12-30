@@ -31,6 +31,13 @@ test("the search says what it does, and nothing when it is done or never began",
   assert.deepEqual([s({ step: "done" }), s({ on: false, step: "", done: 0, all: 0 }), s({ problem: "No internet." })], ["", "", "No internet."]);
 });
 
+test("a search that waits says why", () => {
+  const s = (why) => stateSays({ on: true, step: "wait", done: 1200, all: 5000, left: 0, problem: "", why });
+  assert.equal(s("battery"), "Waiting for the charger, at 1,200 of 5,000 photos.");
+  assert.equal(s("words"), "Waiting until the search for things is done, at 1,200 of 5,000 photos.");
+  assert.equal(s(undefined), "Waiting for a quiet moment, at 1,200 of 5,000 photos.");
+});
+
 test("small words", () => {
   assert.deepEqual([photosSay(1), photosSay(1289), soonSays(0), soonSays(1), soonSays(5)], ["1 photo", "1,289 photos", "Birthday today", "Birthday tomorrow", "Birthday in 5 days"]);
   assert.deepEqual([letterOf(" élan"), letterOf("")], ["É", ""]);

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { small, steamId, planAs, linkWord, same, ended, kindWord } from "../src/lib/media/foryou-logic.ts";
+import { small, steamId, planAs, linkWord, same, ended, kindWord, planKey, planKeys } from "../src/lib/media/foryou-logic.ts";
 
 const p = (date, why = "") => ({ title: "T", kind: "game", why, date, link: "" });
 
@@ -39,4 +39,11 @@ test("the end of a run says how many are new on this page, or what went wrong", 
 
 test("a kind has one name, whatever its file calls it", () => {
   assert.deepEqual(["movie", "show", "series", "anime", ""].map(kindWord), ["Film", "Series", "Series", "Anime", ""]);
+});
+
+test("a film and a series of one name are planned each for itself", () => {
+  const plan = [{ title: "Dune", tag: "show" }].flatMap((e) => planKeys(e, "watch"));
+  assert.deepEqual(["movie", "series", "anime"].map((k) => plan.includes(planKey("Dune", k))), [false, true, true]);
+  assert.ok(["movie", "series"].every((k) => planKeys({ title: "Dune", tag: "" }, "watch").includes(planKey("dune", k))));
+  assert.deepEqual(planKeys({ title: "Hades", tag: "PC" }, "games"), [planKey("Hades", "game")]);
 });

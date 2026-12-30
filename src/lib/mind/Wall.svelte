@@ -1,4 +1,4 @@
-<!-- Cards in fixed columns, each right under the one above it, the pinned ones in a part of their own. A card keeps its column for
+<!-- Cards in columns, each in the one that is the shortest by then, the pinned ones in a part of their own. A card keeps its column for
      as long as the page is open. Only those near the view are built, the rest in quiet moments. -->
 <script lang="ts" generics="T extends { file: string; pinned: boolean }">
   import { untrack, type Snippet } from "svelte";
@@ -8,9 +8,9 @@
   import { seats, type Seats } from "./notes-logic";
 
   /** `about` is what the cards are for now: other words deal them anew, and so does another `visit`. */
-  let { of, about = "", visit = 0, tile }: { of: T[]; about?: string; visit?: number; /** its place in the order of reading, and if it comes in with the page */ tile: Snippet<[T, number, boolean]> } = $props();
+  let { of, about = "", visit = 0, tall, tile }: { of: T[]; about?: string; visit?: number; /** about how high a card is in a column of that width */ tall: (x: T, room: number) => number; /** its place in the order of reading, if it comes in with the page, and its height */ tile: Snippet<[T, number, boolean, number]> } = $props();
 
-  const START = 24, STEP = 6;
+  const START = 24, STEP = 6, GAP = 14;
   const four = wider(1701), three = wider(980);
   const cols = $derived(phone.current ? 1 : four.current ? 4 : three.current ? 3 : 2);
   let built = $state(START);
@@ -18,17 +18,28 @@
 
   const byFile = $derived(new Map(of.map((x) => [x.file, x])));
   let dealt = "", held: Record<"on" | "off", Seats | null> = { on: null, off: null };
+  let root = $state<HTMLElement>();
+  let there = $state(false); // the cards are dealt when the width of the wall is known, before the first picture
+  $effect.pre(() => { if (root) there = true; });
   const parts = $derived.by(() => {
+    if (!there) return [];
     const deal = `${cols}|${visit}|${about}`;
     if (deal !== dealt) { dealt = deal; held = { on: null, off: null }; }
     const on = of.filter((x) => x.pinned).map((x) => x.file), off = of.filter((x) => !x.pinned).map((x) => x.file);
-    held = { on: seats(held.on, on, cols, false), off: seats(held.off, off, cols, true) };
-    return [{ name: "Pinned", n: on.length, cols: held.on!.cols }, { name: on.length ? "Others" : "", n: off.length, cols: held.off!.cols }].filter((p) => p.n);
+    const high = new Map<string, number>();
+    if (cols > 1) untrack(() => {
+      const room = ((root?.clientWidth || innerWidth - 60) - GAP * (cols - 1)) / cols;
+      for (const x of of) high.set(x.file, Math.round(tall(x, room)));
+    });
+    const by = (f: string) => (high.get(f) ?? 180) + GAP;
+    held = { on: seats(held.on, on, cols, false, by), off: seats(held.off, off, cols, true, by) };
+    return [{ name: "Pinned", n: on.length, cols: held.on!.cols, high }, { name: on.length ? "Others" : "", n: off.length, cols: held.off!.cols, high }].filter((p) => p.n);
   });
   const rows = $derived(Math.ceil(built / cols));
+  const more = $derived(parts.some((p) => p.cols.some((c) => c.length > rows))); // columns can differ much in their number of cards
 
   // A change of the same cards moves them. Other words, another width or more cards further down do not.
-  let root = $state<HTMLElement>(), was: Seen = new Map(), same = "", focus = ""; // the card whose pin has the keys: it is built anew in its new part
+  let was: Seen = new Map(), same = "", focus = ""; // the card whose pin has the keys: it is built anew in its new part
   $effect.pre(() => { void parts; untrack(() => { was = same === dealt ? seen(root) : new Map(); same = dealt; focus = root?.querySelector<HTMLElement>("[data-file]:has(.pin:focus)")?.dataset.file ?? ""; }); });
   $effect(() => { void parts; untrack(() => { go(root, was); if (focus) root?.querySelector<HTMLElement>(`[data-file="${CSS.escape(focus)}"] .pin`)?.focus({ preventScroll: true }); }); });
   const page = { stands: false }; // the first cards come in one by one, those of a later change at once
@@ -41,13 +52,13 @@
       {#if p.name}<h2 data-moves=":{p.name}">{p.name}</h2>{/if}
       <div class="wall" style:--cols={cols}>
         {#each p.cols as col, c (c)}
-          <div class="col">{#each col.slice(0, rows) as file, i (file)}{@const x = byFile.get(file)}{#if x}{@render tile(x, i * cols + c, !page.stands)}{/if}{/each}</div>
+          <div class="col">{#each col.slice(0, rows) as file, i (file)}{@const x = byFile.get(file)}{#if x}{@render tile(x, i * cols + c, !page.stands, p.high.get(file) ?? 180)}{/if}{/each}</div>
         {/each}
       </div>
     </section>
   {/each}
 </div>
-{#if of.length > built}<span class="next" use:grow={() => (built += STEP)}></span>{/if}
+{#if more}<span class="next" use:grow={() => (built += STEP)}></span>{/if}
 
 <style>
   section + section { margin-top: 26px; }

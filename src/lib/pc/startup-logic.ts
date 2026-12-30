@@ -6,10 +6,14 @@ export type Row = {
   id: string; key: string; /** its app in the list of apps, "" for one that belongs to none */ app: string; name: string; maker: string; on: boolean; gone: boolean;
   /** "none": installed, and Windows does not know it as a start-up app. */
   place: "user" | "folder" | "app" | "all" | "all-folder" | "task" | "service" | "none";
+  /** It counts for everyone on this PC, so Windows asks for a yes before its switch. */
+  asks: boolean;
   /** Why there is no switch, or "". */
   locked: string;
   /** A part of Windows itself. */
   windows: boolean;
+  /** Life OS can take the entry out for good, and bring it back. */
+  out: boolean;
 };
 
 /** Installed, but with no window to open: a command line tool or a part of another app. There is nothing to switch. */
@@ -25,13 +29,27 @@ export function byApp(rows: Row[], ids: Set<string>) {
   }
   return { by, rest };
 }
-/** What opens when you sign in, and what would if its file were there. Services and tasks work in the background and open nothing. */
-export const starting = (rows: Row[]) => rows.filter((r) => (r.on || (r.gone && !r.locked)) && r.place !== "task" && r.place !== "service");
+/** One app and what of it starts with Windows. `id`: its row in the list of apps, "" when it has none. */
+export type Starter = { key: string; id: string; name: string; entries: Row[] };
+/** What starts with Windows, by app, each app once: those that open, helpers that work in the background, and what is off. Only what can be
+    changed is here. `stay`: switched off while the page shows, so the row keeps its place. */
+export function starters(rows: Row[], names: Map<string, string>, stay: Set<string>) {
+  const all = new Map<string, Starter>();
+  for (const r of rows) {
+    if (r.locked || (r.place === "none" && !r.on && !stay.has(r.key))) continue;
+    const name = names.get(r.app), key = name ? `app ${r.app}` : r.key, g = all.get(key);
+    if (g) g.entries.push(r); else all.set(key, { key, id: name ? r.app : "", name: name ?? r.name, entries: [r] });
+  }
+  const list = [...all.values()].sort((a, b) => a.name.localeCompare(b.name)), on = (r: Row) => r.on || stay.has(r.key);
+  return { opens: list.filter((g) => g.entries.some((r) => on(r) && !behind(r))), helpers: list.filter((g) => g.entries.some(on) && !g.entries.some((r) => on(r) && !behind(r))), off: list.filter((g) => !g.entries.some(on)) };
+}
+/** A service or a task: a helper that works in the background. */
+export const behind = (r: Row) => r.place === "task" || r.place === "service";
 
-/** Every word of the search, in the name, the maker or the line that says what it is. */
-export function find(rows: Row[], q: string) {
+/** Every word of the search, in the name of the app, or in the name, the maker or the line of one of its entries. */
+export function find(list: Starter[], q: string) {
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-  return words.length ? rows.filter((r) => { const text = `${r.name} ${r.maker} ${sayWhat(r.name, r.maker)}`.toLowerCase(); return words.every((w) => text.includes(w)); }) : rows;
+  return words.length ? list.filter((g) => { const text = [g.name, ...g.entries.flatMap((r) => [r.name, r.maker, sayWhat(r.name, r.maker)])].join(" ").toLowerCase(); return words.every((w) => text.includes(w)); }) : list;
 }
 
 /** A row stays where it was when the page opened, also after its switch. Only a new app starts the order again. */
@@ -40,20 +58,5 @@ export function inPlace(order: string[], rows: Row[]) {
   return rows.every((r) => at.has(r.key)) ? rows.toSorted((a, b) => at.get(a.key)! - at.get(b.key)!) : rows;
 }
 
-/** "On, for everyone": the state of a row without a switch, and what starts it. */
-export const stateOf = (r: Row) => {
-  const by = r.locked.includes("policy") ? "set by a policy" : r.locked.startsWith("Part") ? "part of Windows" : { all: "for everyone", "all-folder": "for everyone", task: "at a set time", service: "in the background" }[r.place as string] ?? "";
-  return [r.on ? "On" : "Off", by].filter(Boolean).join(", ");
-};
-
-/** The line on the row of an app: the word at its switch, or what holds when nobody here can switch it. An app can have two
-    entries: then the one with a name of its own says it. */
-export const lineOf = (r: Row, app: string) =>
-  `${r.name === app ? "Starts" : `${r.name} starts`} with Windows${r.locked ? `: ${r.gone ? "its file is gone" : stateOf(r).replace(/^O/, "o")}` : ""}`;
-
-/** Under an app that starts with Windows: safe to turn off, or why it is better to keep. */
-export function advice(r: Row): { text: string; safe: boolean } | null {
-  const w = whatIs(r.name, r.maker);
-  if (!r.on || r.gone || r.locked) return null;
-  return w?.off ? { text: `Safe to turn off. ${w.off}`, safe: true } : w?.stay ? { text: `Better on. ${w.stay}`, safe: false } : null;
-}
+/** Why it is better to leave this one on, or "". */
+export const keep = (r: Row) => (r.on && !r.gone && whatIs(r.name, r.maker)?.stay) || "";

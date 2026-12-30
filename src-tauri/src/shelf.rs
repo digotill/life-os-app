@@ -1,5 +1,5 @@
 //! Things put away: goals, projects, work, trips, lists and notes moved to `<folder>\archive\`.
-//! PC > Bin lists them; Restore moves one back to its folder, under a free name if the old one is taken.
+//! PC > Bin lists them; Restore moves one back to its folder, under a free name if the old one is taken. A goal comes back as a project.
 
 use crate::notes::{read, root};
 use serde::Serialize;
@@ -7,7 +7,7 @@ use std::{fs, path::Path, time::UNIX_EPOCH};
 
 type R<T> = Result<T, String>;
 
-const KINDS: [(&str, &str); 6] = [("goals", "Goal"), ("projects", "Project"), ("work", "Project"), ("trips", "Trip"), ("lists", "List"), ("notes", "Note")];
+const KINDS: [(&str, &str); 7] = [("sections", "Section"), ("goals", "Goal"), ("projects", "Project"), ("work", "Project"), ("trips", "Trip"), ("lists", "List"), ("notes", "Note")];
 
 #[derive(Serialize, Debug, Clone, PartialEq)]
 pub struct Shelved { pub file: String, pub kind: String, pub title: String, pub at: u64 }
@@ -49,7 +49,7 @@ pub fn restore_in(dir: &Path, file: &str) -> R<String> {
     let mut n = 1;
     while dir.join(folder).join(format!("{name}.md")).exists() { n += 1; name = format!("{stem} {n}"); }
     let to = dir.join(folder).join(format!("{name}.md"));
-    fs::rename(&from, &to).map_err(|e| format!("Could not move {}: {e}", from.display()))?;
+    crate::notes::claim(&from, &to).map_err(|e| format!("Could not move {}: {e}", from.display()))?;
     Ok(format!("{folder}/{name}.md"))
 }
 
@@ -57,7 +57,7 @@ pub fn restore_in(dir: &Path, file: &str) -> R<String> {
 pub fn shelf_list() -> R<Vec<Shelved>> { shelved_in(&root()) }
 
 #[tauri::command(async)]
-pub fn shelf_restore(file: String) -> R<String> { let _saving = crate::notes::saving(); restore_in(&root(), &file) }
+pub fn shelf_restore(file: String) -> R<String> { let _saving = crate::notes::saving(); crate::goals::back(&root(), &restore_in(&root(), &file)?) }
 
 #[cfg(test)]
 mod tests {

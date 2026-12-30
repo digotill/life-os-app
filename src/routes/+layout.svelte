@@ -29,6 +29,7 @@
   import { onPhone, phone } from "$lib/phone";
   import More from "$lib/shell/More.svelte";
   import { icon } from "$lib/shell/icons";
+  import { line } from "$lib/shell/line-end.svelte";
   import { passes } from "$lib/shell/strips";
   import { BAR, barAway, keyboardCame } from "$lib/shell/bar-logic";
   import { onBack } from "$lib/ui/back";
@@ -38,6 +39,7 @@
   import { isFlat } from "$lib/look/wall-logic";
   import { lenses } from "$lib/look/lens";
   import Backdrop from "$lib/look/Backdrop.svelte";
+  import Pane from "$lib/look/Pane.svelte";
   import { swap, type Fx } from "$lib/motion";
   import { notePage, readyPage } from "$lib/shell/ready";
   import { readAhead, watchNames } from "$lib/ahead";
@@ -47,23 +49,28 @@
   import { AREAS, PAGES, areaOf, leadsTo, startOf, subIndex, titleOf } from "$lib/nav";
   import { nowAt, tabsNow } from "$lib/moved";
   import { prefs } from "$lib/prefs.svelte";
-  import { isOff } from "$lib/prefs-logic";
-  import { addItem } from "$lib/plan";
+  import { loadOwn, own } from "$lib/own/own.svelte";
+  import { isOff, visibleAreas } from "$lib/prefs-logic";
   import { firstLaunch } from "$lib/overview/setup";
   import TabIcon from "$lib/icons/TabIcon.svelte";
   import { areaOfIcon } from "$lib/icons/logic";
   import Search from "$lib/shell/Search.svelte";
   import { warmUp } from "$lib/warm";
   import { clearFind } from "$lib/shell/find";
-  import { newDay, stay, typed, words } from "$lib/shell/typed";
+  import { beside, newDay, stay, typed, words } from "$lib/shell/typed";
   import { Kept as Page, living } from "$lib/shell/keep.svelte";
   import { mayClose } from "$lib/shell/closing";
+  import { heard, letGo, watchTyped } from "$lib/shell/left.svelte";
+  import LeftWords from "$lib/shell/LeftWords.svelte";
+  import { atPage } from "$lib/crash";
   import { turnTo } from "$lib/shell/keep-logic";
   import { openEdit } from "$lib/mind/autosave";
   import Kept from "$lib/shell/Kept.svelte";
   import TwoPages from "$lib/shell/TwoPages.svelte";
+  import Make from "$lib/own/Make.svelte";
   import SplitTabs from "$lib/shell/SplitTabs.svelte";
   import { ownOf } from "$lib/shell/routes";
+  import { offMenu } from "$lib/shell/hide";
   import { routed, split } from "$lib/shell/split.svelte";
   import { elementAt, spotOf } from "$lib/shell/half-place";
   import WayBack from "$lib/shell/WayBack.svelte";
@@ -71,38 +78,43 @@
   import { toFirst } from "$lib/shell/first.svelte";
   import { watchTyping } from "$lib/typing/watch";
   import WordMenu from "$lib/typing/WordMenu.svelte";
-  import { jarvis } from "$lib/mind/jarvis.svelte";
   import { everywhere } from "$lib/mind/find.svelte";
   import FocusPill from "$lib/shell/FocusPill.svelte";
   import NowSmall from "$lib/media/NowSmall.svelte";
   import CoverPicker from "$lib/media/CoverPicker.svelte";
   import UndoBar from "$lib/shell/UndoBar.svelte";
+  import PasteCap from "$lib/typing/PasteCap.svelte";
+  import TreatBar from "$lib/shell/TreatBar.svelte";
+  import { evening } from "$lib/mind/evening.svelte";
+  import DumpEar from "$lib/shell/DumpEar.svelte";
+  import { talk as inTalk } from "$lib/mind/talk.svelte";
+  import AskJarvis from "$lib/mind/AskJarvis.svelte";
+  import { helper, hide as shutHelper, show as helpHere, speak } from "$lib/mind/helper.svelte";
+  import Clash from "$lib/alarms/Clash.svelte";
+  import { alarms } from "$lib/alarms/store.svelte";
   import Bell from "$lib/shell/Bell.svelte";
   import { initDelight } from "$lib/delight";
   import { watchGrow } from "$lib/shell/grow";
-  import { areasNow, followReview, offNow } from "$lib/media/review.svelte";
-  import { tutorial } from "$lib/tutorial/tutorial.svelte";
+  import { tellHolds } from "$lib/shell/holds";
+  import { followReview } from "$lib/media/review.svelte";
   import { focus, music } from "$lib/focus.svelte";
   import { countVisit, readVisits } from "$lib/overview/visits";
-  import TypedLine from "$lib/ui/TypedLine.svelte";
-  import { Draft } from "$lib/lists.svelte";
-  import { ymd } from "$lib/plan-logic";
-  import Morning from "$lib/overview/Morning.svelte";
-  import { morning } from "$lib/overview/morning-state.svelte";
-  import { mayOpen } from "$lib/overview/morning-logic";
   import Opening from "$lib/shell/Opening.svelte";
   import { beginSetup, setup } from "$lib/setup/state.svelte";
   import { knows } from "$lib/setup/setup-logic";
   import { mayGreet } from "$lib/shell/opening-logic";
-  import { endOpening, opened, opening, startOpening } from "$lib/shell/opens.svelte";
+  import { pullsWindow } from "$lib/shell/pull";
+  import { comeIn, endOpening, opened, opening, startOpening } from "$lib/shell/opens.svelte";
 
   let { children } = $props();
   const win = getCurrentWindow();
   // The desktop app has a window of its own: buttons and a drag area. A browser, or the phone's web app, has neither.
   const desk = isTauri();
   const path = $derived(page.url.pathname);
-  const area = $derived(areaOf(path));
-  const shownAreas = $derived(areasNow());
+  const dim = $derived(!split.on && path === "/media/lyrics" ? "dark" : undefined); // its stage is dark in both looks, so what lies on it is too
+  const area = $derived((own.n, areaOf(path)));
+  const shownAreas = $derived((own.n, visibleAreas(AREAS, offMenu())));
+  const ownNames = $derived(shownAreas.filter((a) => a.id.startsWith("own-")));
   const tabsOf = $derived(shownAreas.find((a) => a.id === area?.id)?.subs ?? area?.subs ?? []);
   const tabbed = $derived(tabsOf.length > 1); // a name with one page has no row of tabs
   const isOn = (href: string) => path === href || path.startsWith(href + "/");
@@ -111,10 +123,10 @@
   const last: Record<string, string> = $state((() => {
     try { return JSON.parse(localStorage.getItem("nav.tabs") ?? "null") ?? tabsNow(JSON.parse(localStorage.getItem("nav.last") ?? "{}"), (p) => areaOf(p)?.id); } catch { return {}; }
   })());
-  /** The page of each name that was left in this visit: one with no tab too, such as the vision board. */
+  /** The page of each name that was left in this visit: one with no tab too. */
   const spots: Record<string, string> = $state({});
   $effect(() => {
-    if (!area || tutorial.on) return; // the tutorial goes past every page
+    if (!area) return;
     spots[area.id] = path;
     const href = area.subs[subIndex(area, path)]?.href;
     if (!href || last[area.id] === href) return;
@@ -122,16 +134,17 @@
     localStorage.setItem("nav.tabs", JSON.stringify(last));
   });
   /** Where a name leads: the page it was left on, and from the open name back to its first tab. */
-  const opens = (a: (typeof AREAS)[number]) => (area?.id === a.id ? startOf(a) : leadsTo(a, spots[a.id], last[a.id], (p) => isOff(AREAS, offNow(), p)));
+  const opens = (a: (typeof AREAS)[number]) => (area?.id === a.id ? startOf(a) : leadsTo(a, spots[a.id], last[a.id], (p) => isOff(AREAS, offMenu(), p)));
 
   // The phone's bottom bar. A hidden name goes.
   const barTabs = $derived(BAR.flatMap((id) => shownAreas.filter((a) => a.id === id)));
 
-  // Menus: search, + New, the sub-page popover under an area, and the phone's More sheet.
-  let searchAt = $state<HTMLElement>(); // where the Search button stands
-  let menu = $state<"" | "search" | "new" | "bell" | "more">("");
+  // Menus: the one field, the sub-page popover under an area, and the phone's More sheet.
+  let searchAt = $state<HTMLElement>(); // where the button Anything stands
+  let talk = $state(false); // the field opens with the last talk with Jarvis (Ctrl+J)
+  let menu = $state<"" | "search" | "bell" | "more">("");
   let kept = $state(""); // the page the search bar came along to with a hit: there it stays open
-  $effect(() => { if (menu !== "search") kept = ""; });
+  $effect(() => { if (menu !== "search") { kept = ""; talk = false; } });
   const lit = $derived((menu !== "more" && barTabs.find((a) => a.id === area?.id)?.id) || "more");
   $effect(() => (menu ? onBack(() => (menu = "")) : undefined)); // Android's Back closes it first
   let peek = $state(""); // the area whose sub-pages show under it
@@ -192,6 +205,7 @@
   let main = $state<HTMLElement>();
   const scrolledTo = split.scrolls; // a page's address > how far it was scrolled when it was left
   afterNavigate((n) => {
+    atPage(n.to?.route.id);
     if (split.quiet) return;
     const to = n.to?.url.pathname ?? "", again = n.type === "popstate" || (n.from?.url?.pathname !== to && !n.to?.url.search && !n.to?.url.hash);
     const down = again ? (scrolledTo.get(to) ?? 0) : 0;
@@ -203,7 +217,7 @@
     }
     away = false;
     clearFind();
-    if (n.type !== "enter" && !tutorial.on) countVisit(to); // the page opened at launch is not a visit, nor is a page of the tutorial
+    if (n.type !== "enter") countVisit(to); // the page opened at launch is not a visit
     if (byKey && document.activeElement === document.body) main?.focus({ preventScroll: true }); // opened with a key: Tab goes on in the page, not from the top of the bar
   });
 
@@ -267,9 +281,9 @@
     if (rail) ro.observe(rail);
     return () => ro.disconnect();
   });
-  let song = $state(false); // the small cover of what plays stands beside Search
+  let song = $state(false); // the small cover of what plays stands beside Anything
   // Focus starts or stops, its sound does, which the small clock shows, a song begins, or a name is hidden or shown: the names of the top bar glide to their new places (lib/shell/room.ts).
-  const clock = $derived((focus.running ? (music.playing ? 2 : 1) : 0) + (song ? 4 : 0) + shownAreas.map((a) => a.id).join());
+  const clock = $derived((alarms.on ? 8 : 0) + (focus.running ? (music.playing ? 2 : 1) : 0) + (song ? 4 : 0) + shownAreas.map((a) => a.id).join());
   let makeRoom: ReturnType<typeof makesRoom> | undefined;
   $effect.pre(() => { clock; makeRoom = untrack(() => (bar ? makesRoom(bar) : undefined)); });
   $effect(() => { clock; untrack(() => makeRoom?.(place)); });
@@ -282,8 +296,9 @@
   const shown = new Promise((r) => (up = r)); // the opening counts from here
   $effect(() => {
     const fonts = Promise.all([...facesOf(prefs.font), "400 16px 'Instrument Serif'", "italic 400 16px 'Instrument Serif'"].map((f) => document.fonts.load(f, "a0"))); // "0": the figures are in a file of their own
+    const most = isFlat(idNow()) ? 250 : opening.at ? 2500 : 900; // the greeting stands on the wallpaper from its first picture on
     const other = opening.at ? askedPage() : undefined; // a page a notice asked for comes without the greeting
-    Promise.race([Promise.all([fonts, other, prepare(schemeIsDark())]), new Promise((r) => setTimeout(r, isFlat(idNow()) ? 250 : 900))]).catch(() => {}).then(() => requestAnimationFrame(() => (desk ? invoke("window_show") : Promise.resolve()).catch(() => {}).then(up)));
+    Promise.race([Promise.all([fonts, other, prepare(schemeIsDark(), idNow(), most)]), new Promise((r) => setTimeout(r, most))]).catch(() => {}).then(() => requestAnimationFrame(() => (desk ? invoke("window_show") : Promise.resolve()).catch(() => {}).then(up)));
   });
   // Glass is always on. "mica": Windows 11 also shows the desktop behind it. Only for who had Glass on before there were wallpapers, and only
   // behind a flat ground: a wallpaper covers the whole window.
@@ -314,14 +329,14 @@
     return d ? [d[0], d[1], d[2]] : undefined;
   }
   const hex = (c: [number, number, number] | undefined) => (c ? "#" + c.map((n) => n.toString(16).padStart(2, "0")).join("") : undefined);
-  $effect(() => { if (path !== "/") wall.back = false; }); // the way back to Wallpapers stands on the page it opened only
   $effect.pre(dress); // the wallpaper and the glass on it (look/wall.svelte.ts)
   $effect(() => { document.documentElement.dataset.area = areaOfIcon(path); }); // for the soft colour of each area, by the address: Shopping keeps its own under Money (app.css)
   $effect(() => lenses(kindNow() === "liquid" && !isFlat(idNow())));
   $effect(() => watchTyping()); // autocorrect and the spell checker's words
-  $effect(followReview); // what waits in Photos, Review: its tab is there only then
+  $effect(followReview); // photos on their way in go on after a restart
   initDelight();
   watchGrow();
+  tellHolds();
   // Settings > Text size: the web view's zoom, so text, buttons and gaps grow together.
   // The smallest window grows with it, as far as the screen goes, so no text is cut (src-tauri/src/place.rs).
   $effect(() => {
@@ -362,7 +377,7 @@
 
   // Once the window is up and idle, load the code of every page that is on, one by one, so a first visit does not wait for it.
   // The pages opened most go first. A page that is switched on later comes then.
-  const pageOn = (href: string) => !isOff(AREAS, offNow(), href);
+  const pageOn = (href: string) => !isOff(AREAS, prefs.hidden, href);
   const made = new Set<string>();
   let idle = $state(false), making = false;
   function makeNext() {
@@ -375,8 +390,9 @@
   }
   $effect(() => later(() => {
     const t = setTimeout(() => {
-      if (["/media/watch", "/media/read", "/media/games", "/wellbeing/meals"].some(pageOn)) loadCovers();
+      if (["/media/watch", "/media/read", "/games", "/wellbeing/meals"].some(pageOn)) loadCovers();
       requestIdleCallback(() => { if (pageOn("/photos")) readyPhotos(); }, { timeout: 2000 });
+      requestIdleCallback(() => { if (pageOn("/calendar")) import("$lib/calendar/store.svelte").then((m) => m.readyEvents()).catch(() => {}); }, { timeout: 4000 });
       idle = true;
     }, 1200);
     return () => { idle = false; clearTimeout(t); };
@@ -390,13 +406,11 @@
   $effect(() => { if (first && !asks) goto("/settings/start", { replaceState: true }); });
 
   // A click on the pill asks for a page or the bell: when the window opens for it, and when it is open already.
-  // It comes before the morning page. When the window opens for it, the morning page waits for the next time.
   $effect(() => {
     if (!desk) return;
     const go = async (start = false) => {
       const to = await (start ? askedPage() : invoke<string>("pill_page").catch(() => ""));
       if (to) { endOpening(); wake(); } // the page he asked for comes through
-      if (to && morning.open) { morning.open = false; if (start) localStorage.removeItem("morning.seen"); }
       if (to === "bell") menu = "bell"; else if (PAGES.some((p) => p.href === nowAt(to).replace(/\?[^#]*/, ""))) goto(nowAt(to));
     };
     go(true);
@@ -406,17 +420,15 @@
 
   // The window closes, by whatever way: Rust waits until every typed word is in its file (closing.rs). A browser hears it only from e2e.mjs.
   $effect(() => {
-    const off = win.listen<number>("closing", async ({ payload: turn }) => invoke("window_closing", { turn, go: await mayClose() }));
+    const off = win.listen<number>("closing", async ({ payload: turn }) => { const go = await mayClose(); if (go) await letGo(); invoke("window_closing", { turn, go }); });
     return () => { off.then((f) => f()); };
   });
 
-  // The morning page: decided once, when the window opens, so it is there with the first frame.
-  if (mayOpen({ now: new Date(), seen: localStorage.getItem("morning.seen"), path: location.pathname, search: location.search, on: prefs.morning, first: first || asks })) {
-    localStorage.setItem("morning.seen", ymd(new Date()));
-    morning.open = true;
-  }
-  // One opening: the greeting glides to Overview, or to the morning page on the days that one opens by itself.
+  $effect(watchTyped); // words that a crash left behind come back
+
+  // One opening: the greeting glides to Overview.
   if (mayGreet({ desk, phone: phone.current, path: location.pathname, search: location.search, first: first || asks })) startOpening();
+  comeIn();
 
   // A new day: every page looks at its files again, as when the window is back in front. One that waits does it when it is opened.
   $effect(() => newDay(() => window.dispatchEvent(new Event("focus"))));
@@ -424,7 +436,7 @@
   // The pages that were left wait behind the one that shows, as they are (lib/shell/keep.svelte.ts): on the laptop all of them, 32 took
   // 21 MB. A phone holds the last eight.
   const MOST = onPhone() ? 8 : 99;
-  const shut = (id: string) => !id || AREAS.some((a) => a.subs.some((s) => s.shut && s.href === id)); // behind the PIN, or no page at all
+  const shut = (id: string) => !id || PAGES.some((p) => p.shut && p.href === id); // behind the PIN, or no page at all
   const id = $derived(routed());
   const half = (p: Page) => p.holds(words) || openEdit((on) => on === p); // typed words that nobody saved yet
   let held: Page[] = living.pages, gone: Page[] = [];
@@ -449,7 +461,7 @@
     });
   });
 
-  $effect(() => { if (whole.on && (tutorial.on || phone.current)) fill(false); }); // both need the menu
+  $effect(() => { if (whole.on && phone.current) fill(false); }); // it needs the menu
 
   let maxed = $state(false);
   $effect(() => {
@@ -459,71 +471,51 @@
     return () => { off.then((f) => f()); };
   });
 
-  // + New: pages with a create form open it (`?new`, see $lib/shell/new.svelte.ts). To-do is a one-line form in the menu.
+  // The timer of Plan > Clock stands in the bar on every page, also one that ran before the window opened.
+  $effect(() => { const wait = requestIdleCallback(() => alarms.load()); addEventListener("focus", alarms.load); return () => { cancelIdleCallback(wait); removeEventListener("focus", alarms.load); }; });
+
+  // The sections you made yourself: read at the start, and again when the window comes back.
+  $effect(() => { untrack(loadOwn); const again = () => void loadOwn(); window.addEventListener("focus", again); return () => window.removeEventListener("focus", again); });
+
+  // Pages with a create form: "new trip" in the one field opens it (`?new`, see $lib/shell/new.svelte.ts).
   const NEWS = [
-    { label: "New goal", href: "/plan#goals" },
-    { label: "New to-do", href: "/plan", todo: true },
+    { label: "New to-do", href: "/plan" },
     { label: "New habit", href: "/overview/habits" },
     { label: "New project", href: "/plan#projects" },
-    { label: "New trip", href: "/plan/travel" },
+    { label: "New trip", href: "/travel" },
     { label: "New note", href: "/notes" },
+    { label: "Start a brain dump", href: "/plan/dump" },
+    { label: "New alarm", href: "/plan/clock" },
     { label: "New journal entry", href: "/journal" },
     { label: "Start a workout", href: "/fitness" },
+    { label: "New section", href: "/own" },
   ];
   const news = $derived(NEWS.filter((n) => !isOff(AREAS, prefs.hidden, n.href)));
-  // A fresh ?new value each time, so asking twice on the same page still opens the form.
-  const make = (href: string) => { menu = ""; const [page, place] = href.split("#"); goto(`${page}?new=${Date.now()}${place ? `#${place}` : ""}`); };
-
-  let newBtn = $state<HTMLElement>();
-  let newMenu = $state<HTMLElement>();
-  let quick = $state(false); // the to-do line shows
-  const todo = new Draft();
-  let todoErr = $state("");
-  const closeNew = () => { menu = ""; quick = false; newBtn?.focus(); };
-  // Opening the menu puts focus on its first item, or on a to-do that was not added yet; closing it any other way leaves focus where it is.
-  $effect(() => {
-    if (menu !== "new") { quick = false; todoErr = ""; }
-    else if (untrack(() => todo.text.trim())) quick = true;
-    else tick().then(() => newMenu?.querySelector<HTMLElement>("[role=menuitem]")?.focus());
-  });
-  function menuKeys(e: KeyboardEvent) {
-    if (e.key !== "Escape" && (e.target as HTMLElement).closest(".quick")) return; // these keys are the field's and its buttons'
-    const items = [...(newMenu?.querySelectorAll<HTMLElement>("[role=menuitem]") ?? [])];
-    const i = items.indexOf(document.activeElement as HTMLElement);
-    const to = e.key === "ArrowDown" ? (i + 1) % items.length : e.key === "ArrowUp" ? (i <= 0 ? items.length - 1 : i - 1) : e.key === "Home" ? 0 : e.key === "End" ? items.length - 1 : -1;
-    if (to >= 0) { e.preventDefault(); items[to]?.focus(); }
-    else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); quick ? ((quick = false), tick().then(() => newMenu?.querySelector<HTMLElement>("[role=menuitem]")?.focus())) : closeNew(); }
-    else if (e.key === "Tab") menu = "";
-  }
-  async function addTodo(e: SubmitEvent) {
-    e.preventDefault();
-    const { text: was, off } = todo;
-    if (!was.trim()) return;
-    const { text, date } = todo.send(); // empty at once, so a second Enter cannot add it twice
-    try {
-      await addItem("todo.md", text, date);
-      todoErr = "";
-      menu = "";
-      window.dispatchEvent(new Event("focus")); // open pages read their file again
-    } catch (err) { todo.text = was; todo.off = off; todoErr = String(err); }
-  }
 
   // Browser keys the app does not use: find, print, source, save, reload, zoom, find next. Devtools stay in a dev build.
   const BROWSER = /^(ctrl\+[pusrg]|ctrl\+shift\+[rpgi+]|ctrl\+[=+\-0]|f3|f5|f7|shift\+f3|shift\+f5|f12)$/;
   $effect(() => { if (everywhere.asked) menu = "search"; }); // "Look everywhere" on a page of Notes
   function keys(e: KeyboardEvent) {
-    if (morning.open) return; // the morning page has its own keys
     byKey = true;
     const k = e.key.toLowerCase(), combo = `${e.ctrlKey ? "ctrl+" : ""}${e.shiftKey ? "shift+" : ""}${k}`;
-    if (combo === "f11") { e.preventDefault(); if (desk && !e.repeat && !tutorial.on && !phone.current) fill(); }
+    if (combo === "f11") { e.preventDefault(); if (desk && !e.repeat && !phone.current) fill(); }
     else if (e.ctrlKey && !e.shiftKey && k === "f") { e.preventDefault(); menu = "search"; } // the app's own find
     else if (e.ctrlKey && k === ",") { e.preventDefault(); goto("/settings"); }
-    else if (e.ctrlKey && !e.shiftKey && k === "j") { e.preventDefault(); menu = ""; jarvis.ask++; goto("/jarvis"); } // Jarvis from anywhere
+    else if (e.ctrlKey && !e.shiftKey && k === "j") { e.preventDefault(); if (menu === "search" && talk) menu = ""; else { talk = true; menu = "search"; } } // the last talk with Jarvis, over any page
+    else if (combo === "ctrl+shift+j") { e.preventDefault(); if (!e.repeat) talkNow(); }
     else if (e.ctrlKey && k === "k") { e.preventDefault(); menu = menu === "search" ? "" : "search"; }
     else if (e.key === "Escape" && !e.defaultPrevented && !document.activeElement?.closest("[aria-modal=true]")) { if (menu) e.preventDefault(); menu = ""; clearFind(); } // prevented: one Escape closes one thing (ui/back.ts)
     else if (BROWSER.test(combo) && !(import.meta.env.DEV && /i|f12/.test(k))) e.preventDefault();
     // With nothing focused the browser has no box to scroll: these keys go to the page.
     else if (document.activeElement === document.body && /^(page(up|down)|home|end| |arrow(up|down))$/.test(combo) && !e.altKey && !e.metaKey) main?.focus({ preventScroll: true });
+  }
+  /** Talks with Jarvis from any page, and a second time ends it. */
+  function talkNow() {
+    if (onPhone() || isOff(AREAS, prefs.hidden, "/jarvis")) return;
+    if (helper.on && inTalk.step) return shutHelper();
+    menu = "";
+    void helpHere(path);
+    void speak();
   }
   let byKey = false; // the last thing pressed was a key
   // Ctrl + wheel zooms the page in a browser. A listener on the window, because Svelte's wheel handlers are passive.
@@ -546,8 +538,17 @@
     window.addEventListener("auxclick", open, true);
     return () => { window.removeEventListener("click", open, true); window.removeEventListener("auxclick", open, true); };
   });
+  /** The window goes along with the mouse, two presses make it large and small again. Tauri does the same on its own strips and stops the press
+      there. It passes a third quick press on, so right after a double click the window could not be taken: that one comes here. */
+  function pull(e: MouseEvent) {
+    if (whole.on || e.button || e.defaultPrevented || (e as MouseEvent & { sourceCapabilities?: { firesTouchEvents: boolean } }).sourceCapabilities?.firesTouchEvents) return;
+    if (!pullsWindow(e.target as Element, spotOf(e).y)) return;
+    e.preventDefault();
+    (document.activeElement as HTMLElement | null)?.blur(); // a press beside a field leaves it, as before
+    if (desk && e.isTrusted) void (e.detail === 2 ? win.toggleMaximize() : win.startDragging());
+  }
   function outside(e: PointerEvent) {
-    if (menu && !kept && !(e.target as Element).closest(".menu-at, .palette, .morebtn, .more")) menu = "";
+    if (menu && !kept && !(e.target as Element).closest(".menu-at, .palette, .morebtn, .more, .undo")) menu = "";
   }
   // A name opens when the mouse lets it go. The press only makes its page ready, as resting on it does: when it is held, or pulled away, it
   // goes to a half (shell/TwoPages.svelte) and opens nothing.
@@ -593,6 +594,7 @@
     else if (!holds(a)) { fresh = a; goto(a.href); } // not the plain link: SvelteKit draws a frame first, and ignores a click on the address the window is still on
   }
   function pressed(e: MouseEvent) {
+    if (beside(e)) return e.stopPropagation();
     const took = split.took && !!e.detail; // the end of a hold or a pull, not a key
     split.took = false;
     const a = (e.target as Element).closest<HTMLAnchorElement>("a[href]");
@@ -619,7 +621,7 @@
       if (bare(at) && performance.now() < till) return void requestAnimationFrame(replay);
       const hit = at?.closest<HTMLElement>("a[href], button, label, input, textarea, select, summary, [role=button]");
       if (hit instanceof HTMLAnchorElement) goto(hit.href);
-      else if (hit && (!downEarly || hit.closest(".chrome, .guide"))) { hit.focus({ preventScroll: true }); hit.click(); }
+      else if (hit && (!downEarly || hit.closest(".chrome"))) { hit.focus({ preventScroll: true }); hit.click(); }
     };
     requestAnimationFrame(() => requestAnimationFrame(replay));
   }
@@ -633,14 +635,20 @@
 
 <svelte:head><title>{titleOf(path)}</title></svelte:head>
 <!-- No dragging of images and links out. The right-click menu is WordMenu. -->
-<svelte:window onkeydown={keys} ondragstart={(e) => e.preventDefault()} oninput={(e) => e.target && typed.add(e.target)} onresize={resized} onclick={lost} onclickcapture={pressed} onpointerdown={(e) => { outside(e); press(e); }} onfocusin={(e) => (typing = isField(e.target as Element))} onfocusout={() => (typing = false)} />
+<svelte:window onkeydown={keys} ondragstart={(e) => e.preventDefault()} oninput={(e) => { if (e.target) typed.add(e.target); heard(); }} onresize={resized} onclick={lost} onclickcapture={pressed} onpointerdown={(e) => { outside(e); press(e); }} onmousedown={pull} onfocusin={(e) => (typing = isField(e.target as Element))} onfocusout={() => (typing = false)} />
 
-{#if morning.open}<Morning />{/if}
 <Opening {shown} />
 {#if setup.on}{#await import("$lib/setup/Setup.svelte") then { default: Setup }}<Setup {shown} buttons={desk ? windowButtons : undefined} />{/await}{/if}
 <Idle />
 <WordMenu />
-<UndoBar /><!-- outside the shell: the morning page has it too -->
+<UndoBar />
+<PasteCap />
+{#if own.making}{#key own.making}<Make />{/key}{/if}
+<TreatBar />
+{#if evening.open}{#await import("$lib/mind/EveningPage.svelte") then { default: EveningPage }}<EveningPage />{/await}{/if}
+{#if !onPhone()}<DumpEar {path} /><AskJarvis {path} />{/if}
+<Clash />
+<LeftWords />
 
 {#snippet windowButtons()}
   <div class="controls">
@@ -663,11 +671,12 @@
   </div>
 {/snippet}
 
-<div class="shell" inert={morning.open || setup.on} class:timing={focus.running} class:song class:desk class:side class:whole={whole.on} class:guided={tutorial.on} style:--guide="{tutorial.h}px" style:--top={phone.current ? (desk ? "48px" : "calc(env(safe-area-inset-top, 0px) + 12px + var(--away, 0px))") : whole.on ? "28px" : side ? (tabbed || desk ? "66px" : "16px") : tabbed ? "126px" : "88px"} style:--foot={phone.current || whole.on ? undefined : side ? (tabbed || desk ? "50px" : undefined) : tabbed ? "114px" : "66px"}>
+<div class="shell" inert={setup.on} class:timing={focus.running || alarms.on} class:song class:desk class:side class:whole={whole.on} style:--top={phone.current ? (desk ? "48px" : "calc(env(safe-area-inset-top, 0px) + 12px + var(--away, 0px))") : whole.on ? "28px" : side ? (tabbed || desk ? "66px" : "16px") : tabbed ? "126px" : "88px"} style:--foot={phone.current || whole.on ? undefined : side ? (tabbed || desk ? "50px" : undefined) : tabbed ? "114px" : "66px"}>
   <Backdrop />
   <button class="skip float" onclick={() => main?.focus({ preventScroll: true })}>Skip the menu</button>
-  {#if desk && (phone.current || side)}<div class="winbar" inert={whole.on} class:short={path === "/settings/wallpapers"} class:mid={path.startsWith("/media")} data-tauri-drag-region="deep">{@render windowButtons()}</div>{/if}
-  <div class="chrome" inert={whole.on} class:away={(away || typing || (tutorial.on && !tutorial.bars)) && !menu} class:typing bind:this={bar}>
+  {#if desk && (phone.current || side)}<div class="winbar" data-scheme={dim} inert={whole.on} style:--line="{line.end ? line.end + 4 : 0}px" data-tauri-drag-region="deep">{@render windowButtons()}</div>{/if}
+  <div class="chrome" data-scheme={dim} inert={whole.on} class:away={(away || typing) && !menu} class:typing bind:this={bar}>
+    {#if side && kindNow() === "liquid" && !isFlat(idNow())}<Pane />{/if}
     <!-- The bar moves the window from any spot that is not a control ("deep"); a double click maximises or restores.
          Menus that open inside it opt out, so a press in a menu never starts a move.
          At phone size only its tools stay, at the bottom beside the page row (the styles below). -->
@@ -679,16 +688,16 @@
           <g class="c2"><rect x="6.5" y="10.5" width="23" height="14" rx="4.5" /><path d="M11 14.6h9" /></g>
           <g class="c1"><rect x="4" y="16" width="28" height="15" rx="5" /><path d="M14.5 22.6h7" /></g>
         </svg></span>
-        {#if !focus.running}<span class="name">Life <span class="serif-i">OS</span></span>{/if}
+        {#if !focus.running && !alarms.on}<span class="name">Life <span class="serif-i">OS</span></span>{/if}
       </button>
-      <span class="clock-at">{#if focus.running}<FocusPill />{/if}</span></div>
+      <span class="clock-at">{#if focus.running || alarms.on}<FocusPill />{/if}</span></div>
 
-      {#if !side}<nav class="areas" onwheel={(e) => { if (!e.deltaX && !e.ctrlKey) e.currentTarget.scrollLeft += e.deltaY; }} data-tell="All your pages, with their tabs in a list under the mouse." bind:this={areas} aria-label="Areas">
+      {#if !side}<nav class="areas" style:--own-n={ownNames.length || undefined} style:--own-em={ownNames.length ? ownNames.reduce((n, a) => n + 0.4 + a.label.length * 0.56, 0) : undefined} onwheel={(e) => { if (!e.deltaX && !e.ctrlKey) e.currentTarget.scrollLeft += e.deltaY; }} bind:this={areas} aria-label="Areas">
         {#if areaPill}
           <span class="pill" class:gone={!areaPill.size} aria-hidden="true" use:ink={areaPill}></span>
         {/if}
         {#each shownAreas as a (a.id)}
-          <div class="tab-at" role="presentation" onpointerenter={(e) => hover(a.id, e.buttons)} onpointerleave={leave}>
+          <div class="tab-at" role="presentation" onpointerenter={(e) => hover(a.id, e.buttons)} onpointerleave={leave} oncontextmenu={() => { clearTimeout(peekTimer); peek = ""; }}>
             <a href={opens(a)} class="tab" class:on={area?.id === a.id} data-area={a.id} aria-current={area?.id === a.id ? "page" : undefined}><TabIcon of={a.id} on={area?.id === a.id} />{a.label}</a>
             {#if peek === a.id && a.subs.length > 1 && area?.id !== a.id}<!-- the open area's pages stand in the row under the bar -->
               <div class="peek float" data-tauri-drag-region="false" transition:pop>
@@ -704,43 +713,20 @@
       <div class="tools">
         {#if idle && !phone.current && pageOn("/media/music")}<NowSmall bind:on={song} />{/if}
         <div class="menu-at" data-tauri-drag-region="false" bind:this={searchAt}>
-          <button class="search-btn" data-tell="Search finds any page, note or person." aria-label="Search" aria-expanded={menu === "search"} onclick={() => (menu = menu === "search" ? "" : "search")}>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d={icon.search} /></svg>
-            <span>Search</span><kbd>Ctrl K</kbd>
+          <button class="search-btn" aria-label="Anything" aria-expanded={menu === "search"} onclick={() => (menu = menu === "search" ? "" : "search")}>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d={icon.search} /></svg><span>Anything</span>
           </button>
-        </div>
-        <div class="menu-at" data-tauri-drag-region="false">
-          <button class="new" data-tell="The plus adds a to-do, note or goal from any page." bind:this={newBtn} aria-label="New" aria-haspopup="menu" aria-expanded={menu === "new"} onclick={() => (menu = menu === "new" ? "" : "new")}>
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d={icon.plus} /></svg><span>New</span>
-          </button>
-          {#if menu === "new"}
-            <div class="newmenu float" role="menu" aria-label="New" bind:this={newMenu} tabindex="-1" onkeydown={menuKeys} transition:pop>
-              {#each news as n (n.label)}
-                {#if n.todo && quick}
-                  <form class="quick" onsubmit={addTodo}>
-                    <TypedLine draft={todo} label="New to-do" placeholder="What needs doing?" grab />
-                    <button class="go" aria-label="Add to-do" disabled={!todo.text.trim()}>Add</button>
-                    {#if todoErr}<p role="alert">{todoErr}</p>{/if}
-                  </form>
-                {:else}
-                  <button role="menuitem" tabindex="-1" onclick={() => (n.todo ? (quick = true) : make(n.href))}>
-                    <TabIcon of={n.href} />{n.label}
-                  </button>
-                {/if}
-              {/each}
-            </div>
-          {/if}
         </div>
         <button class="icon" aria-label="Use {flipTo} mode" onpointerenter={readyLook} onclick={flipScheme}>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d={flipTo === "dark" ? icon.moon : icon.sun} /></svg>
         </button>
-        <div class="menu-at" data-tell="The bell keeps what waits for you." data-tauri-drag-region="false"><Bell open={menu === "bell"} toggle={(v) => (menu = v ? "bell" : "")} /></div>
+        <div class="menu-at" data-tauri-drag-region="false"><Bell open={menu === "bell"} toggle={(v) => (menu = v ? "bell" : "")} /></div>
         {#if desk && !phone.current && !side}{@render windowButtons()}{/if}
       </div>
     </header>
 
     {#if side}
-      <nav class="rail nobar" data-tell="All your pages, one press away." bind:this={rail} aria-label="Pages" style="--n: {shownAreas.length}; --g: {shownAreas.filter((a, i) => a.gap && i).length}">
+      <nav class="rail nobar" bind:this={rail} aria-label="Pages" style="--n: {shownAreas.length}; --g: {shownAreas.filter((a, i) => a.gap && i).length}">
         {#if railPill}
           <span class="pill" class:gone={!railPill.size} aria-hidden="true" use:ink={railPill}></span>
         {/if}
@@ -752,7 +738,7 @@
     {#if split.on}<SplitTabs />{:else if area && tabbed}{#key area.id}<PageTabs label="{area.label} pages" tabs={tabsOf} stands={split.closed} />{/key}{/if}
 
     {#if phone.current}
-      <nav class="tabbar" data-tell="The main pages, and More for all the others." bind:this={tabs} aria-label="Main">
+      <nav class="tabbar" bind:this={tabs} aria-label="Main">
         {#if tabPill}
           <span class="pill" class:gone={!tabPill.size} aria-hidden="true" use:ink={tabPill}></span>
         {/if}
@@ -767,8 +753,8 @@
       </nav>
     {/if}
   </div>
-  <!-- In the middle of the window. It comes out of the Search button. -->
-  {#if menu === "search"}<Search bind:kept button={() => searchAt} onclose={() => (menu = "")} />{/if}
+  <!-- In the middle of the window. It comes out of the button Anything. -->
+  {#if menu === "search"}<Search bind:kept {talk} {news} onspeak={onPhone() ? undefined : talkNow} area={area?.id} button={() => searchAt} onclose={() => (menu = "")} />{/if}
   {#if phone.current}<More open={menu === "more"} areas={shownAreas} here={area?.id} {opens} {path} onclose={() => (menu = "")} onsearch={() => (menu = "search")} />{/if}
 
   <CoverPicker />
@@ -785,16 +771,12 @@
     <Backdrop over />
     <TwoPages {side} corner={desk && side && !whole.on ? 176 : 0} />
   </div>
-  {#if wall.back && path === "/"}<a class="btn pri tryback" href="/settings/wallpapers">Back to wallpapers</a>{/if}
   {#if whole.on}<WayBack />{/if}
   <div class="spill" aria-hidden="true"></div>
-  {#if tutorial.on}{#await import("$lib/tutorial/Guide.svelte") then { default: Guide }}<Guide />{/await}{/if}
 </div>
 
 <style>
   .shell { position: relative; height: 100vh; height: 100dvh; --bottom: 44px; --row: 40px; } /* --row: the height of the sub-tabs, and of the window buttons beside them. --top and --bottom: the room the shell takes, for a page that fills the window */
-  .guided { --bottom: calc(var(--guide) + 36px); --rail: 0px; } /* the tutorial stands under the page */
-  .guided > :global(.undo) { bottom: calc(var(--bottom) - 4px); }
 
   /* The first Tab: past the menu and its 20 to 45 stops. Seen only while a key is on it. */
   .skip { position: absolute; z-index: 40; top: 16px; left: 50%; translate: -50% 0; min-height: 44px; padding: 0 22px; border-radius: 999px; font-weight: 700; opacity: 0; transform: translateY(-80px); transition: transform 180ms var(--ease-out), opacity 120ms var(--ease-out); } /* opacity: or its shadow hangs into the window */
@@ -891,55 +873,30 @@
   .menu-at { position: relative; }
   .search-btn {
     display: flex; align-items: center; gap: 8px;
-    height: 36px; padding: 0 8px 0 12px; border-radius: 999px;
-    background: var(--hover); color: var(--ink-soft);
-    transition: background-color 150ms var(--ease-out), transform 120ms var(--ease-out);
-  }
-  .search-btn svg, .new svg, .icon svg { width: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-  .search-btn kbd { font: inherit; font-size: 12px; padding: 1px 7px; border-radius: 7px; background: var(--card); }
-  .new {
-    display: flex; align-items: center; gap: 6px;
-    height: 36px; padding: 0 14px 0 10px; border-radius: 999px;
+    height: 36px; padding: 0 16px 0 12px; border-radius: 999px;
     background: var(--accent); color: var(--accent-ink); font-weight: 700;
     box-shadow: 0 3px 10px -2px color-mix(in oklab, var(--accent) 45%, transparent);
     transition: transform 120ms var(--ease-out), filter 150ms var(--ease-out);
   }
-  .new svg { transition: transform 260ms var(--spring); }
-  .new[aria-expanded="true"] svg { transform: rotate(45deg); }
-  .search-btn:active, .new:active, .icon:active { transform: scale(0.95); }
-  .newmenu {
-    position: absolute; top: calc(100% + 18px); right: 0; z-index: 20;
-    display: grid; min-width: 232px; padding: 6px;
-    border-radius: 18px; transform-origin: calc(100% - 18px) -18px;
-  }
-  .quick { display: flex; flex-wrap: wrap; gap: 6px; width: min(330px, 76vw); padding: 4px; }
-  .quick :global(.typed) { flex: 1 1 190px; min-width: 150px; min-height: 36px; padding: 0 8px; border-radius: 12px; background: var(--hover); }
-  .quick .go { height: 36px; padding: 0 14px; border-radius: 12px; background: var(--accent); color: var(--accent-ink); font-weight: 700; }
-  .quick .go:disabled { opacity: 0.5; }
-  .quick p { flex-basis: 100%; margin: 0; font-size: 12.5px; color: var(--bad); }
-  .newmenu button {
-    display: flex; align-items: center; gap: 10px;
-    min-height: 36px; padding: 6px 12px; border-radius: 12px; text-align: left; font-weight: 700; white-space: nowrap;
-    transition: background-color 120ms var(--ease-out);
-  }
-  .newmenu { --ic: 20px; --ic-m: 0; }
-  .newmenu button:focus-visible { background: var(--soft); }
+  .search-btn svg, .icon svg { width: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  .search-btn:active, .icon:active { transform: scale(0.95); }
+  .shell.song:not(.side) .search-btn { margin-left: 6px; } /* the cover beside it stands free */
   .icon {
     width: 36px; height: 36px; display: grid; place-items: center; border-radius: 999px;
     color: var(--ink-soft);
     transition: background-color 150ms var(--ease-out), color 150ms var(--ease-out), transform 120ms var(--ease-out);
   }
   @media (hover: hover) and (pointer: fine) {
-    .search-btn:hover, .icon:hover, .newmenu button:hover { background: var(--soft); color: var(--ink); }
-    .new:hover { filter: brightness(1.08); }
+    .icon:hover { background: var(--soft); color: var(--ink); }
+    .search-btn:hover { filter: brightness(1.08); }
   }
 
   /* A press just over or under a word or an icon of the bar counts too: the whole height of the bar, with no gap between two icons. */
   @media (min-width: 721px) {
-    .tools :is(.search-btn, .new, .icon), .controls button { position: relative; }
-    .areas .tab::after, .tools :is(.search-btn, .new, .icon)::after, .tools :global(.bell)::after, .controls button::after { content: ""; position: absolute; inset: -9px -2px; }
+    .tools :is(.search-btn, .icon), .controls button { position: relative; }
+    .areas .tab::after, .tools :is(.search-btn, .icon)::after, .tools :global(.bell)::after, .controls button::after { content: ""; position: absolute; inset: -9px -2px; }
     .areas .tab::after { inset: -12px -1px; }
-    .side .tools :is(.search-btn, .new, .icon)::after, .side .tools :global(.bell)::after, .side .controls button::after { inset: -4px -2px; }
+    .side .tools :is(.search-btn, .icon)::after, .side .tools :global(.bell)::after, .side .controls button::after { inset: -4px -2px; }
   }
 
   .controls { display: flex; margin-left: 4px; padding-left: 6px; border-left: 1px solid var(--card-line); }
@@ -955,53 +912,54 @@
   }
   .controls svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.1; }
 
-  /* The bar holds 12 names beside the window's buttons. What gives way, in this order: the words on Search and New, "Life OS", the
+  /* The bar holds 14 names beside the window's buttons. What gives way, in this order: the words on Anything, "Life OS", the
      room between the names, the icons, the size of the letters, and last the logo and the light switch (Overview and Settings do the
-     same). --f and --p fill the room there is: the window less what stands beside the names, over what 12 names take at that size: 48.9 em of letters,
-     47.4 when they stand closer, 24 or 20 px for each icon, 2 px between two names, and --p on the 24 sides. */
-  .shell { --song: 34px; }
-  .shell.song { --song: 74px; } /* 34: the button for full screen. 40 more: the small cover of what plays */
-  .areas { --t: var(--song); } /* so much more the clock of a running session takes than what it stands for */
-  .timing .areas { --t: calc(24px + var(--song)); }
-  @media (max-width: 1848px) { .timing .areas { --t: calc(52px + var(--song)); } }
-  @media (max-width: 1240px) { .timing .areas { --t: calc(64px + var(--song)); } }
-  .areas { --f: 16.5px; --p: clamp(9px, (100vw - var(--t) - 1824px) / 24, 14px); }
+     same). --f and --p fill the room there is: the window less what stands beside the names, over what 14 names take at that size: 56.4 em of letters,
+     54.7 when they stand closer (--own-em and --own-n are the names you made yourself), 24 or 20 px for each icon, 2 px between two names, and --p on the 28 sides. */
+  .shell { --song: -36px; }
+  .shell.song { --song: 10px; } /* measured: so much less than counted stands beside the names. 46 more: the small cover of what plays */
+  @media (max-width: 1307px) { .shell { --song: -6px; } .shell.song { --song: 40px; } }
+  .areas { --more: calc(var(--own-n, 0) * 24px); --t: calc(var(--song) + var(--more)); } /* so much more the clock of a running session takes than what it stands for */
+  .timing .areas { --t: calc(24px + var(--song) + var(--more)); }
+  @media (max-width: 2050px) { .timing .areas { --t: calc(52px + var(--song) + var(--more)); } }
+  @media (max-width: 1307px) { .timing .areas { --t: calc(64px + var(--song) + var(--more)); } }
+  .areas { --f: 16.5px; --p: clamp(9px, (100vw - var(--t) - 1999px) / (28 + var(--own-n, 0) * 2), 14px); }
   .areas .tab { padding: 6px var(--p); font-size: var(--f); }
-  @media (max-width: 2120px) {
-    .search-btn, .new { width: 36px; padding: 0; justify-content: center; }
-    .search-btn :is(span, kbd), .new span { display: none; }
-    .areas { --p: calc((100vw - var(--t) - 1642px) / 24); }
+  @media (max-width: 2340px) {
+    .search-btn { width: 36px; padding: 0; justify-content: center; }
+    .search-btn span { display: none; }
+    .areas { --p: calc((100vw - var(--t) - 1817px) / (28 + var(--own-n, 0) * 2)); }
   }
-  @media (max-width: 1536px) { .areas .pill { height: 30px; } } /* little room beside a short name: a lower pill stays a pill */
-  @media (max-width: 1848px) {
+  @media (max-width: 1623px) { .areas .pill { height: 30px; } } /* little room beside a short name: a lower pill stays a pill */
+  @media (max-width: 2050px) {
     .name { display: none; }
     .brand { padding: 6px 4px; }
-    .areas { --p: max(0.3em, (100vw - var(--t) - 1548px) / 24); }
+    .areas { --p: max(0.3em, (100vw - var(--t) - 1723px) / (28 + var(--own-n, 0) * 2)); }
     .timing:not(.side) .brand { display: none; }
   }
-  @media (min-width: 1677px) and (max-width: 1848px) { :is(.timing, .song) .areas { --f: min(16.5px, (100vw - var(--t) - 689px) / 56.1); --p: max(0.3em, (100vw - var(--t) - 1498px) / 24); --ic: 16px; --ic-m: -4px 4px 0 0; } }
-  @media (max-width: 1676px) { .areas { --f: min(16.5px, (100vw - var(--t) - 689px) / 56.1); --p: max(0.3em, (100vw - var(--t) - 1498px) / 24); --ic: 16px; --ic-m: -4px 4px 0 0; } }
-  @media (max-width: 1536px) { .areas :global(.ti) { display: none; } .areas { --f: min(16.5px, (100vw - var(--t) - 449px) / 56.1); --p: max(0.3em, (100vw - var(--t) - 1258px) / 24); } }
+  @media (min-width: 1777px) and (max-width: 2050px) { :is(.timing, .song) .areas { --f: min(16.5px, (100vw - var(--t) - 733px) / (64.8 + var(--own-em, 0))); --p: max(0.3em, (100vw - var(--t) - 1665px) / (28 + var(--own-n, 0) * 2)); --ic: 16px; --ic-m: -4px 4px 0 0; } }
+  @media (max-width: 1776px) { .areas { --f: min(16.5px, (100vw - var(--t) - 733px) / (64.8 + var(--own-em, 0))); --p: max(0.3em, (100vw - var(--t) - 1665px) / (28 + var(--own-n, 0) * 2)); --ic: 16px; --ic-m: -4px 4px 0 0; } }
+  @media (max-width: 1623px) { .areas :global(.ti) { display: none; } .areas { --f: min(16.5px, (100vw - var(--t) - 453px) / (64.8 + var(--own-em, 0))); --p: max(0.3em, (100vw - var(--t) - 1385px) / (28 + var(--own-n, 0) * 2)); } }
   /* The hand font is wide: a little less between the letters is a clear gap between the names. */
-  @media (max-width: 1443px) {
+  @media (max-width: 1523px) {
     .areas .tab { letter-spacing: -0.02em; }
-    .areas { --f: min(16.5px, (100vw - var(--t) - 449px) / 58.5); --p: max(0.46em, (100vw - var(--t) - 1234px) / 24); }
+    .areas { --f: min(16.5px, (100vw - var(--t) - 453px) / (67.6 + var(--own-em, 0))); --p: max(0.46em, (100vw - var(--t) - 1358px) / (28 + var(--own-n, 0) * 2)); }
   }
-  @media (max-width: 1308px) {
+  @media (max-width: 1379px) {
     .top { gap: 6px; }
     .tools, .areas { gap: 2px; }
     .icon { width: 32px; }
     .controls { margin-left: 2px; padding-left: 4px; }
-    .areas { gap: 0; --f: calc((100vw - var(--t) - 403px) / 58.5); --p: 0.46em; }
+    .areas { gap: 0; --f: calc((100vw - var(--t) - 403px) / (67.6 + var(--own-em, 0))); --p: 0.46em; }
   }
-  @media (max-width: 1240px) {
+  @media (max-width: 1307px) {
     .shell:not(.side) :is(.brand, button.icon), .shell:not(.side, .timing) .home { display: none; }
-    .areas { --f: clamp(13px, (100vw - var(--t) - 319px) / 58.5, 15px); --p: min(0.46em, (100vw - var(--t) - 936px) / 24); }
+    .areas { --f: clamp(13px, (100vw - var(--t) - 319px) / (67.6 + var(--own-em, 0)), 15px); --p: min(0.55em, (100vw - var(--t) - 1030px) / (28 + var(--own-n, 0) * 2)); }
   }
-  @media (max-width: 1130px) { .timing .areas { --f: 11.5px; --p: min(0.46em, (100vw - var(--t) - 870px) / 24); } }
+  @media (max-width: 1188px) { .timing .areas { --f: 11.5px; --p: min(0.46em, (100vw - var(--t) - 954px) / (28 + var(--own-n, 0) * 2)); } }
 
   /* Narrower still, down to the phone layout: the names slide sideways, and their popovers, which would be cut, stay away. */
-  @media (min-width: 721px) and (max-width: 1040px) {
+  @media (min-width: 721px) and (max-width: 1129px) {
     .areas, .timing .areas { --f: 14px; --p: 7px; }
     .areas { justify-content: safe center; overflow-x: auto; scrollbar-width: none; padding-inline: 14px; mask-image: linear-gradient(90deg, transparent, #000 14px calc(100% - 14px), transparent); }
     .areas::-webkit-scrollbar { display: none; }
@@ -1017,8 +975,8 @@
   :global(html[data-stands]) .stage { will-change: transform; }
   :global(html[data-stands]) .side .stage :global(.wash[style*="fixed"]) { left: calc(-1 * var(--side)); }
   .main { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; will-change: scroll-position; } /* its own layer: without it each scroll step paints the whole page again (25 ms a frame, not 8) */
-  /* The accent blob of a change between areas (spill() in lib/motion.ts). It passes over the page and under the menu. */
-  .spill { position: fixed; left: 0; top: 0; width: 400px; height: 400px; border-radius: 50%; background: radial-gradient(closest-side, var(--accent) 60%, transparent); pointer-events: none; visibility: hidden; }
+  /* The accent blob of a change between areas (spill() in lib/motion.ts). It passes over the page and the strip at its top, and under the menu. */
+  .spill { position: fixed; z-index: 1; left: 0; top: 0; width: 400px; height: 400px; border-radius: 50%; background: radial-gradient(closest-side, var(--accent) 60%, transparent); pointer-events: none; visibility: hidden; }
   :global(html[data-warm]:not([data-vt])) .spill { visibility: visible; left: -392px; top: -392px; } /* the warm-up (lib/warm.ts): only an empty corner is in view */
   /* The empty card that grows or folds in a swap (lib/shell/grow.ts). It lies under the page, so the page's text fades over it. */
   .growplate { display: none; position: fixed; pointer-events: none; transform-origin: 0 0; }
@@ -1035,12 +993,9 @@
 
   /* Settings > Appearance > Menu: Sidebar. The bar's tools on top, each section with its pages under them, the page beside it. */
   .side { --side: 224px; }
-  .guided.side { --rail: var(--side); }
-  .side .stage, .side .winbar { left: var(--side); }
-  .side .winbar.short { left: calc(var(--side) + min(62%, 760px)); } /* the name and the first choice of that page stand on this line */
-  .side .winbar.mid { left: calc(var(--side) + 340px); } /* there: the field that finds, and Add (media/Line.svelte) */
-  @media (min-width: 1404px) { .side .winbar.mid { left: calc(var(--side) + 480px); } }
-  .tryback { position: fixed; z-index: 20; right: 20px; bottom: 20px; }
+  .side .stage { left: var(--side); }
+  .side .winbar { left: calc(var(--side) + var(--line, 0px)); } /* there: the field that finds, and Add (shell/line-end.svelte.ts) */
+  .chrome, .winbar { --side: inherit; color: var(--ink); } /* the dark look has a colour of that name */
   .side .chrome { bottom: 10px; right: auto; width: calc(var(--side) - 12px); display: flex; flex-direction: column; gap: 0; pointer-events: auto; }
   /* One panel from top to bottom, a little see-through. Only the page's own ground stands behind it, so it needs no blur. */
   .side .chrome::before { content: ""; position: absolute; z-index: -1; inset: 0; border-radius: 20px; border: 1px solid var(--glass-bar-edge); background: var(--glass-side); box-shadow: var(--shadow); transition: background-color 400ms var(--ease), border-color 400ms var(--ease); }
@@ -1048,15 +1003,14 @@
   .side .brand { padding: 0 4px; }
   .side .home { gap: 0; }
   .side .name { display: inline; }
-  .side .tools { flex-wrap: wrap; justify-content: space-between; gap: 4px; }
-  .side :is(.search-btn, .new) { width: 36px; padding: 0; justify-content: center; }
-  .side :is(.search-btn span, .search-btn kbd, .new span) { display: none; }
+  .side .tools { gap: 2px; }
+  .side .tools > .menu-at:has(.search-btn) { flex: 1; min-width: 0; }
+  .side .search-btn { width: 100%; padding: 0 8px; gap: 6px; justify-content: center; }
+  .side .search-btn span { display: inline; }
   .side .tools :global(.now-small) { position: absolute; top: 12px; right: 13px; } /* the free place beside "Life OS": under it there is none */
   .side.song .clock-at :global(:is(svg, .eq)) { display: none; } /* only the time beside it */
   .side button.icon { display: grid; }
   .side .icon { width: 34px; }
-  /* The popups of the tools open into the page, not off the window's left edge. */
-  .side .newmenu, .side .top :global(:is(.bellbox, .belltoast)) { left: 0; right: auto; transform-origin: 18px -18px; }
   /* The names share the height of the panel. --n names and --g gaps between the groups: a gap is 0.3 of a step, and what is left when the
      step is at its largest goes to the gaps, up to half a step. Below the smallest step the list scrolls. */
   .rail {
@@ -1086,11 +1040,9 @@
   .whole :global(.page) { max-width: 1720px; }
 
   /* Phone size: the top bar is gone. From the bottom up: the bar with five pages and More, then the open section's pages
-     with Search, the bell and New beside them. All of it floats over the page, and leaves downwards on a scroll. */
+     with Anything and the bell beside them. All of it floats over the page, and leaves downwards on a scroll. */
   @media (max-width: 720px) {
     .shell { --floor: max(8px, calc(env(safe-area-inset-bottom, 0px) - 10px)); --bottom: calc(var(--floor) + 132px); }
-    .guided { --bottom: calc(var(--floor) + var(--guide) + 14px); }
-    .guided .main :global(.dock) { translate: none; }
     /* Where the phone draws its clock over the page, it gets a ground of its own. No height where it does not. */
     .shell:not(.desk)::before { content: ""; position: fixed; z-index: 9; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); background: color-mix(in oklab, var(--bg) 88%, transparent); }
 
@@ -1106,15 +1058,9 @@
     .top { grid-area: tools; justify-self: end; width: auto; height: 48px; padding: 1px; gap: 0; border-radius: 999px; }
     .tools { gap: 0; }
     .top .menu-at { position: static; }
-    .timing .tools > .menu-at:first-child { display: none; } /* here the clock takes the place of Search, which is in More too */
-    .search-btn, .new, .timing .new { width: 44px; height: 44px; padding: 0; justify-content: center; }
-    .search-btn { background: none; }
-    .search-btn span, .search-btn kbd, .new span { display: none; }
-    .new { width: 40px; height: 40px; margin: 0 2px; }
-    .timing .new { width: 40px; }
-    .newmenu { top: auto; bottom: calc(100% + 10px); transform-origin: calc(100% - 24px) calc(100% + 10px); max-height: calc(100dvh - 180px); overflow-y: auto; }
-    .newmenu button { min-height: 44px; }
-    .quick .go { height: 44px; }
+    .search-btn { width: 40px; height: 40px; margin: 0 4px; padding: 0; justify-content: center; }
+    .search-btn::after { content: ""; position: absolute; width: 44px; height: 44px; }
+    .search-btn span { display: none; }
 
     .tabbar {
       grid-area: tabs; position: relative; isolation: isolate; display: flex; padding: 3px; border-radius: 999px;

@@ -6,6 +6,7 @@
 //   all gone, this frame: clearFlights()
 //   work that can wait:   await landed(el)
 // With no tile on the screen the view fades, as a view does that has no picture.
+import { onceDrawn } from "$lib/evenly";
 import { endSwap } from "$lib/motion";
 import { boxOf, spotOf, windowSize } from "$lib/shell/half-place";
 import { here, type Kept } from "$lib/shell/keep.svelte";
@@ -18,6 +19,7 @@ type Flight = { root: HTMLElement; pic: HTMLElement; tile?: HTMLElement; a: Pose
 type Live = { node: HTMLElement; page?: Kept; flight?: Flight; stop: () => void };
 
 const FADE = 150, OPEN = 0.0235, BACK = 0.027;
+const SOON = 120; // ms: it answers the press at once, also while other work keeps the pictures from coming steadily
 const GONE = 0.992; // so near to its tile the picture melts into it: what lies on the tile, such as its mark, comes softly
 let live: Live | undefined; // the view that shows
 const backs = new Set<Flight>(); // on their way into a tile
@@ -160,6 +162,7 @@ export function fly(node: HTMLElement, o: Fly) {
     if (pic instanceof HTMLVideoElement) { if (small && !pic.poster) pic.poster = small.src; }
     else if (small?.complete && small.naturalWidth) pic!.prepend(copyOf(small));
     go(at, was ? dimAt(was.dim, now(was.way).x) : 0, was, tile);
+    if (!was) onceDrawn(me.flight!.way.runs, SOON);
   }
   // Its size can still change: a small picture whose size was not known yet, or a film. It goes on from where it is to the new place.
   const sizes = new ResizeObserver(() => {
@@ -175,14 +178,19 @@ export function fly(node: HTMLElement, o: Fly) {
     if (!me.flight) box = boxOf(pic);
     sizes.observe(pic);
   }
-  // While it opens a press on the picture sends it back. Buttons do what they always do.
+  // While it opens a press on the picture sends it back, also one that is let go once it stands. Buttons do what they always do.
+  let aimed = false;
+  const down = () => { aimed = !!me.flight; };
   const press = (e: MouseEvent) => {
-    if (!me.flight || (e.target as Element).closest("button, input, a, .cap, header")) return;
+    const was = aimed;
+    aimed = false;
+    if (!(me.flight || was) || (e.target as Element).closest("button, input, a, .cap, header")) return;
     e.stopPropagation(); e.preventDefault();
     o.close();
   };
+  node.addEventListener("pointerdown", down, true);
   node.addEventListener("click", press, true);
-  function stop() { sizes.disconnect(); node.removeEventListener("click", press, true); me.flight?.end(); if (live === me) live = undefined; }
+  function stop() { sizes.disconnect(); node.removeEventListener("pointerdown", down, true); node.removeEventListener("click", press, true); me.flight?.end(); if (live === me) live = undefined; }
   open();
   watch();
   return {
@@ -230,9 +238,9 @@ export function home(tile: Tile) {
   for (const c of [...node.childNodes]) if ("moveBefore" in root && c.isConnected) (root as unknown as { moveBefore(e: Node, at: null): void }).moveBefore(c, null); else root.append(c);
   for (const f of root.querySelectorAll("video")) f.pause();
 
-  let follow = () => {}, off = () => {}, press = (_: MouseEvent) => {};
+  let follow = () => {}, off = () => {}, press = (_: PointerEvent) => {};
   const wake = calm();
-  const over = () => { root.remove(); wake(); off(); removeEventListener("scroll", follow, true); removeEventListener("click", press, true); };
+  const over = () => { root.remove(); wake(); off(); removeEventListener("scroll", follow, true); removeEventListener("pointerdown", press, true); };
   if (!at || !to || !pic) { // no way back: it fades where it stands
     const a = root.animate([{ opacity: dim }, { opacity: 0 }], { duration: FADE, fill: "both" });
     a.onfinish = over;
@@ -258,13 +266,15 @@ export function home(tile: Tile) {
   };
   press = (e) => {
     const { cut } = poseNow(f), { x, y } = spotOf(e);
-    if (!e.detail || x < cut.left || y < cut.top || x > cut.left + cut.width || y > cut.top + cut.height) return;
-    e.stopPropagation(); e.preventDefault();
-    tile!.click();
+    if (e.button || x < cut.left || y < cut.top || x > cut.left + cut.width || y > cut.top + cut.height) return;
+    // It counts where the finger came down: by the time it is let go the picture has moved on, or lies in its tile.
+    const go = (c: MouseEvent) => { c.stopPropagation(); c.preventDefault(); tile!.click(); }, forget = () => setTimeout(() => removeEventListener("click", go, true));
+    addEventListener("click", go, { capture: true, once: true });
+    for (const end of ["pointerup", "pointercancel"]) addEventListener(end, forget, { capture: true, once: true });
   };
   backs.add(f);
   addEventListener("scroll", follow, true);
-  addEventListener("click", press, true);
+  addEventListener("pointerdown", press, true);
   off = l.page?.leaves(f.end) ?? off;
 }
 

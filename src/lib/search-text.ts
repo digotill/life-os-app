@@ -4,11 +4,13 @@
 /** Dynamic route folders and the pages they serve. A folder not listed here is skipped. */
 const DYNAMIC: Record<string, string[]> = {
   "/calendar/[view=view]": ["/calendar/day", "/calendar/week", "/calendar/month", "/calendar/year", "/calendar/details"],
-  "/photos/[[view=albums]]": ["/photos", "/photos/screenshots", "/photos/albums"],
+  "/photos/[[view=albums]]": ["/photos", "/photos/screenshots", "/photos/albums", "/photos/review"],
 };
 
 /** Parts of a page in a file of their own, with words that Search has to find. */
-export const PARTS: Record<string, string> = { "/src/lib/settings/Capture.svelte": "/settings/pc", "/src/lib/settings/PcParts.svelte": "/settings/pc", "/src/lib/settings/PillSays.svelte": "/settings/pc" };
+export const PARTS: Record<string, string> = Object.fromEntries(Object.entries({
+  "/pc/settings": ["Capture", "Dictation", "PcParts", "PillSays"], "/pc/settings#s-words": ["Dictionary"], "/settings#s-data": ["Backup", "HomeFolder"], "/jarvis/settings#s-key": ["ClaudeKey", "MakeFolders"],
+}).flatMap(([href, all]) => all.map((f) => [`/src/lib/settings/${f}.svelte`, href])));
 
 /** The routes a page file serves, e.g. `/src/routes/plan/goals/+page.svelte` gives `["/plan/goals"]`. */
 export function routesOf(file: string): string[] {
@@ -82,8 +84,7 @@ export function addressOf(route: string, file: string, text: string) {
   const [, folder, stem] = /^([^/]+)\/([^/]+)\.md$/i.exec(file) ?? []; // what is put away stands a folder deeper
   if (/^(projects|work)\//.test(file)) return to("project", file);
   if (file === "todo.md") return to("tab", /^\s*[-*+] \[x\]/i.test(text) ? "done" : "open");
-  const key = { goals: "goal", trips: "trip" }[folder];
-  if (key) return to(key, file);
+  if (folder === "trips") return to("trip", file);
   if (folder === "journal") return to("day", stem);
   if (folder === "lists") return to("list", file);
   if (/^(notes|lists)\/archive\//.test(file)) return to("away", file); // the line where it can come back

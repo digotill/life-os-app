@@ -372,7 +372,7 @@ void main() {
 `;
 
 /** Everything the graphics card holds for the pictures. After a lost context it is made again. */
-function picture(canvas: HTMLCanvasElement, gl: WebGLRenderingContext) {
+function picture(canvas: HTMLCanvasElement, gl: WebGLRenderingContext, box?: HTMLElement) {
   const program = (text: string) => {
     const p = gl.createProgram()!;
     for (const [type, code] of [[gl.VERTEX_SHADER, "attribute vec2 p; void main() { gl_Position = vec4(p, 0., 1.); }"], [gl.FRAGMENT_SHADER, text]] as const) {
@@ -406,9 +406,11 @@ function picture(canvas: HTMLCanvasElement, gl: WebGLRenderingContext) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, canvas.width, canvas.height);
     gl.useProgram(signs.p); gl.uniform1f(signs.at("mist"), mist); gl.drawArrays(gl.TRIANGLES, 0, 3);
   };
+  /** What it fills. */
+  const room = () => (box ? { w: box.clientWidth, h: box.clientHeight } : windowSize());
   /** The points of the screen, all of them or fewer. The signs stay where they are. */
   const size = () => {
-    const all = windowSize();
+    const all = room();
     canvas.width = Math.ceil((all.w + 2) * devicePixelRatio * sharp); canvas.height = Math.ceil((all.h + 2) * devicePixelRatio * sharp);
     gl.useProgram(signs.p); gl.uniform2f(signs.at("size"), canvas.width, canvas.height); gl.uniform2f(signs.at("cell"), wide * sharp, cell * sharp);
   };
@@ -432,7 +434,9 @@ function picture(canvas: HTMLCanvasElement, gl: WebGLRenderingContext) {
     fit() {
       // Smaller signs on a phone, so the picture keeps its detail.
       // With two pages side by side `innerWidth` is the half; this lies over both.
-      const all = windowSize(), r = devicePixelRatio * Math.min(1, Math.max(0.55, all.w / 720)), w = Math.round(8 * r), h = Math.round(11 * r);
+      // In a box all of it gets smaller, the signs too: it shows the same picture as the whole window.
+      const window = windowSize(), all = room();
+      const r = devicePixelRatio * Math.min(1, Math.max(0.55, window.w / 720)) * (all.w / window.w || 1), w = Math.max(3, Math.round(8 * r)), h = Math.max(4, Math.round(11 * r));
       const W = Math.ceil((all.w + 2) * devicePixelRatio), H = Math.ceil((all.h + 2) * devicePixelRatio);
       Object.assign(canvas.style, { width: `${W / devicePixelRatio}px`, height: `${H / devicePixelRatio}px` });
       cols = Math.ceil(W / w); rows = Math.ceil(H / h); shape = (cols * w) / (rows * h); wide = w; cell = h;
@@ -503,7 +507,7 @@ export const held = (key: "scene" | "come" | "gone") => { try { return "T" in gl
     `rest` ends the drawing for good and leaves the last picture.
     `leave` lets the page through again from a point of the window, `pace` times as long as it is written, and calls `done`
     after it. It says false, and does nothing, when there is no picture for that. */
-export type Choice = { /** this one alone */ only?: string; /** this one before the others */ first?: string; /** a scene stays so many minutes */ every?: number; out?: string[] };
+export type Choice = { /** this one alone */ only?: string; /** this one before the others */ first?: string; /** a scene stays so many minutes */ every?: number; out?: string[]; /** it plays in this box and not over the window */ box?: HTMLElement; /** what lies under it is seen alone for so many ms before the first one comes */ after?: number };
 export function scenes(canvas: HTMLCanvasElement, page: Page, choice: Choice = {}) {
   const show = { slow: false, still: (_on: boolean) => {}, leave: (_x: number, _y: number, _pace: number, _done: () => void) => false, rest() {}, stop() {} }, gl = canvas.getContext("webgl", { antialias: false, alpha: true, premultipliedAlpha: true });
   if (!gl) { page.plain(); return show; }
@@ -512,12 +516,13 @@ export function scenes(canvas: HTMLCanvasElement, page: Page, choice: Choice = {
   let ahead: Scene | undefined, asked: number | undefined, bad = 0; // the one that is built
   let last = 0, frame = 0, timer: ReturnType<typeof setTimeout> | undefined, due = 0;
   let still = false, woke = false;
+  let alone = 0; // until then only what lies under it is seen
   let going: { from: number; ms: number; solid: boolean; done(): void } | undefined;
   const halt = () => { cancelAnimationFrame(frame); clearTimeout(timer); timer = undefined; frame = 0; };
   /** Asks for one frame, at once or shortly before the next picture is due. In between the window has nothing to do. */
   const next = (ms = 0) => {
     halt();
-    if (still && !going) return;
+    if (signal.aborted || (still && !going)) return; // after the end nothing starts it again, such as a late word that the window is seen
     if (ms > 0) timer = setTimeout(() => { timer = undefined; frame = requestAnimationFrame(tick); }, ms);
     else frame = requestAnimationFrame(tick);
   };
@@ -533,7 +538,7 @@ export function scenes(canvas: HTMLCanvasElement, page: Page, choice: Choice = {
     if (ok) {
       if (on && t - begin < (stay + 3) * 1000) return;
       now.use((canvas.dataset.scene = on = ahead!));
-      ahead = undefined; bad = come = 0; begin = t;
+      ahead = undefined; bad = come = 0; begin = Math.max(t, alone);
     } else {
       if (wait > 2500) plain(); // a button was pressed: something has to happen
       if (ok === undefined && wait < 8000) return; // a build that hangs counts as failed
@@ -565,10 +570,12 @@ export function scenes(canvas: HTMLCanvasElement, page: Page, choice: Choice = {
     if (gone === 1 && stand === null) { show.rest(); done(); }
   };
   const tick = (t: number) => {
+    if (choice.box && document.documentElement.dataset.vt !== undefined) return next(); // a page changes: the one in the card stands still
     if (going) { next(); return leave(t); }
     const gap = t - last, was = come;
     if (woke && was === 1) begin += gap; // it stood still where nobody saw it, and goes on from there
     woke = false; last = t;
+    alone ||= t + (choice.after ?? 0);
     if (ahead) look(t);
     if (!on) { if (ahead) next(); return; }
     let wait = 0; // until the frame after this one is asked for
@@ -576,6 +583,7 @@ export function scenes(canvas: HTMLCanvasElement, page: Page, choice: Choice = {
       if (gap > 100 && t > begin) begin += gap - 100; // the page stood still, or the window was hidden: it goes on from where it was
       if (t > begin) rate(t, gap, 1000 / 60);
       const { ms, full } = ENTER[on], stand = held("come");
+      if (t < begin && stand === null) return next(); // nothing of it shows yet
       come = Math.min(1, (t - begin) / ms);
       if (stand !== null) begin = t - (come = +stand) * ms;
       const done = was < full && come >= full;
@@ -595,11 +603,13 @@ export function scenes(canvas: HTMLCanvasElement, page: Page, choice: Choice = {
     }
     next(wait);
   };
-  const start = () => { now = picture(canvas, gl); on = undefined; come = 0; ask(); next(); };
+  const start = () => { now = picture(canvas, gl, choice.box); on = undefined; come = 0; ask(); next(); };
   start();
   const end = () => { if (going) { show.rest(); going.done(); } return !!going; }; // the picture that was kept is no longer there
   // A new size is empty: it is drawn in this same frame.
-  window.addEventListener("resize", () => { if (end()) return; if (on) { now.fit(); next(); } }, { signal });
+  const fit = () => { if (end()) return; if (on) { now.fit(); next(); } };
+  window.addEventListener("resize", fit, { signal });
+  if (choice.box) { const eye = new ResizeObserver(fit); eye.observe(choice.box); signal.addEventListener("abort", () => eye.disconnect()); }
   canvas.addEventListener("webglcontextlost", (e) => { if (end()) return; e.preventDefault(); halt(); on = undefined; plain(); }, { signal }); // or it never comes back
   canvas.addEventListener("webglcontextrestored", start, { signal });
   show.still = (to) => {
@@ -609,7 +619,7 @@ export function scenes(canvas: HTMLCanvasElement, page: Page, choice: Choice = {
   };
   show.leave = (x, y, pace, done) => {
     const solid = !!on && (over || come >= ENTER[on].full);
-    if (going || !on || !now.keep(x, y, solid)) return false;
+    if (signal.aborted || going || !on || !now.keep(x, y, solid)) return false;
     going = { from: 0, ms: LEAVE[on] * pace, solid, done };
     last = 0;
     next();

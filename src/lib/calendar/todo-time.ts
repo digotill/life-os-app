@@ -1,5 +1,5 @@
 // A to-do with a place in the day: "Write the essay 15:00-15:45". The time stands at the end of its line, so the line can still be
-// ticked, and the pill still says it at its start (remind.rs, `time_at_end`).
+// ticked, and the reminder still comes before its start (remind.rs, `time_at_end`).
 
 export type TodoTime = { name: string; s: number; e: number };
 /** What a to-do takes when the user pulls it into the day, and when its line has only a start. */

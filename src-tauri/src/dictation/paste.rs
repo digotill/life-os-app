@@ -70,7 +70,21 @@ pub fn foreground() -> (String, String) {
     }
 }
 
-/// True when the foreground window covers its whole monitor, like a game: no live typing there.
+/// The window in front is one that Alt+Tab leaves out, as the sheet over the screen of a program that takes screenshots. Films and games are none.
+fn tool() -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GWL_EXSTYLE, GetForegroundWindow, GetWindowLongPtrW, WS_EX_TOOLWINDOW};
+    unsafe { GetWindowLongPtrW(GetForegroundWindow(), GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW != 0 }
+}
+
+/// A part of Windows itself, which may cover the whole screen for a moment: Alt+Tab, all windows at once, Start, a screenshot being cut out.
+/// Also when Windows does not say whose window it is: between two windows, and on the lock screen.
+fn shell(exe: &str) -> bool {
+    let name = exe.rsplit(['\\', '/']).next().unwrap_or_default().to_lowercase();
+    name.is_empty() || ["explorer.exe", "startmenuexperiencehost.exe", "searchhost.exe", "searchapp.exe", "shellexperiencehost.exe", "shellhost.exe", "lockapp.exe", "logonui.exe", "screenclippinghost.exe", "snippingtool.exe", "textinputhost.exe", "consent.exe", "gamebar.exe", "widgets.exe"].contains(&name.as_str())
+}
+
+/// True when the foreground window covers its whole monitor, like a game or a film: no live typing there. Not for a moment of Windows itself,
+/// such as Alt+Tab.
 pub fn fullscreen() -> bool {
     use windows::Win32::Foundation::{HWND, RECT};
     use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST};
@@ -90,7 +104,7 @@ pub fn fullscreen() -> bool {
             return false;
         }
         let m = mi.rcMonitor;
-        r.left <= m.left && r.top <= m.top && r.right >= m.right && r.bottom >= m.bottom
+        r.left <= m.left && r.top <= m.top && r.right >= m.right && r.bottom >= m.bottom && !tool() && !shell(&crate::pc::files::front_exe())
     }
 }
 
@@ -152,6 +166,12 @@ pub fn paste(text: &str) -> Result<bool, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn alt_tab_is_no_game() {
+        use super::shell;
+        assert!(shell(r"C:\Windows\explorer.exe") && shell(r"C:\Windows\SystemApps\X\StartMenuExperienceHost.exe") && !shell(r"C:\Games\explorer\game.exe") && shell(""));
+    }
+
     #[test]
     fn this_process_is_not_admin() {
         // Tests run from a normal shell; an elevated run would make this fail, not the code.

@@ -9,7 +9,7 @@ import { clock, finished, parse, when } from "../plan-logic.ts";
 // @ts-expect-error as above
 import { keyed as names } from "../steady.ts";
 
-export type Step = { line: number; raw: string; text: string; done: boolean; date: string | null };
+export type Step = { line: number; raw: string; text: string; done: boolean; date: string | null; treat?: string | null };
 /** `mtime` is when its file changed last, in ms since 1970. */
 export type Entry = { file: string; title: string; fields: Record<string, string>; items: Step[]; mtime?: number };
 
@@ -79,19 +79,23 @@ export function withKind(kind: Kind, text: string) {
 
 // ---- Groups ----
 
-/** One list as the page shows it: the main list, a project or class, or a goal with its steps. `id` stays the same when the file
+/** One list as the page shows it: the main list, a project or a class. `id` stays the same when the file
     of a project moves out of the old Work folder. */
 export type Group = {
-  is: "main" | "project" | "goal"; id: string; file: string; title: string; area: string; colour: string; due: string; closed: boolean;
+  is: "main" | "project"; id: string; file: string; title: string; area: string; colour: string; due: string; closed: boolean;
   items: Step[]; done: number; next: string; e: Entry;
 };
 
 export const areaOf = (e: Entry) => (e.fields.area ?? e.fields.type ?? "").trim();
 /** The date of the group itself, "" when the line holds no date. */
 export const dueOf = (e: Entry) => (/^\d{4}-\d{2}-\d{2}$/.test(e.fields.due ?? "") ? e.fields.due : "");
+/** It is done: its status says so, or every task is ticked. */
+export const over = (e: Entry) => status(e) === "Done" || finished({ steps: e.items });
+/** The last days of the projects that are not done. */
+export const ends = (list: Entry[]) => list.filter((e) => dueOf(e) && !over(e)).map((e) => ({ title: e.title, by: dueOf(e) }));
 /** The earliest date still open: a task or the group itself. "" when nothing waits. */
 export const nextDate = (e: Entry) =>
-  status(e) === "Done" ? "" : [dueOf(e), ...e.items.filter((i) => !i.done).map((i) => i.date ?? "")].filter(Boolean).sort()[0] ?? "";
+  over(e) ? "" : [dueOf(e), ...e.items.filter((i) => !i.done).map((i) => i.date ?? "")].filter(Boolean).sort()[0] ?? "";
 
 const byName = new Intl.Collator("en", { numeric: true }).compare; // one for all: localeCompare makes a new one each time
 export const stem = (file: string) => file.replace(/^.*\//, "").replace(/\.md$/i, "");
@@ -104,7 +108,7 @@ export function groupsOf(projects: Entry[], work: Entry[], place: Place = () => 
   const all = [...projects, ...work].map((e) => ({ id: id(e), e }));
   const colour = coloursOf(all);
   return all.map(({ id, e }) => ({
-    ...group("project", id, e), colour: colour.get(id)!, closed: status(e) === "Done",
+    ...group("project", id, e), colour: colour.get(id)!, closed: over(e),
   })).sort((a, b) => place(a.id) - place(b.id) || byName(a.title, b.title) || byName(a.id, b.id) || (a.id < b.id ? -1 : 1));
 }
 const group = (is: Group["is"], id: string, e: Entry): Group => ({
@@ -113,29 +117,14 @@ const group = (is: Group["is"], id: string, e: Entry): Group => ({
 });
 
 export const MAIN = "todo.md"; // the main list, by its file
-type Goal = { file: string; title: string; area: string; by: string | null; steps: Step[]; mtime?: number };
-/** Every list of the page: the main list, the projects, then the goals: as `place` and `aim` say, else the one that ends first on top. A finished goal stands last, but `reached` was finished on this visit, and stays where it is. */
-export function listsOf(main: Step[], goals: Goal[], projects: Entry[], work: Entry[], reached = "", place?: Place, aim: Place = () => 0): Group[] {
-  const aims = goals.map((g): Group => {
-    const e = { file: g.file, title: g.title, fields: { area: g.area, due: g.by ?? "" }, items: g.steps, mtime: g.mtime };
-    return { ...group("goal", g.file, e), colour: "var(--gold)", closed: finished(g) };
-  });
-  return [
-    { ...group("main", MAIN, { file: MAIN, title: "Main list", fields: {}, items: main }), colour: "var(--accent)" },
-    ...groupsOf(projects, work, place),
-    ...aims.sort((a, b) => Number(a.closed && a.id !== reached) - Number(b.closed && b.id !== reached) || aim(a.id) - aim(b.id) || (a.due || "9").localeCompare(b.due || "9") || byName(a.title, b.title)),
-  ];
-}
+/** Every list of the page: the main list, then the projects, as `place` says. */
+export const listsOf = (main: Step[], projects: Entry[], work: Entry[], place?: Place): Group[] => [
+  { ...group("main", MAIN, { file: MAIN, title: "Main list", fields: {}, items: main }), colour: "var(--accent)" },
+  ...groupsOf(projects, work, place),
+];
 
-/** The lists to choose from, with a word in front of a goal: it can have the name of a project. */
-export const listNames = (groups: Group[]) => groups.map((g) => ({ value: g.id, label: g.is === "goal" ? `Goal: ${g.title}` : g.title }));
-
-/** The badge of a goal, by what is done. "" before the first step. */
-export function badgeOf(g: Group, today: string): "" | "first-step" | "half-way" | "goal-done" | "early" {
-  // shortcut: no file says when a goal was done, so "early" lasts until its date and is "goal-done" after it.
-  if (g.closed) return g.due > today ? "early" : "goal-done";
-  return !g.done ? "" : g.done * 2 >= g.items.length ? "half-way" : "first-step";
-}
+/** The lists to choose from. */
+export const listNames = (groups: Group[]) => groups.map((g) => ({ value: g.id, label: g.title }));
 
 // ---- Colours ----
 
@@ -190,11 +179,10 @@ export function soon(groups: Group[], today: string, within = 7): Soon[] {
 }
 
 export type Next = { id: string; key: string; name: string; from: string; date: string };
-/** The open tasks in the order to do them: what is due first, then those with no date: of the main list, the goals, the projects. */
+/** The open tasks in the order to do them: what is due first, then those with no date: of the main list, then the projects. */
 export function upNext(groups: Group[], today: string): Next[] {
-  const order = { main: 0, goal: 1, project: 2 };
   const due = soon(groups, today, Infinity).filter((x) => x.key);
-  const free = groups.filter((g) => !rests(g)).sort((a, b) => order[a.is] - order[b.is])
+  const free = groups.filter((g) => !rests(g))
     .flatMap((g) => keyed(g.id, g.items).filter(({ it }) => !it.done && !it.date).map(({ key, it }) => ({ id: g.id, key, name: kindOf(it.text).name, from: g.title, date: "" })));
   return [...due.map(({ id, key, name, from, date }) => ({ id, key, name: rowOf({ text: name, date } as Step).name, from, date })), ...free];
 }

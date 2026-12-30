@@ -37,13 +37,14 @@
   const put = (node: HTMLElement, el: Element) => void node.append(el);
 
   $effect(() => untrack(() => {
+    const all = photos; // closed while it opens: `photos` is gone before this is
     let live = true, timer: ReturnType<typeof setTimeout>, at = -1, id = 0;
-    const step = () => (at = shuffle ? (at + 1 + Math.floor(Math.random() * Math.max(1, photos.length - 1))) % photos.length : (at + 1) % photos.length);
+    const step = () => (at = shuffle ? (at + 1 + Math.floor(Math.random() * Math.max(1, all.length - 1))) % all.length : (at + 1) % all.length);
     const wait = (ms: number) => new Promise((r) => (timer = setTimeout(r, ms)));
     /** The next photo that loads; a broken one is passed over, and after ten in a row the frame gives up. */
     async function next() {
-      for (let n = 0; live && n < Math.min(10, photos.length); n++) {
-        try { return await slide(photos[step()], id++); } catch { /* the next one */ }
+      for (let n = 0; live && n < Math.min(10, all.length); n++) {
+        try { return await slide(all[step()], id++); } catch { /* the next one */ }
       }
     }
     (async () => {
@@ -53,7 +54,7 @@
         if (!live) return;
         if (!s) { none = !slides.length; return; }
         slides = [...slides.slice(-1), s];
-        if (photos.length < 2) return;
+        if (all.length < 2) return;
         coming = next(); // loaded while this one shows
         await wait(SHOW);
       }
@@ -93,7 +94,7 @@
   const focus = (el: HTMLElement) => queueMicrotask(() => el.focus()); // after the portal has moved it
 </script>
 
-<div class="pf" use:portal use:focus transition:fade={{ duration: 300 }} role="dialog" aria-modal="true" aria-label="Photo frame" tabindex="-1" onclick={onclose} onkeydown={onclose}>
+<div class="pf" use:portal use:focus transition:fade={{ duration: 300 }} role="dialog" aria-modal="true" aria-label="Slideshow" tabindex="-1" onclick={onclose} onkeydown={onclose}>
   {#each slides as s (s.id)}
     <div class="slide">
       <div class="back" use:put={s.back}></div>
@@ -101,6 +102,7 @@
     </div>
   {/each}
   {#if none}<p class="none">No photo could be shown.</p>{/if}
+  <p class="out" aria-hidden="true">Press any key to go back</p>
   <div class="when">
     <span class="time">{now.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}</span>
     <span class="date">{now.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}</span>
@@ -120,7 +122,9 @@
   .time { font-size: 84px; line-height: 1; }
   .date { font-size: 27px; }
   .alb { margin-top: 6px; font-size: 18px; font-style: italic; opacity: 0.75; }
+  .out { position: absolute; right: 44px; bottom: 34px; margin: 0; font-size: 17px; text-shadow: 0 1px 14px rgb(0 0 0 / 0.7); animation: tell 7s ease both; }
   .none { position: absolute; inset: 0; display: grid; place-items: center; }
   @keyframes in { from { opacity: 0; } }
+  @keyframes tell { 0% { opacity: 0; } 12%, 80% { opacity: 0.85; } 100% { opacity: 0; } }
   @keyframes zoom { to { transform: scale(1.035); } }
 </style>

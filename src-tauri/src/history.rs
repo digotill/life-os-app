@@ -269,3 +269,20 @@ mod tests {
         for bad in ["../x", "watch", "", "goals"] { assert!(path(Path::new("C:/data"), bad).is_err(), "{bad}"); }
     }
 }
+
+/// For fuzz.rs: what this module does with the text of a file.
+#[cfg(test)]
+pub(crate) fn shake(g: &mut crate::fuzz::Gen, t: &str) {
+    let (w, x, d) = (g.word(), g.word(), g.day());
+    for kind in ["watched", "read", "played"] {
+        let Some(Ok(all)) = g.run("parse", || parse(kind, t)) else { continue };
+        let k = g.below(all.len());
+        let (n, raw) = all.get(k).map_or_else(|| g.line(t), |e| (e.line, e.raw.clone()));
+        let tag = spec(kind).unwrap().1.first().unwrap_or(&"");
+        g.edit("add", t, 0, || add(kind, t, build(kind, &w, tag, 3, "2026-12-20", &x)?));
+        g.edit("merge_in", t, 1, || merge_in(kind, t, build(kind, &w, tag, 3, &d, &x)?));
+        g.edit("edit", t, 1, || edit(kind, t, n, &raw, build(kind, &w, tag, 3, &d, &x)?));
+        g.edit("rate", t, 1, || rate(kind, t, n, &raw, 5));
+        g.edit("remove", t, 1, || remove(kind, t, n, &raw));
+    }
+}

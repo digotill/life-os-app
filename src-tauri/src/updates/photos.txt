@@ -1,0 +1,593 @@
+; The photos that a story gets when its source has none, or when it tells of deaths, war or crime: file names on Wikimedia Commons, each with what it shows.
+; `#country|its name and towns|its people`: a place and the words that name it in a story (photos.rs says which of several places counts). `other`: a place without a photo.
+; `file|what it shows|town`: with a town, a sad story only gets it when it happened in that town. `=topic|`: a topic or a kind of world news.
+; `=calm|` is for sad news from a place that is not here or not sure. Who made a photo and its licence come with it from Commons.
+#gb|united kingdom;uk;britain;great britain;england;scotland;wales;northern ireland;london;edinburgh;glasgow;manchester;liverpool;birmingham;leeds;bristol;cardiff;belfast;yorkshire;cornwall;kent;essex;sussex;greenwich;reino unido|british;english;scottish;welsh;starmer;burnham;king charles
+HMS Belfast and Tower Bridge before sunrise.jpg|Tower Bridge, London|london
+The Shard at sunset 2017-10-27.jpg|The Shard, London|london
+Palace of Westminster as seen from Westminster Bridge.jpg|Westminster, London|london
+Albert Bridge at night, London, UK - Diliff.jpg|Albert Bridge, London|london
+Derwent Water, Lake District, Cumbria - June 2009.jpg|The Lake District, England
+Edinburgh Castle - aerial - 2025-04-19 01 (cropped).jpg|Edinburgh Castle|edinburgh
+Snowdon massif.jpg|Snowdon, Wales|wales;cardiff
+BenNevis2005.jpg|Ben Nevis, Scotland|scotland;glasgow
+2015 Swaledale from Kisdon Hill.jpg|The Yorkshire Dales, England
+Durdle Door Overview.jpg|Durdle Door, England
+Causeway-code poet-4.jpg|The Giant's Causeway, Northern Ireland|northern ireland;belfast
+#br|brazil;brasil;são paulo;sao paulo;rio de janeiro;brasília;brasilia;salvador;amazonas;bahia;minas gerais;santa catarina;porto alegre;recife;fortaleza;manaus|brazilian;brazilians;lula;bolsonaro
+Rio de Janeiro skyline and Sugarloaf Mountain at sunset, Brazil 3.jpg|Rio de Janeiro|rio de janeiro
+Rio skyline and Cristo Redentor from Sugarloaf Mountain, Brazil.jpg|Rio de Janeiro|rio de janeiro
+Corcovado sunset silhouette.jpg|Corcovado, Rio de Janeiro|rio de janeiro
+Largo do Pelourinho Salvador 2019-9754 (cropped).jpg|Pelourinho, Salvador|salvador
+Webysther 20190306142802 - Edifício Altino Arantes.jpg|São Paulo|são paulo
+Chapada dos Veadeiros 18.jpg|Chapada dos Veadeiros, Brazil
+Cataratas do Iguaçu - Vista de cima alt.jpg|Iguaçu Falls, Brazil
+Parque Nacional dos Lençóis Maranhenses Paulo Cattelan (03).jpg|Lençóis Maranhenses, Brazil
+Amazon17 (5641020319).jpg|The Amazon rainforest
+Contrasts of Rio de Janeiro - Rocinha, Ipanema, and Mountains at Sunrise.jpg|Rio de Janeiro at sunrise|rio de janeiro
+#us|united states;us;usa;america;washington;white house;new york;california;texas;florida;chicago;los angeles;san francisco;seattle;boston;miami;michigan;oregon;detroit;minnesota;minneapolis;ohio;virginia;pennsylvania;arizona;colorado;louisiana;new orleans;alaska;hawaii;new mexico;nevada;las vegas;new jersey;massachusetts;tennessee;kentucky;carolina;north carolina;south carolina;north dakota;south dakota;alabama;wisconsin;missouri;utah;oklahoma;philadelphia;houston;dallas;atlanta;illinois;maryland;pentagon;estados unidos;eua|american;americans;trump;rubio
+Capitol at dusk (87785p)2.jpg|The Capitol, Washington|washington
+White House lawn.jpg|The White House, Washington|washington
+Lincoln Memorial east side.JPG|The Lincoln Memorial, Washington|washington
+New York City at night HDR.jpg|New York|new york
+View of Empire State Building from Rockefeller Center New York City dllu.jpg|New York|new york
+Skyline de Chicago desde el centro, Illinois, Estados Unidos, 2012-10-20, DD 06.jpg|Chicago|chicago
+Seattle I-5 skyline dllu.jpg|Seattle|seattle
+Hudson Yards from Hudson Commons (95131p).jpg|Hudson Yards, New York|new york
+Tunnel View, Yosemite Valley, Yosemite NP - Diliff.jpg|Yosemite Valley, US
+Monument Valley, Utah, USA (23611451292).jpg|Monument Valley, US
+Clifftops4-7-07.jpg|The Great Smoky Mountains, US
+Canyon River Tree (165872763).jpeg|The Grand Canyon, US
+#ca|canada;ottawa;toronto;quebec;ontario;alberta;british columbia;vancouver;montreal;manitoba;winnipeg;nova scotia;saskatchewan;calgary|canadian;canadians;carney
+Lake Louise 17092005.jpg|Lake Louise, Canada
+Moraine Lake 17092005.jpg|Moraine Lake, Canada
+Peyto Lake-Banff NP-Canada.jpg|Peyto Lake, Canada
+Sunset by Wapta Falls.jpg|Wapta Falls, Canada
+Toronto August 2017 04.jpg|Toronto|toronto
+Château Frontenac city at night.jpg|Quebec City|quebec
+Esplanade Riel Bridge at dusk, Winnipeg, Canada.jpg|Winnipeg|winnipeg
+#ie|ireland;dublin;cork;galway;limerick|irish;taoiseach
+Ireland Cliffs of Moher BW 2025-09-11 14-27-51.jpg|The Cliffs of Moher, Ireland
+Kylemore Abbey BW 2025-09-10 15-27-09.jpg|Kylemore Abbey, Ireland
+2019-07-20-Dingle Lighthouse-0673.jpg|Dingle, Ireland
+Ireland Cashel BW 2025-09-14 14-10-59.jpg|Cashel, Ireland
+Ladies view.jpg|Killarney, Ireland
+#au|australia;sydney;melbourne;canberra;queensland;new south wales;brisbane;perth;adelaide;tasmania;bondi|australian;australians;albanese
+Sydney Opera House Sails.jpg|The Opera House, Sydney|sydney
+Uluru, helicopter view, cropped.jpg|Uluru, Australia
+Twelve Apostles, Victoria, Australia-2June2010 (1).jpg|The Twelve Apostles, Australia
+Sydney skyline at dusk - Dec 2008.jpg|Sydney|sydney
+Remarkable Rocks 02.jpg|Kangaroo Island, Australia
+#pt|portugal;lisbon;lisboa;porto;algarve;sintra|portuguese
+Torre Belém April 2009-4a.jpg|The Tower of Belém, Lisbon|lisbon
+Douro river at Pinhão 74.jpg|The Douro, Portugal
+Cabo Espichel, Portugal, 2012-08-18, DD 08.JPG|Cabo Espichel, Portugal
+Sintra Portugal Palácio da Pena-01.jpg|Sintra, Portugal|sintra
+Serra da Estrela, Portugal.jpg|The Serra da Estrela, Portugal
+#es|spain;madrid;barcelona;catalonia;valencia;seville;andalusia;canary islands;toledo;granada;segovia;san sebastián|spanish
+Segovia - 01.jpg|Segovia, Spain|segovia
+San Sebastian at night from Monte Urgull.jpg|San Sebastián, Spain|san sebastián
+Albaicin 2012 San Nicolas Sacromonte.jpg|Granada, Spain|granada
+1 toledo spain evening sunset 2014 DXR edit.jpg|Toledo, Spain|toledo
+Picu Urriellu.jpg|The Picos de Europa, Spain
+Roque Cinchado und Teide.jpg|Teide, Spain
+#fr|france;paris;marseille;lyon;normandy;colmar|french;macron
+Notre-Dame de Paris and Île de la Cité at dusk 140516 1.jpg|Paris at dusk|paris
+Champ de Mars from the Eiffel Tower - July 2006 edit.jpg|Paris from the Eiffel Tower|paris
+Petite Venise depuis le pont de la rue des Écoles (Colmar) (8).jpg|Colmar, France|colmar
+Pont Royal and Musée d'Orsay, Paris 10 July 2020.jpg|The Seine, Paris|paris
+En-Vau calanque 4.jpg|The Calanques, France
+Mont Blanc Aiguille.jpg|Mont Blanc, France
+Lac de Montriond 06.jpg|The lake of Montriond, France
+#de|germany;berlin;munich;hamburg;frankfurt;saxony;bavaria;cologne|german;germans;merz
+Schloss Neuschwanstein 2013.jpg|Neuschwanstein, Germany
+Blick vom Kaiserdom über Frankfurt zur Skyline.jpg|Frankfurt|frankfurt
+Berlin Mitte June 2023 01.jpg|Berlin|berlin
+Frauenkirche Munich, March 2018.jpg|Munich|munich
+Lilienstein Saxon Switzerland.jpg|Saxon Switzerland, Germany
+Königsee in Bayern.jpg|The Königssee, Germany
+#in|india;delhi;new delhi;mumbai;kolkata;bengaluru;bangalore;kashmir;jammu;punjab;west bengal;kerala;gujarat;varanasi;shimla|indian;indians;modi
+Taj Mahal, Agra, India edit3.jpg|The Taj Mahal, Agra
+Mumbai 03-2016 30 Gateway of India.jpg|The Gateway of India, Mumbai|mumbai
+Mumbai 03-2016 27 skyline at Marine Drive.jpg|Mumbai|mumbai
+Scindia Ghat in morning, Varanasi, Uttar Pradesh, India (2012).jpg|Varanasi, India|varanasi
+Road Padum Zanskar Range Jun24 A7CR 00818.jpg|Zanskar, India
+#ukraine|ukraine;kyiv;kiev;kharkiv;odesa;odessa;lviv;zaporizhzhia;donetsk;dnipro;kherson;crimea;donbas;sloviansk;ucrânia|ukrainian;ukrainians;zelenskyy;zelensky
+2017 - Київ - Світанок над Дніпром.jpg|Dawn over the Dnipro, Kyiv|kyiv
+2017 - Київ - Михайлівський Золотоверхий монастир.jpg|Saint Michael's, Kyiv|kyiv
+Lwów - Widok z wieży ratuszowej 01.jpg|Lviv, Ukraine|lviv
+21-224-5054 NNP Synevyr RB 18.jpg|Synevyr, Ukraine
+Зимовий виднокрай.jpg|The Carpathians, Ukraine
+#russia|russia;moscow;kremlin;st petersburg;saint petersburg;siberia;chechnya;kursk;belgorod;rússia|russian;russians;putin
+Saint Basil's Cathedral in Moscow.jpg|Moscow|moscow
+Moscow Kremlin (8281675670).jpg|Moscow|moscow
+Spb 06-2012 English Embankment 01.jpg|Saint Petersburg|st petersburg;saint petersburg
+Altai Mountains.jpg|The Altai, Russia
+Mount Elbrus (cropped).jpg|Mount Elbrus, Russia
+#westbank|west bank;ramallah;jericho;bethlehem;hebron;nablus;jenin|
+Jericho BW 1.jpg|Jericho|jericho
+Aerial view of Mar Saba 03.jpg|Mar Saba, West Bank
+Bethlehem BW 2010-09-21 11-56-02.JPG|Bethlehem|bethlehem
+#gaza|gaza;gaza strip;gaza city;rafah;khan younis;palestine|palestinian;palestinians;hamas
+#israel|israel;jerusalem;tel aviv;haifa;negev;galilee|israeli;israelis;netanyahu;eisenkot;shin bet;idf
+Jerusalem-2013(2)-Aerial-Temple Mount-(south exposure).jpg|Jerusalem|jerusalem
+2013-Aerial-Mount of Olives.jpg|The Mount of Olives, Jerusalem|jerusalem
+Kinneret cropped.jpg|The Sea of Galilee, Israel
+MakhteshRamonMar262022 01.jpg|Makhtesh Ramon, Israel
+#lebanon|lebanon;beirut;bekaa;líbano|lebanese;hezbollah
+A sunset on the Mediterranean sea, Pigeon Rocks, Beirut, Lebanon.jpg|Pigeon Rocks, Beirut|beirut
+Beirut Corniche, Beirut, Lebanon.jpg|Beirut|beirut
+Bsharri (Becharre, Bsharre) village, Kadisha Valley, Lebanon.jpg|The Kadisha Valley, Lebanon
+Forest of The cedars of God.jpg|The cedars of Lebanon
+#syria|syria;damascus;aleppo;homs;idlib;hama|syrian;syrians;assad
+Maaloula landscape in Syria.JPG|Maaloula, Syria
+Noria of Hama, Hama, Syria.jpg|Hama, Syria|hama
+KRAK DES CHEVALIERS - GAR - 6-00.jpg|Krak des Chevaliers, Syria
+#iraq|iraq;baghdad;mosul;basra;kurdistan;erbil|iraqi;iraqis;kataib hezbollah;kata ib hezbollah
+13-08-06-bagdad-nachts.jpg|Baghdad at night|baghdad
+View of Sulaymaniyah (Slemani) City in Winter - Snow 2015.JPG|Sulaymaniyah, Iraq
+Chibaish Marches, Iraq - An Nasiriyah.jpg|The marshes of Iraq
+Ziggarat of Ur 001.jpg|Ur, Iraq
+#iran|iran;tehran;isfahan;irã|iranian;iranians;islamic revolutionary guard corps;khamenei
+Azadi Tower (29358497718).jpg|The Azadi Tower, Tehran|tehran
+981012-Damavand-South-IMG 9861-2.jpg|Mount Damavand, Iran
+#yemen|yemen;sanaa;taiz;hodeidah;aden|yemeni;houthi;houthis
+Sana'a (2286825748).jpg|Sanaa, Yemen|sanaa
+مدينة شبام حضرموت.jpg|Shibam, Yemen
+#saudi|saudi arabia;riyadh;mecca;jeddah|saudi;saudis
+Riyadh Skyline.jpg|Riyadh|riyadh
+Al Ula (6748577917).jpg|Al-Ula, Saudi Arabia
+#emirates|united arab emirates;uae;dubai;abu dhabi|emirati
+Burj Khalifa (worlds tallest building) and the Dubai skyline (25781049892).jpg|Dubai|dubai
+#qatar|qatar;doha|qatari
+Souq Waqif, Doha, Catar, 2013-08-05, DD 84.JPG|Doha, Qatar|doha
+#kuwait|kuwait|kuwaiti
+#bahrain|bahrain|bahraini
+#oman|oman;muscat|omani
+Old Muscat City View, Muscat, Oman3.jpg|Muscat, Oman|muscat
+#jordan|jordan;amman|jordanian
+Al Deir Petra.JPG|Petra, Jordan
+Mountain in Wadi Rum, Jordan.jpg|Wadi Rum, Jordan
+#turkey|turkey;türkiye;ankara;istanbul|turkish;erdoğan;erdogan
+Cuerno de Oro, Estambul, Turquía, 2024-09-28, DD 141-143 HDR.jpg|The Golden Horn, Istanbul|istanbul
+Cappadocia Aerial View Landscape.jpg|Cappadocia, Turkey
+Castle Uçhisar in Cappadocia.jpg|Cappadocia, Turkey
+#egypt|egypt;cairo;sinai;suez;alexandria;asyut;luxor|egyptian;egyptians
+Balloon over Luxor - Egypt denoised.jpg|Luxor, Egypt
+Katharinenkloster Sinai BW 2.jpg|Sinai, Egypt
+#sudan|sudan;khartoum;darfur;el fasher|sudanese;rapid support forces
+Meroe pyramids - Sudan.jpg|Meroë, Sudan
+#southsudan|south sudan;juba|
+#ethiopia|ethiopia;addis ababa;tigray|ethiopian
+Lalibela, san giorgio, esterno 24.jpg|Lalibela, Ethiopia
+Addis in night.jpg|Addis Ababa|addis ababa
+Bwahit, view onto Kidis Yared 4453m.JPG|The Simien Mountains, Ethiopia
+#kenya|kenya;nairobi;mombasa|kenyan;kenyans
+Nairobi skyline from Gem Hotel.jpg|Nairobi|nairobi
+MtKenya.jpg|Mount Kenya
+Sunset and clouds over Maasai Mara savanna landscape, Kenya.jpg|The Maasai Mara, Kenya
+#uganda|uganda;kampala|ugandan
+Murchison Twin Falls, Uganda (16093084916).jpg|Murchison Falls, Uganda
+#tanzania|tanzania;zanzibar;dar es salaam|tanzanian
+Kilimanjaro from Amboseli.jpg|Kilimanjaro, Tanzania
+#rwanda|rwanda;kigali|rwandan
+#congo|dr congo;democratic republic of the congo;democratic republic of congo;congo;drc;kinshasa;goma|congolese
+Virunga National Park-107997.jpg|Virunga, DR Congo
+An aerial view of the towering volcanic peak of Mt. Nyiragongo.jpg|Nyiragongo, DR Congo
+#zambia|zambia;lusaka|zambian
+Victoria Falls - VicFalls3452.jpg|Victoria Falls
+#zimbabwe|zimbabwe;harare|zimbabwean
+Victoria Falls - VicFalls3452.jpg|Victoria Falls
+#mozambique|mozambique;maputo|mozambican
+#nigeria|nigeria;lagos;abuja;kano;borno|nigerian;nigerians;boko haram;tinubu
+Lagos-centre-from-executive-lounge-Continental-hotel-2026-IMG 7970.jpg|Lagos|lagos
+Zuma Rock.jpg|Zuma Rock, Nigeria
+#ghana|ghana;accra|ghanaian
+Elefant Ghana.jpg|Mole National Park, Ghana
+#mali|mali;bamako;timbuktu|malian
+Djingareiber cour.jpg|Timbuktu, Mali|timbuktu
+#senegal|senegal;dakar|senegalese
+Ile-de-goree.jpg|Gorée, Senegal
+#cameroon|cameroon;yaoundé;yaounde;douala|cameroonian
+Mount Cameroon view from Buea (Soppo).jpg|Mount Cameroon
+#chad|chad;n djamena|chadian
+#southafrica|south africa;johannesburg;cape town;pretoria;durban;limpopo;soweto|south african;south africans;ramaphosa
+Table Mountain DanieVDM.jpg|Table Mountain, Cape Town|cape town
+Cape Town (ZA), Sea Point, Nachtansicht -- 2024 -- 1867-70 - 2.jpg|Cape Town|cape town
+South Africa - Erakensberg (16261357780).jpg|The Erakensberg, South Africa
+20131119 162543b.jpg|The Blyde River Canyon, South Africa
+#namibia|namibia;windhoek|namibian
+Sossusvlei.jpg|Sossusvlei, Namibia
+#botswana|botswana;gaborone|
+Okavango Delta, Botswana1.jpg|The Okavango, Botswana
+#madagascar|madagascar;antananarivo|malagasy
+Adansonia grandidieri Pat Hooper.jpg|Baobabs, Madagascar
+#angola|angola;luanda|angolan
+Kalandula waterfalls of the Lucala-River in Malange, Angola.JPG|Kalandula Falls, Angola
+#morocco|morocco;rabat;casablanca;marrakesh|moroccan
+2018 01 (Blue) - Chaouen.jpg|Chefchaouen, Morocco
+#algeria|algeria;algiers|algerian
+Timgad (15685889550).jpg|Timgad, Algeria
+#tunisia|tunisia;tunis|tunisian
+Sidi Chebaan.jpg|Sidi Bou Said, Tunisia
+#libya|libya;tripoli;benghazi|libyan
+Leptis Magna (29) (8288918733).jpg|Leptis Magna, Libya
+#china|china;beijing;shanghai;shenzhen;xinjiang;wuhan;sichuan;guangdong;guilin|chinese;xi jinping
+Beijing China Forbidden-City-01.jpg|The Forbidden City, Beijing|beijing
+Badaling China Great-Wall-of-China-01.jpg|The Great Wall
+Pudong Shanghai November 2017 panorama.jpg|Shanghai|shanghai
+Sun and Moon Pagodas Guilin November 2017 HDR.jpg|Guilin, China|guilin
+#hongkong|hong kong|jimmy lai
+Hong Kong Harbour Night 2019-06-11.jpg|Hong Kong
+Kowloon Waterfront, Hong Kong, 2013-08-09, DD 03.jpg|Hong Kong
+#taiwan|taiwan;taipei;tainan|taiwanese
+Taipei Taiwan Taipei-101-Tower-01.jpg|Taipei|taipei
+Tainan Streetscene amk.jpg|Tainan, Taiwan|tainan
+#japan|japan;tokyo;osaka;kyoto;hokkaido;kobe;fukushima;hiroshima|japanese
+View of Mount Fuji from Ōwakudani 20211202.jpg|Mount Fuji
+Minato City, Tokyo, Japan.jpg|Tokyo|tokyo
+Kobe Port Tower and Maritime Museum, November 2016.jpg|Kobe, Japan|kobe
+#korea|south korea;seoul;busan;gangneung|south korean;south koreans;korean;koreans
+Seoul from Namsan 1.jpg|Seoul|seoul
+Geunjeongjeon Seoul.jpg|Seoul|seoul
+Namdae stream water reflection of colorful clouds from Wolhwagyo bridge in Gangneung South Korea.jpg|Gangneung, South Korea|gangneung
+Jeju Island.jpg|Jeju, South Korea
+#northkorea|north korea;pyongyang|north korean;kim jong un
+#pakistan|pakistan;islamabad;karachi;lahore;khyber pakhtunkhwa;balochistan;peshawar|pakistani
+Nanga Parbat 2.jpg|Nanga Parbat, Pakistan
+Blue Hour at Pakistan Monument.jpg|Islamabad|islamabad
+Hunza Valley HDR.jpg|The Hunza Valley, Pakistan
+#afghanistan|afghanistan;kabul;kandahar|afghan;afghans;taliban
+Afghanistan's Grand Canyon.jpg|Band-e Amir, Afghanistan
+#nepal|nepal;kathmandu;everest;himalaya;himalayas|nepalese;nepali;himalayan
+Boudhanath Stupa – A Sacred Buddhist Monument of Kathmandu, Nepal.jpg|Kathmandu, Nepal|kathmandu
+South Face of Annapurna I (Main).jpg|Annapurna, Nepal
+Machapuchare close-up of summit ridge.jpg|Machapuchare, Nepal
+#bhutan|bhutan|bhutanese
+Paro Taktsang, Bhutan (edited).jpg|Paro Taktsang, Bhutan
+#tibet|tibet|tibetan
+Everest North Face toward Base Camp Tibet Luca Galuzzi 2006.jpg|Mount Everest
+#srilanka|sri lanka;colombo|sri lankan
+Sigiriya (141688197).jpeg|Sigiriya, Sri Lanka
+#bangladesh|bangladesh;dhaka;chittagong|bangladeshi;hasina
+Save the sundarbans 20.jpg|The Sundarbans, Bangladesh
+A dusk at Cox's Bazar sea beach.jpg|Cox's Bazar, Bangladesh
+#indonesia|indonesia;jakarta;bali;java;sumatra;sulawesi|indonesian
+Mount Bromo at sunrise, showing its volcanoes and Mount Semeru (background).jpg|Mount Bromo, Indonesia
+Padar Island, Komodo National Park, Indonesia, 20250822 0929 2659.jpg|Komodo, Indonesia
+#malaysia|malaysia;kuala lumpur;borneo|malaysian
+Kinabalu Sabah Borneo Kampong Kundasang panorama 2.jpg|Mount Kinabalu, Malaysia
+#philippines|philippines;manila;mindanao;luzon|philippine;filipino;filipinos;marcos
+Batad rice terraces in Ifugao.jpg|Batad, Philippines
+Forest on limestone karsts, Bacuit Bay, Palawan, Philippines.jpg|Palawan, Philippines
+#thailand|thailand;bangkok;phuket|thai
+Bangkok skytrain sunset.jpg|Bangkok|bangkok
+KohPhiPhi.JPG|The Phi Phi Islands, Thailand
+#vietnam|vietnam;hanoi;ho chi minh city|vietnamese
+Ha Long Bay in 2019.jpg|Ha Long Bay, Vietnam
+#laos|laos|laotian
+Pirogue running on the Mekong at sunset with pink clouds in Don Det Laos.jpg|The Mekong, Laos
+#cambodia|cambodia;phnom penh|cambodian
+Angkor Wat.jpg|Angkor Wat, Cambodia
+#myanmar|myanmar;burma;yangon;rakhine|burmese;rohingya
+Shwedagon Pagoda 2017.jpg|Yangon, Myanmar|yangon
+Inle Lake (Myanmar).jpg|Inle Lake, Myanmar
+#singapore|singapore|singaporean
+Skylines of the Central Business District, Singapore at dusk.jpg|Singapore
+#newzealand|new zealand;auckland;wellington;christchurch|new zealander;new zealanders
+Aoraki - Mt Cook, Aoraki - Mount Cook National Park, New Zealand.jpg|Mount Cook, New Zealand
+Blue Lake in Mount Cook National Park.jpg|Blue Lake, New Zealand
+Lake Clearwater, Canterbury, New Zealand 02.jpg|Lake Clearwater, New Zealand
+#mexico|mexico;mexico city;tijuana;sinaloa;chiapas|mexican;mexicans;sheinbaum
+Mexico City Palacio de bellas artes.jpg|Mexico City|mexico city
+Mexico-Popocatepetl.jpg|Popocatépetl, Mexico
+Chichen Itza 3.jpg|Chichén Itzá, Mexico
+#guatemala|guatemala|guatemalan
+Antigua - Arco.jpg|Antigua, Guatemala
+Semuc Champey, Guatemala.jpg|Semuc Champey, Guatemala
+#haiti|haiti;port au prince|haitian;haitians
+Citadelle Laferrière.jpg|Citadelle Laferrière, Haiti
+#cuba|cuba;havana;guantánamo;guantanamo|cuban;cubans;castro
+Viñales Valley.jpg|Viñales, Cuba
+#jamaica|jamaica|jamaican
+JM Blue Mountain Peak 1010 (78) (17049629637).jpg|The Blue Mountains, Jamaica
+#venezuela|venezuela;caracas|venezuelan;venezuelans;maduro
+El Paraíso tunnel main gate of Caracas.jpg|Caracas|caracas
+Roraima3 (79).JPG|Mount Roraima, Venezuela
+#guyana|guyana|guyanese
+#argentina|argentina;buenos aires;patagonia|argentine;argentinian;milei
+Casa Rosada exterior from Plaza de Mayo.JPG|Buenos Aires|buenos aires
+Perito Moreno Glacier Patagonia Argentina Luca Galuzzi 2005.JPG|Perito Moreno, Argentina
+#uruguay|uruguay;montevideo|uruguayan
+Пунта-дель-Эсте.jpg|Punta del Este, Uruguay
+#paraguay|paraguay;asunción|paraguayan
+Itaipu geral.jpg|Itaipu, Paraguay
+#chile|chile;santiago;atacama;valparaíso|chilean
+Laguna Miscanti, Chile, 2016-02-08, DD 32.JPG|Laguna Miscanti, Chile
+#peru|peru;lima;cusco;puno|peruvian
+Machu Picchu, 2023 (012).jpg|Machu Picchu, Peru
+Amanecer en el lago Titicaca, Puno, Perú, 2015-08-01, DD 01.JPG|Lake Titicaca, Peru
+#bolivia|bolivia;la paz|bolivian
+Salar Uyuni au01.jpg|Salar de Uyuni, Bolivia
+#ecuador|ecuador;quito;guayaquil|ecuadorean;ecuadorian
+Cotopaxi volcano 2008-06-27T1322.jpg|Cotopaxi, Ecuador
+#colombia|colombia;bogotá;bogota;medellín;cartagena|colombian;petro
+Museo Naval del Caribe.JPG|Cartagena, Colombia|cartagena
+#italy|italy;rome;milan;venice;naples;sicily;florence;lampedusa;turin|italian;italians;meloni
+Foro Romano Musei Capitolini Roma.jpg|Rome|rome
+Florence from the Duomo terrace (61408p).jpg|Florence|florence
+Tramonto su San Marco Venezia 2.jpg|Venice|venice
+Faloria Cortina d'Ampezzo 10.jpg|The Dolomites, Italy
+#vatican|vatican;vatican city;holy see|pope;pope leo
+Foro Romano Musei Capitolini Roma.jpg|Rome
+#greece|greece;athens;crete;corfu;lesbos|greek
+Attica 06-13 Athens 50 View from Philopappos - Acropolis Hill.jpg|Athens|athens
+The Old Fortress and the Old Town of Corfu - September 2017.jpg|Corfu, Greece|corfu
+Meteora's monastery 2.jpg|Meteora, Greece
+#cyprus|cyprus;nicosia|cypriot
+Kyrenia 01-2017 img04 view from castle bastion.jpg|Kyrenia, Cyprus
+Chionistra winter 1.JPG|The Troodos, Cyprus
+#malta|malta;valletta|maltese
+St Sebastian Curtain (cropped).jpg|Valletta, Malta|valletta
+#poland|poland;warsaw;krakow;gdansk;wrocław|polish;poles;tusk
+Castle Square (22346p).jpg|Warsaw|warsaw
+Morskie Oko in 2020.jpg|Morskie Oko, Poland
+#netherlands|netherlands;amsterdam;rotterdam;the hague|dutch
+Amsterdam Canals - July 2006.jpg|Amsterdam|amsterdam
+Nieuwe Maas - Rotterdam - March 2026.jpg|Rotterdam|rotterdam
+KinderdijkMolens02.jpg|Kinderdijk, Netherlands
+#belgium|belgium;brussels;bruges;antwerp|belgian
+The Atomium during civil twilight (DSCF1135).jpg|The Atomium, Brussels|brussels
+Brugge Langerei R02.jpg|Bruges, Belgium|bruges
+Dinant reflected.jpg|Dinant, Belgium
+#switzerland|switzerland;geneva;zurich;davos|swiss
+Zürich view Quaibrücke 20200702.jpg|Zurich|zurich
+Pont de la Machine Genève BLS.jpg|Geneva|geneva
+Matterhorn from Domhütte - 2.jpg|The Matterhorn, Switzerland
+#austria|austria;vienna;salzburg|austrian
+Hallstatt - Zentrum .JPG|Hallstatt, Austria
+Aerial image of Wörthersee (view from the southeast).jpg|The Wörthersee, Austria
+#czech|czech republic;czechia;prague|czech;czechs
+Prague skyline at dawn.jpg|Prague|prague
+Pravcicka brana 001.jpg|Bohemian Switzerland, Czech Republic
+#slovakia|slovakia;bratislava|slovak
+#slovenia|slovenia;ljubljana|slovenian
+Lake Bled from the Mountain.jpg|Lake Bled, Slovenia
+#croatia|croatia;zagreb;dubrovnik|croatian
+Dubrovnik as seen from Srđ - September 2017.jpg|Dubrovnik, Croatia|dubrovnik
+View in Plitvice Lakes National Park.jpg|The Plitvice Lakes, Croatia
+#bosnia|bosnia;bosnia and herzegovina;sarajevo;mostar;srebrenica|bosnian
+Mostar Old Town Panorama 2007.jpg|Mostar, Bosnia|mostar
+NERETVA RIVER VALLEY NEAR POCITELJ.jpg|The Neretva, Bosnia
+Waterfall on Una river in Martin Brod.jpg|The Una, Bosnia
+#serbia|serbia;belgrade;novi sad|serbian;vučić;vucic
+P037152-661920 - Belgrade fortress stand at the downtown of Belgrade.jpg|Belgrade, Serbia|belgrade
+#montenegro|montenegro|montenegrin
+Kotor aerial 1.jpg|Kotor, Montenegro
+#hungary|hungary;budapest|hungarian;orbán;orban
+Hungarian Parliament Building from across the Danube, 2025-01-11.jpg|Budapest|budapest
+Balaton Hungary Landscape.jpg|Lake Balaton, Hungary
+#romania|romania;bucharest;transylvania|romanian
+Casa cu cerbi.JPG|Sighișoara, Romania
+Castelul Bran2.jpg|Bran Castle, Romania
+#bulgaria|bulgaria;sofia|bulgarian
+Rila Monastery, August 2013.jpg|Rila, Bulgaria
+#sweden|sweden;stockholm;gothenburg;malmö|swedish
+Riksdagshuset Parliament House Kungliga Operan Stockholm 2016 02.jpg|Stockholm|stockholm
+Lapporten 2.jpg|Abisko, Sweden
+#denmark|denmark;copenhagen|danish
+2018 - Nyhavn on sunset.jpg|Copenhagen|copenhagen
+Møns Klint 7.jpg|Møns Klint, Denmark
+#finland|finland;helsinki|finnish
+Suomenlinna aerial.JPG|Suomenlinna, Helsinki|helsinki
+Arctic circle santa village.jpg|Lapland, Finland
+#norway|norway;oslo;svalbard;ålesund|norwegian
+Vista de Ålesund desde Aksla, Noruega, 2019-09-01, DD 16.jpg|Ålesund, Norway|ålesund
+Geirangerfjord .jpg|Geirangerfjord, Norway
+Moskenes Reinebringen lub 2025-07-21 img09 Aussicht.jpg|Lofoten, Norway
+#greenland|greenland;nuuk|greenlandic
+Ilulissat Icefjord.jpg|Ilulissat, Greenland
+Geikie Plateau Glacier.JPG|A glacier in Greenland
+#iceland|iceland;reykjavik|icelandic
+Kirkjufell in Iceland.jpg|Kirkjufell, Iceland
+Þingvellir from the information centre.JPG|Þingvellir, Iceland
+#estonia|estonia;tallinn|estonian
+Tallinna vanalinn päikesetõusu ajal.jpg|Tallinn at sunrise|tallinn
+Viru Bog at winter.jpg|Lahemaa, Estonia
+#latvia|latvia;riga|latvian
+Turaida Castle.JPG|Turaida, Latvia
+#lithuania|lithuania;vilnius|lithuanian
+Vilnius Modern Skyline At Dusk, Lithuania - Diliff.jpg|Vilnius|vilnius
+Mirties slėnis nuo Parnidžio kopos.JPG|The Curonian Spit, Lithuania
+#belarus|belarus;minsk|belarusian;lukashenko
+Комплекс Мирского замка.JPG|Mir, Belarus
+#azerbaijan|azerbaijan;baku|azerbaijani
+Vista de Baku, Azerbaiyán, 2016-09-26, DD 138.jpg|Baku|baku
+#armenia|armenia;yerevan|armenian
+Mount Ararat and the Yerevan skyline.jpg|Yerevan, Armenia|yerevan
+#georgia|georgia;tbilisi|georgian
+Gergeti Trinity Church 09.23.jpg|Gergeti, Georgia
+#eu|european union;eu;european commission;european parliament|
+The Atomium during civil twilight (DSCF1135).jpg|The Atomium, Brussels
+#un|united nations;un;security council;general assembly|
+Midtown Manhattan Skyline 004 (cropped).jpg|The United Nations, New York
+UN Building A Southern Lawn.jpg|The United Nations, Geneva
+#albania|albania;tirana|albanian
+Skadarsko Jezero.jpg|Lake Skadar, Albania and Montenegro
+#kazakhstan|kazakhstan;almaty;astana|kazakh
+Charyn Canyon, Kazakhstan 03.jpg|The Charyn Canyon, Kazakhstan
+#uzbekistan|uzbekistan;tashkent;samarkand|uzbek
+RegistanSquare Samarkand.jpg|Samarkand, Uzbekistan|samarkand
+#mongolia|mongolia;ulaanbaatar|mongolian
+Gobi Desert.jpg|The Gobi Desert, Mongolia
+Erdene Zuu Monastery 05.jpg|Karakorum, Mongolia
+#benin|benin;cotonou|beninese
+Ganvié fishing village on stilts in Benin (10282059623) (2).jpg|Ganvié, Benin
+#costarica|costa rica|costa rican
+Arenal volcano (70785p) (cropped).jpg|Arenal, Costa Rica
+#dominican|dominican republic;santo domingo;punta cana|dominican
+Hispaniolanpineforest.jpg|A pine forest, Dominican Republic
+#capeverde|cape verde|
+Cape Verde Pico do Fogo b.jpg|Pico do Fogo, Cape Verde
+#ivorycoast|ivory coast;abidjan;yamoussoukro|ivorian
+Yamoussoukro panorama.jpg|Yamoussoukro, Ivory Coast|yamoussoukro
+#other|somalia;mogadishu;somaliland|somali;al shabaab
+#other|eritrea|eritrean
+#other|burundi|burundian
+#other|malawi|malawian
+#other|niger;niamey|nigerien
+#other|burkina faso|burkinabe
+#other|togo|togolese
+#other|guinea;conakry|guinean
+#other|guinea bissau|
+#other|sierra leone|
+#other|liberia|liberian
+#other|gabon|gabonese
+#other|central african republic|
+#other|republic of the congo|
+#other|mauritania|
+#other|gambia|gambian
+#other|djibouti|
+#other|lesotho|
+#other|eswatini|
+#other|mauritius|mauritian
+#other|comoros|
+#other|seychelles|
+#other|puerto rico|puerto rican
+#other|trinidad and tobago;trinidad|trinidadian
+#other|barbados|
+#other|bahamas|
+#other|grenada|
+#other|honduras|honduran
+#other|el salvador|salvadoran;bukele
+#other|nicaragua|nicaraguan
+#other|panama|panamanian
+#other|belize|
+#other|suriname|
+#other|kosovo;pristina|
+#other|north macedonia;macedonia|macedonian
+#other|moldova;chisinau|moldovan
+#other|luxembourg|
+#other|monaco|
+#other|kyrgyzstan|kyrgyz
+#other|tajikistan|tajik
+#other|turkmenistan|
+#other|maldives|
+#other|brunei|
+#other|east timor;timor leste|
+#other|papua new guinea|
+#other|fiji|fijian
+#other|samoa|samoan
+#other|tonga|tongan
+#other|vanuatu|
+#other|solomon islands|
+#other|red sea;strait of hormuz;hormuz;persian gulf;gulf of oman;gulf of aden;south china sea;east china sea;indian ocean;pacific ocean;pacific;atlantic ocean;atlantic;mediterranean;mediterranean sea;gulf of mexico;gulf of america;english channel;black sea;baltic sea;north sea;caribbean;arctic;antarctica|
+=ai|
+IBM Blue Gene P supercomputer.jpg|A supercomputer
+Valkyrie-robot-3.jpg|A robot of NASA
+SEG DVD 430 - Printed circuit board-4276.jpg|A circuit board
+EPROM Microchip SuperMacro.jpg|A chip, very close
+Puma Robotic Arm - GPN-2000-001817.jpg|A robot arm
+=github|
+SEG DVD 430 - Printed circuit board-4276.jpg|A circuit board
+Silicon chip from a computer laser mouse under a microscope 50х.jpg|A chip under a microscope
+EPROM Microchip SuperMacro.jpg|A chip, very close
+=tech|
+Silicon chip from a computer laser mouse under a microscope 50х.jpg|A chip under a microscope
+SEG DVD 430 - Printed circuit board-4276.jpg|A circuit board
+EPROM Microchip SuperMacro.jpg|A chip, very close
+=phones|
+EPROM Microchip SuperMacro.jpg|A chip, very close
+Silicon chip from a computer laser mouse under a microscope 50х.jpg|A chip under a microscope
+SEG DVD 430 - Printed circuit board-4276.jpg|A circuit board
+=anime|
+Buildings with colorful neon street signs at blue hour, Shinjuku, Tokyo.jpg|Shinjuku, Tokyo
+Claw cranes with kawaii stuffed mascots and a woman playing, Akihabara, Chiyoda, Tokyo, Japan.jpg|Akihabara, Tokyo
+Kabukicho red gate and colorful neon street signs at night, Shinjuku, Tokyo, Japan.jpg|Shinjuku, Tokyo
+Tokyo Shibuya Scramble Crossing 2018-10-09.jpg|Shibuya, Tokyo
+Ghibli Museum 2024.JPG|The Ghibli Museum
+=games|
+Claw cranes with kawaii stuffed mascots and a woman playing, Akihabara, Chiyoda, Tokyo, Japan.jpg|An arcade in Tokyo
+Nintendo-Switch-Pro-Controller-FL.jpg|A controller
+Colorful neon street signs in Kabukichō, Shinjuku, Tokyo.jpg|Shinjuku, Tokyo
+Yasukuni-dori Avenue at night with vehicles and colorful neon street signs, Shinjuku, Tokyo, Japan.jpg|Tokyo at night
+=films|
+Lichtburg-Essen-Kinosaal-2025.jpg|A cinema in Essen
+Projecteur cinématographique 35mm.jpg|A film projector
+IMAX camera 1.jpg|A film camera
+Hollywood sign (8485145044).jpg|Hollywood
+=music|
+ACL2009SBH.jpg|A concert
+Vinilos distintos tamaños.jpg|Records
+Steinway Vienna 002.JPG|A grand piano
+Berliner Philharmoniker at Brandenburg Gate asv2019-08-24 img20.jpg|A concert in Berlin
+=science|
+Paranal and the Pacific at sunset (dsc4088, retouched, cropped).jpg|A telescope in Chile
+Silicon chip from a computer laser mouse under a microscope 50х.jpg|A chip under a microscope
+At Manchester 2023 2023 006.jpg|A laboratory
+ESO-VLT-Laser-phot-33a-07.jpg|The Milky Way over a telescope
+=space|
+ESO-VLT-Laser-phot-33a-07.jpg|The Milky Way
+Tracy Caldwell Dyson in Cupola ISS.jpg|The window of the space station
+ISS March 2009.jpg|The space station
+Rosette Nebula Captured with DECam (noirlab2424a).jpg|The Rosette Nebula
+Brightly lit STS-135 on launch pad 39a.jpg|A space shuttle at night
+The Blue Marble, AS17-148-22727.jpg|The Earth
+FullMoon2010.jpg|The full moon
+Apollo 11 Launch - GPN-2000-000630.jpg|Apollo 11 starts, 1969
+=football|
+Camp Nou aerial.jpg|Camp Nou, Barcelona
+Maracana 2022.jpg|Maracanã, Rio de Janeiro
+London Wembley.jpg|Wembley, London
+20201229 Allianz Arena 03.jpg|The Allianz Arena, Munich
+Estádio do Pacaembu, Sao Paulo 2017 012.jpg|Pacaembu, São Paulo
+=f1|
+2010 Malaysian GP opening lap.jpg|A Grand Prix in 2010
+2024-08-25 Motorsport, Formel 1, Großer Preis der Niederlande 2024 STP 3912 by Stepro.jpg|A Grand Prix in 2024
+2024-08-24 Motorsport, Formel 1, Großer Preis der Niederlande 2024 STP 3369 by Stepro.jpg|A Grand Prix in 2024
+=books|
+Libraria Carturesti Carusel - Interior ziua.jpg|A bookshop in Bucharest
+Shakespeare and Company bookstore, Paris 13 August 2013.jpg|A bookshop in Paris
+Long Room Interior, Trinity College Dublin, Ireland - Diliff.jpg|A library in Dublin
+Chetham's Library 2015 3.jpg|A library in Manchester
+Clementinum baroque library 2.jpg|A library in Prague
+=World politics|
+UN Building A Southern Lawn.jpg|The United Nations, Geneva
+Friedenspalast Den Haag (100MP).jpg|The Peace Palace, The Hague
+Midtown Manhattan Skyline 004 (cropped).jpg|The United Nations, New York
+=Politics|
+Palace of Westminster as seen from Westminster Bridge.jpg|A parliament: Westminster
+Hungarian Parliament Building from across the Danube, 2025-01-11.jpg|A parliament: Budapest
+Friedenspalast Den Haag (100MP).jpg|The Peace Palace, The Hague
+=Money|
+MAERSK MC KINNEY MÖLLER & MARSEILLE MAERSK (48694054418).jpg|Container ships
+Bank-of-England.jpg|The Bank of England
+Blick vom Kaiserdom über Frankfurt zur Skyline.jpg|Frankfurt
+=Health|
+Hospital-de-Bellvitge.jpg|A hospital
+Scientists are working in the lab.9.jpg|A laboratory
+At Manchester 2023 2023 006.jpg|A laboratory
+=Science|
+Paranal and the Pacific at sunset (dsc4088, retouched, cropped).jpg|A telescope in Chile
+ESO-VLT-Laser-phot-33a-07.jpg|The Milky Way over a telescope
+Scientists are working in the lab.9.jpg|A laboratory
+=Nature|
+Amazon17 (5641020319).jpg|The Amazon rainforest
+Geikie Plateau Glacier.JPG|A glacier in Greenland
+Blue Linckia Starfish.JPG|A coral reef
+Lake Sylvester during the sunrise, Kahurangi, New Zealand.jpg|A lake in New Zealand
+=Culture|
+Louvre Museum Wikimedia Commons.jpg|The Louvre, Paris
+British Museum from NE 2.JPG|The British Museum, London
+Long Room Interior, Trinity College Dublin, Ireland - Diliff.jpg|A library in Dublin
+=Society|
+Gare Du Nord Interior, Paris, France - Diliff (cropped).jpg|A station in Paris
+Tokyo Shibuya Scramble Crossing 2018-10-09.jpg|Shibuya, Tokyo
+New York City at night HDR.jpg|New York
+=calm|
+Amanecer en el lago Titicaca, Puno, Perú, 2015-08-01, DD 01.JPG|Lake Titicaca
+Lake Sylvester during the sunrise, Kahurangi, New Zealand.jpg|A lake in New Zealand
+Lac de Montriond 06.jpg|A lake in France
+Spring Lake, New Jersey Beach at Sunrise.jpg|The sea at sunrise
+Pirogue running on the Mekong at sunset with pink clouds in Don Det Laos.jpg|The Mekong, Laos
+Lake Clearwater, Canterbury, New Zealand 02.jpg|A lake in New Zealand

@@ -2,16 +2,17 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { calsOf, dueWords, inOrder, linesOf, lineWords, months, sorter } from "../src/lib/calendar/kinds.ts";
+import { calsOf, dueWords, kindName, tagFor, inOrder, linesOf, lineWords, months, sorter } from "../src/lib/calendar/kinds.ts";
 import { atMinutes, ymd } from "../src/lib/calendar-time.ts";
 
 const D = (s) => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
-const main = { id: "me", name: "Alex" }, uni = { id: "u", name: "Uni" }, gym = { id: "g", name: "Gym" };
+const main = { id: "me", name: "Alex", primary: true }, uni = { id: "u", name: "Uni" }, gym = { id: "g", name: "Gym" };
 const ev = (title, calendar_id = "me", more = {}) => ({ id: title, calendar_id, title, start: "", end: "", all_day: false, ...more });
 
-test("a calendar called Uni is Lessons as a whole, else the names of the events say it", () => {
+test("a calendar called Uni is Lessons as a whole, and in the main calendar the names of the events say it", () => {
   const with_ = sorter([main, uni, gym]), without = sorter([main, gym]);
-  assert.deepEqual([ev("Problem sheet", "u"), ev("Lecture"), ev("Shift"), ev("Push day", "g")].map(with_), ["lessons", null, "work", null], "a lecture in another calendar stays there when there is a calendar for them");
+  assert.deepEqual([ev("Problem sheet", "u"), ev("Lecture"), ev("Shift"), ev("Push day", "g")].map(with_), ["lessons", "lessons", "work", null], "an older lecture in the main calendar stays with the lessons when a calendar for them comes");
+  assert.deepEqual([ev("Shift", "g"), ev("Lecture", "g"), ev("Dentist", "w")].map(sorter([main, gym, { id: "w", name: "Work" }])), [null, null, "work"], "where it was put counts, not its title");
   assert.deepEqual([ev("Maths lecture"), ev("Lab"), ev("Lab report due"), ev("Dentist")].map(without), ["lessons", "lessons", null, null]);
   assert.deepEqual(calsOf("lessons", [main, uni, gym]).map((c) => c.id), ["u"]);
   assert.deepEqual(calsOf("work", [{ id: "w", name: "School job" }]).length + calsOf("lessons", [{ id: "w", name: "School job" }]).length, 1, "one calendar is one kind");
@@ -73,4 +74,14 @@ test("the card that brings Google Calendar in stands in Details and on Start her
   assert.deepEqual(has(/<Gate /), ["lib/calendar/Details.svelte", "routes/settings/start/+page.svelte"]);
   assert.deepEqual(has(/Bring your Google/), ["lib/calendar/Gate.svelte"]);
   assert.match(fs.readFileSync(new URL("lib/calendar/CalendarPage.svelte", src), "utf8"), /\{#if gate[^\n]*<p class="nocal[^\n]*href="\/calendar\/details">Set it up<\/a>\{\/if\}<\/p>\{\/if\}/, "the calendar says one line, and only with no calendar at all");
+});
+
+test("a kind has the name of its one calendar, and a new event the tag that its name says", () => {
+  const work = { id: "w", name: "Work" }, all = [main, uni, gym, work];
+  assert.deepEqual([kindName("lessons", all, "Lessons"), kindName("lessons", [main, gym], "Lessons"), kindName("lessons", [uni, { id: "s", name: "School" }], "Lessons")], ["Uni", "Lessons", "Lessons"]);
+  assert.deepEqual(["Maths lecture", "Late shift", "push DAY", "Uni open day", "Dentist", "Unicorn film", ""].map((t) => tagFor(t, all, [ev("Push day", "g")])), ["u", "w", "g", "u", "", "", ""]);
+});
+
+test("everything in a calendar called Birthdays is a birthday, so it stands in a list", () => {
+  assert.equal(sorter([main, { id: "b", name: "Birthdays" }])(ev("Sam", "b")), "birthdays");
 });

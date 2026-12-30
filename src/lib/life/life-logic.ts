@@ -39,13 +39,14 @@ export type BirthdayEvent = { id: string; calendar_id: "people"; title: string; 
 
 /** The calendar's events with the birthdays of people.md, of the years `y0` to `y1`. Once one is there, the `*Name` events of the calendar are left out. */
 export function withBirthdays<E extends { title: string }>(events: E[], people: { name: string; born: string }[], y0: number, y1: number): (E | BirthdayEvent)[] {
-  const born = people.filter((p) => p.born);
+  const named = new Set<string>(); // two people with one name are two birthdays
+  const born = people.filter((p) => p.born).map((p, i) => { const as = named.has(p.name) ? `${p.name} ${i}` : p.name; named.add(p.name); return { ...p, as }; });
   const out: (E | BirthdayEvent)[] = events.filter((e) => !born.length || mark(e.title).kind !== "birthday");
   for (let y = y0; y <= y1; y++)
     for (const p of born) {
       const b = nextBirthday(p.born, `${y}-01-01`);
       if (!b || (b.turning !== null && b.turning < 1)) continue;
-      out.push({ id: `bd:${p.name}:${y}`, calendar_id: "people", title: `*${p.name}`, start: b.date, end: ymd(addDays(parseTime(b.date, true), 1)), all_day: true, location: "", turning: b.turning });
+      out.push({ id: `bd:${p.as}:${y}`, calendar_id: "people", title: `*${p.name}`, start: b.date, end: ymd(addDays(parseTime(b.date, true), 1)), all_day: true, location: "", turning: b.turning });
     }
   return out;
 }
@@ -54,7 +55,7 @@ export function withBirthdays<E extends { title: string }>(events: E[], people: 
 export function sinceSeen(seen: string, today: string): string {
   const d = seen ? between(seen, today) : 0;
   if (d < 14) return "";
-  const [n, w] = d < 91 ? [Math.floor(d / 7), "week"] : d < 730 ? [Math.round(d / 30.44), "month"] : [Math.floor(d / 365.25), "year"];
+  const [n, w] = d < 91 ? [Math.floor(d / 7), "week"] : d < 730 ? [Math.round(d / 30.44), "month"] : [Math.floor((d + 1) / 365.25), "year"];
   return `, ${n} ${w}${n === 1 ? "" : "s"} ago`;
 }
 
@@ -104,4 +105,45 @@ export function lastList<T extends TripDates & { file: string; packing: unknown[
   const start = (t: T) => t.from || "9999", at = me.from || today;
   const all = trips.filter((t) => t.file !== me.file && t.packing.length).sort((a, b) => start(a).localeCompare(start(b)));
   return all.filter((t) => start(t) <= at).at(-1) ?? all[0];
+}
+
+// ---- The plan of a trip ----
+
+/** Things to do by day, in their order. What has no day yet is the last group, with the day "". */
+export function byDay<S extends { day: string }>(steps: S[]): { day: string; steps: S[] }[] {
+  const out: { day: string; steps: S[] }[] = [];
+  for (const s of steps) {
+    const g = out.find((x) => x.day === s.day);
+    if (g) g.steps.push(s); else out.push({ day: s.day, steps: [s] });
+  }
+  return out.sort((a, b) => (a.day ? 0 : 1) - (b.day ? 0 : 1) || a.day.localeCompare(b.day));
+}
+
+/** A place on Google Maps, with its town when that is known and not in the words already. */
+export const mapsLink = (place: string, town = "") => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([place.trim(), town.trim() && !place.toLowerCase().includes(town.trim().toLowerCase()) ? town.trim() : ""].filter(Boolean).join(", "))}`;
+
+/** The town in the name of a trip: "Lisbon long weekend" is Lisbon. It is only a first guess, and he can type another. */
+export function townIn(name: string): string {
+  const small = /^(a|an|the|my|our|in|to|at|for|with|and|of|trip|holiday|holidays|weekend|week|weeks|long|short|city|break|visit|days?|christmas|easter|spring|summer|autumn|winter|january|february|march|april|may|june|july|august|september|october|november|december|\d+)$/i;
+  const words = name.replace(/\bnew year(.?s)?\b/i, " ").split(/[\s,:]+/).filter(Boolean), from = words.findIndex((w) => !small.test(w));
+  if (from < 0) return "";
+  const rest = words.slice(from), to = rest.findIndex((w) => small.test(w) && !/^(de|do|da|of)$/i.test(w));
+  return rest.slice(0, to < 0 ? rest.length : to).join(" ");
+}
+
+/** A clock time of a place as a moment for everybody: "2027-01-10T18:00" in "America/New_York" is 23:00Z. */
+export function moment(local: string, zone: string): string {
+  const at = new Date(`${local}:00Z`).getTime();
+  const shift = (t: number) => { const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: zone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(t).map((x) => [x.type, x.value])); return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute) - t; };
+  return new Date(at - shift(at - shift(at))).toISOString(); // twice: the first guess can lie on the other side of a change of the clocks
+}
+
+/** When a thing of the plan is in the calendar: an hour long when it has no end, and past midnight on the next day. */
+export function times(s: { day: string; start: string; end: string }): { start: string; end: string } | null {
+  if (!s.day || !s.start) return null;
+  const min = (t: string) => +t.slice(0, 2) * 60 + +t.slice(3, 5), a = min(s.start);
+  let b = s.end ? min(s.end) : a + 60;
+  if (b <= a) b += 1440;
+  const d = b >= 1440 ? ymd(addDays(parseTime(s.day, true), 1)) : s.day;
+  return { start: `${s.day}T${s.start}`, end: `${d}T${pad(Math.floor((b % 1440) / 60))}:${pad(b % 60)}` };
 }

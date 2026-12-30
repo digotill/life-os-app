@@ -4,11 +4,12 @@ import { fmtDate } from "../fmt.ts";
 import { invoke } from "@tauri-apps/api/core";
 import { ask } from "$lib/ahead";
 import { iso } from "$lib/today";
-import { e1rm, same, yearToo } from "./live";
+import { beats, isWarm, same, yearToo, type Kind } from "./live";
 export { e1rm, same, target } from "./live";
 
-export type Set = { kg: number; reps: number; pr?: boolean };
-export type Exercise = { name: string; sets: Set[] };
+export type Set = { kg: number; reps: number; /** held for so long, then reps is 0 */ secs?: number; kind?: Kind; pr?: boolean };
+/** `superset` pairs it with the exercise that follows. */
+export type Exercise = { name: string; sets: Set[]; superset?: boolean };
 /** `n` is which workout of its day it is, 0 first. Saved without it, it is a new one beside the others. */
 export type Session = { date: string; n?: number; routine: string; exercises: Exercise[] };
 export type Planned = { name: string; target: string };
@@ -26,10 +27,36 @@ export async function readSessions() {
   unreadDays = all.filter((s) => !whole(s)).map((s) => s.date);
   return all.filter(whole);
 }
+/** What Claude would change in the plan. An empty `old` adds an exercise, an empty `name` takes one out. */
+export type Change = { workout: string; old: string; name: string; target: string; why: string };
+export const review = (names: string[]) => invoke<{ note: string; changes: Change[] }>("gym_review", { names });
+/** The plan with that change in it, or null when its workout or its exercise is not there any more. */
+export function changed(routines: Routine[], c: Change): Routine[] | null {
+  const r = routines.find((x) => same(x.name, c.workout)), at = r && c.old ? r.exercises.findIndex((p) => same(p.name, c.old)) : -1;
+  if (!r || (c.old && at < 0)) return null;
+  const exercises = [...r.exercises], now = { name: c.name || c.old, target: c.target || exercises[at]?.target || "3x8" };
+  if (!c.old) exercises.push(now); else if (c.name) exercises[at] = now; else exercises.splice(at, 1);
+  return routines.map((x) => (x === r ? { ...r, exercises } : x));
+}
 /** `was` is the workout as it was read; the save is refused when it changed since. */
 export const saveSession = (session: Session, was?: Session) => invoke<void>("gym_save_session", { session, was });
 
-export const setsVolume = (sets: Set[]) => sets.reduce((a, s) => a + s.kg * s.reps, 0);
+/** Gives exercises other names, in the plan and in every workout. Returns the copy that `renameBack` takes back. */
+export const rename = (all: { from: string; to: string }[]) => invoke<string>("gym_rename", { all });
+export const renameBack = (kept: string) => invoke<void>("gym_rename_back", { kept });
+/** The newest copy of the names before, "" when there is none. */
+export const lastRenamed = () => invoke<string>("gym_renamed");
+/** Each exercise by its name, and in how many workouts it was done. */
+export function ownNames(routines: Routine[], sessions: Session[]) {
+  const out = new Map<string, { name: string; n: number }>();
+  const see = (name: string, n: number) => { const k = name.trim().toLowerCase(), o = out.get(k); if (o) o.n += n; else out.set(k, { name: name.trim(), n }); };
+  for (const r of routines) for (const p of r.exercises) see(p.name, 0);
+  for (const s of sessions) for (const name of new Set(s.exercises.map((e) => e.name.trim().toLowerCase()))) see(s.exercises.find((e) => same(e.name, name))!.name, 1);
+  return [...out.values()];
+}
+
+/** Warm-ups count for nothing. */
+export const setsVolume = (sets: Set[]) => sets.reduce((a, s) => a + (isWarm(s) ? 0 : s.kg * s.reps), 0);
 export const volume = (s: Session) => s.exercises.reduce((a, e) => a + setsVolume(e.sets), 0);
 
 export const kg = (n: number) => `${Math.round(n * 100) / 100}`;
@@ -53,29 +80,11 @@ export function streak(sessions: Session[], now = new Date()) {
   return n;
 }
 
-/** Volume per week for the last `n` weeks, oldest first. */
-export function weeklyVolume(sessions: Session[], n = 8, now = new Date()) {
-  const weeks = Array.from({ length: n }, (_, i) => {
-    const d = new Date(now);
-    d.setDate(d.getDate() - (n - 1 - i) * 7);
-    return { week: monday(d), value: 0 };
-  });
-  // Dates sort as text, so the last week that starts on or before a session is its week. What lies outside is skipped.
-  const next = day(weeks[n - 1].week);
-  next.setDate(next.getDate() + 7);
-  const end = iso(next);
-  for (const s of sessions) {
-    const w = s.date >= weeks[0].week && s.date < end ? weeks.findLast((w) => w.week <= s.date) : undefined;
-    if (w) w.value += volume(s);
-  }
-  return weeks;
-}
-
 /** The best estimated-max set for an exercise across sessions, or null. */
 export function bestSet(sessions: Session[], name: string) {
   let best: Set | null = null;
   for (const s of sessions) for (const e of s.exercises) if (same(e.name, name))
-    for (const x of e.sets) if (!best || e1rm(x) > e1rm(best) || (e1rm(x) === e1rm(best) && x.reps > best.reps)) best = x;
+    for (const x of e.sets) if (!isWarm(x) && (!best || beats(x, best) > 0)) best = x;
   return best;
 }
 

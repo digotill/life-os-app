@@ -1,7 +1,7 @@
 //! Voice quick capture: Alt+Shift+Space, then a few fixed words, no AI.
 //! "to-do call the plumber Friday", "spent 12 on lunch", "add milk and eggs", "buy headphones", "undo".
 //! Anything else goes to the to-do inbox, so nothing said is lost. The pill says what happened.
-//! With "Let Claude understand you" on in Settings, words that match none of these go to Claude, which may pick one of
+//! With "Let Claude understand you" on in PC > Settings, words that match none of these go to Claude, which may pick one of
 //! a few actions that only add or tick. The pill shows it first: Enter does it, Esc or waiting skips it.
 
 use crate::claude::{self, Ask, Fault, Kind};
@@ -159,7 +159,7 @@ fn describe(a: &Act) -> String {
 
 /// Start, end and whether it is a whole day, as the calendar wants them: no time, or one that is not HH:MM, is a whole day.
 pub(crate) fn times(date: &str, time: Option<&str>, minutes: u32) -> Result<(String, String, bool), String> {
-    let d = NaiveDate::parse_from_str(date, "%Y-%m-%d").map_err(|_| "Bad date")?;
+    let d = NaiveDate::parse_from_str(date, "%Y-%m-%d").ok().filter(crate::notes::real).ok_or("Bad date")?;
     Ok(match time.and_then(|x| chrono::NaiveTime::parse_from_str(x, "%H:%M").ok()) {
         Some(at) => {
             use chrono::TimeZone;
@@ -443,4 +443,16 @@ mod tests {
             assert_eq!(c(bad), None, "{bad}");
         }
     }
+}
+
+/// For fuzz.rs: what this module does with the text of a file.
+#[cfg(test)]
+pub(crate) fn shake(g: &mut crate::fuzz::Gen, t: &str) {
+    let (w, x) = (g.word(), g.word());
+    let today = NaiveDate::from_ymd_opt(2026, 12, 20).unwrap();
+    for s in ["", "to-do ", "spent £", "I spent 5 pounds on ", "add ", "buy ", "remind me to "] { g.run("parse", || drop(parse(&format!("{s}{w}"), today))); }
+    g.run("add to", || drop(parse(&format!("add {w} to groceries"), today)));
+    g.run("checked", || { checked(t, today, &[], &[]); checked(&format!("{{\"action\":\"event\",\"title\":\"a\",\"date\":\"{x}\",\"time\":\"{w}\"}}"), today, &[], &[]); });
+    let d = g.day();
+    g.run("times", || { let _ = times(&d, Some("23:59"), u32::MAX); let _ = times(&d, None, 60); let _ = times("2027-03-28", Some("01:30"), 60); });
 }

@@ -1,4 +1,4 @@
-<!-- To-dos and goal steps dated on the day Today shows. Hidden when there are none. -->
+<!-- To-dos and project tasks dated on the day Today shows. Hidden when there are none. -->
 <script lang="ts">
   import TaskRow from "$lib/TaskRow.svelte";
   import { keepFresh } from "$lib/lists.svelte";
@@ -10,14 +10,14 @@
 </script>
 
 {#if due.length || todo.problem}
-  <section class="card due" data-tell="What is due on this day.">
+  <section class="card due">
     <header><h2>Due</h2><a href="/plan/todo">All to-dos</a></header>
     {#if todo.problem}<p class="problem" role="alert">{todo.problem}</p>{/if}
     {#each due as { key, it } (key)}
       <TaskRow {full} {key} {it} today={todo.today} from={it.goal} ontoggle={() => todo.tick(key, !it.done)} />
     {/each}
   </section>
-{:else}<i hidden data-tell="To-dos for this day will stand here."></i>{/if}
+{/if}
 
 <style>
   .due { padding: 18px 22px 10px; }

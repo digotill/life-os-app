@@ -2,7 +2,7 @@
 //! at 1 MB, so a 1080p60 video needed new data every 1.7 s and paused to load. Same scope as the asset protocol. What is hidden
 //! behind the PIN comes only this way, its pictures too.
 
-use std::{fs::File, io::{Read, Seek, SeekFrom}, path::PathBuf};
+use std::{io::{Read, Seek, SeekFrom}, path::PathBuf};
 use tauri::http::{header, Request, Response, StatusCode};
 use tauri::{Manager, Runtime, UriSchemeContext, UriSchemeResponder};
 
@@ -25,10 +25,9 @@ fn reply<R: Runtime>(app: &tauri::AppHandle<R>, req: &Request<Vec<u8>>) -> Resul
     Ok(r)
 }
 
-/// The part of a file that is asked for. The caller has looked whether it may be seen (also pc/bin).
+/// The part of a file that is asked for, also of a locked one (vault.rs): then it is opened in memory only. The caller has looked whether it may be seen (also pc/bin).
 pub(crate) fn file(path: &std::path::Path, req: &Request<Vec<u8>>) -> Result<Response<Vec<u8>>, StatusCode> {
-    let mut f = File::open(path).map_err(|_| StatusCode::NOT_FOUND)?;
-    let len = f.metadata().map_err(|_| StatusCode::NOT_FOUND)?.len();
+    let (mut f, len) = crate::vault::open(path).map_err(|_| StatusCode::NOT_FOUND)?;
     if len == 0 { return Ok(status(StatusCode::OK)); } // an empty file has no last byte
     let asked = req.headers().get(header::RANGE).and_then(|v| v.to_str().ok()).map(|r| range(r, len));
     let (start, end) = match asked {

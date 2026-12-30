@@ -5,7 +5,8 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { blank, pageDay } from "./logic";
 import { FIRST, topic } from "./topics";
 import { FIRST_COUNTRIES, isCountry, labelOf, partOf } from "./countries";
-import type { AiStory, CityWeather, Edition, Line, Out, Story } from "./types";
+import type { Air, Airs, FeedLine, Find } from "./types";
+import type { AiStory, CityWeather, Edition, Story } from "./types";
 
 const DAY = 864e5, HOUR = 36e5;
 const kind = () => { try { return localStorage.getItem("mock.updates") || "full"; } catch { return "full"; } };
@@ -37,7 +38,7 @@ const one: Story = { id: "one", line: "Tonight has the most shooting stars of th
 const world: Story[] = [
   { id: "w1", line: "Two countries at Lake Orrin end a fight about water after 40 years", topic: "Lake Orrin", url: link("orrin"), source: "The Merrow Post", picture: view("sea", 1) },
   { id: "w2", line: "The island of Tamsin turns off its last coal plant", topic: "Clean power", url: link("tamsin"), source: "Sample Herald", picture: view("field", 5), isNew: "New since Monday: the plant closed at noon, one week early." },
-  { id: "w3", line: "12 people died in a storm at Port Sorrel. Help comes by sea.", topic: "Port Sorrel storm", url: link("sorrel"), source: "Sample Herald" },
+  { id: "w3", line: "12 people died in a storm at Port Sorrel. Help comes by sea.", topic: "Port Sorrel storm", url: link("sorrel"), source: "Sample Herald", picture: view("sea", 11), photo: { what: "The coast at Merrow", by: "Sam Ple", licence: "CC BY-SA 4.0", url: link("photo") } },
   { id: "w4", line: "A vaccine against river fever works in its large test", topic: "River fever", url: link("fever"), source: "Example Science", picture: view("town", 2) },
   { id: "w5", line: "The first full map of the Halden deep sea is free for everybody", topic: "Halden sea", url: link("halden"), source: "Example Science", picture: view("sea", 7) },
 ];
@@ -56,21 +57,11 @@ const ai: AiStory[] = [
   { id: "a4", kind: "news", line: "Harbor 2 answers in half the time, for the same price", topic: "Harbor", url: link("harbor"), source: "Harbor Notes", cloud: true },
   { id: "a5", kind: "make", line: "Make this: a lamp that changes colour with your music, in one evening", topic: "Things to make", url: link("lamp"), source: "Sample Workshop" },
 ];
-const good: Line[] = [
-  { id: "g1", kind: "driver", line: "The graphics driver 26.12.1 is out. You have 26.11.1. AMD Software updates it." },
-  { id: "g2", kind: "money", line: "1 pound buys 7.12 reais, up 1% in a week", url: link("money"), points: [7.01, 7.03, 6.99, 7.05, 7.04, 7.09, 7.12] },
-  { id: "g3", kind: "space", line: "The space station flies over at 18:42, in the west, for 5 minutes" },
-  { id: "g4", kind: "status", line: "The games shop Copper Cart is slow today", url: link("status") },
-];
-const soon = (n: number) => dayOf(-n);
-const out: Out[] = [
-  { id: "o1", kind: "out", title: "Moss Kingdom 2", line: "A big new game, out today.", url: link("moss"), cover: view("sea", 15, 300, 450) },
-  { id: "o2", kind: "sale", title: "Steam Winter Sale", line: "Up to 90% off. The Quiet Orchard 75%, Harbour Lights 60%.", url: link("sale"), off: 90 },
-  { id: "o3", kind: "cheaper", title: "The Quiet Orchard", line: "£12.49 on Steam, was £49.99.", url: link("orchard"), cover: view("field", 12, 300, 450), off: 75 },
-];
-/** Two stories at most for each topic. The ones that are not here had nothing big today. */
+/** The stories of a topic. One that is not here has three made-up headlines, and theatre has nothing new today. */
 const big = (id: string, line: string, source: string, picture?: string): Story => ({ id, line, topic: "", url: link(id), source, picture });
+const repo = (id: string, topic: string, line: string, picture?: string): Story => ({ id, line, topic, url: link(id), source: "GitHub", picture });
 const TOLD: Record<string, () => Story[]> = {
+  github: () => [repo("r1", "Gym projects", "lifts-3d: 680 gym exercises in 3D, with a player for the web.", view("dusk", 31)), repo("r2", "For your PC", "fast-files: A fast file manager for Windows that never freezes.", view("town", 32)), repo("r3", "Pictures and video", "brush: Draws anime scenes from a sentence, on your own card.")],
   anime: () => [big("t1", "Copper Moon Season 2 starts today", "AniList", view("dusk", 21)), big("t2", "Paper Lantern gets a film on April 5", "Sample Anime News")],
   games: () => [big("t3", "Harbour Lights 3 comes out on March 5, 2027", "Example Games", view("sea", 22))],
   films: () => [big("t4", "The Lighthouse Keepers wins the Golden Reel for best film", "The Merrow Post", view("town", 23)), big("t5", "Season 4 of Orrin starts tonight", "TVmaze")],
@@ -79,19 +70,29 @@ const TOLD: Record<string, () => Story[]> = {
   football: () => [big("t8", "Sampleton beats Exampton and wins the League Cup", "Sample Sport")],
   phones: () => [big("t9", "The Pebble Phone 9 is out today", "Example Tools", view("town", 26))],
 };
+const sampleOf = (id: string): Story[] => (id === "theatre" ? [] : [`${topic(id)!.name}: a small club in Merrow wins a big prize`, "The plan for next year is out, and it is longer than ever", "What changed in one quiet week"]
+  .map((line, i) => big(`${id}-${i}`, line, ["Sample Herald", "The Merrow Post", "Example News"][i], i ? undefined : view((["town", "sea", "field", "dusk", "night"] as const)[id.length % 5], id.length + 50))));
+/** What the videos of the week told about. */
+const finds = (): Find[] => ([["Pebble Paint 4", "Pebble Paint 4 draws pictures in 4K and changes only what you ask for.", "art", "04:08"], ["Orrin Anime", "An open model that turns a drawing into a short anime scene, with the same face in each picture.", "art", "06:20"], ["Lantern Video 3", "Makes videos of 30 seconds with sound.", "art", "09:12"], ["Clip Sharp", "", "art", "10:01"], ["Harbor Voice", "Talks with you and stops when you do.", "sound", "12:43"], ["Tidywave Songs", "Writes a whole song from two lines of text.", "sound", "14:50"], ["Tamsin Worlds", "Turns one photo into a 3D world that you can walk through.", "space", "15:34"], ["Mesh Mill", "Makes a clean 3D model from a sentence.", "space", "17:02"], ["Pebble 5 Flash", "A quick model for everyday work that reads a whole book at once.", "model", "19:55"], ["Otter 9B", "Image-Text-to-Text model with 9B parameters.", "model", "21:02"], ["The robot on a skateboard", "", "more", "25:13"]] as [string, string, Find["kind"], string][])
+  .map(([name, what, kind, at], i) => ({ name, what, kind, at, url: link(`find/${i}`), watch: link(`watch?t=${i}`), day: dayOf(1), picture: i % 4 === 3 ? undefined : view((["dusk", "sea", "night", "town", "field"] as const)[i % 5], i + 70) }));
+const airing = (): Air[] => ([["Copper Moon", "5", 9, true], ["The Lantern Keeper of the Very Long Northern Road Season 3", "11", 21, true], ["Sea Town", "12", 6], ["Pebble Heroes", "1 to 3", 14], ["Moss Kingdom", "398", 16], ["Skyhook", "7", 17], ["Night Bakery", "2", 18], ["Paper Sails", "13", 19], ["Red Kite", "4", 22], ["Old Salt", "9", 23]] as [string, string, number, boolean?][])
+  .map(([title, episode, h, mine = false], i) => ({ title, episode, at: new Date(new Date().setHours(h, 30, 0, 0)).toISOString(), url: link(`air/${i}`), picture: i === 5 ? undefined : view((["night", "sea", "field", "dusk", "town"] as const)[i % 5], i + 40, 320, 480), mine }));
+/** What the row "Airing today" on Watch asks for. */
+export const airs = (): Airs => ({ day: dayOf(), list: is("none") || is("quiet") ? [] : airing() });
+/** The lines of the feeds that he added in Settings. */
+const feedLines = (urls: string[]): FeedLine[] => urls.flatMap((u, i) => ["A small tool that names your files", "What I learned from a year without a car, two bikes and one very patient neighbour", "Version 2 is here", "Notes on a quiet week"].map((title, k) => ({ title, url: `${u}#${k}`, source: new URL(u).host, at: new Date(Date.now() - (k * 7 + i) * HOUR - 6e5).toISOString() }))).sort((a, b) => b.at.localeCompare(a.at));
 const full = (): Edition => ({
+  finds: finds(),
   date: dayOf(), madeAt: `${dayOf()}T07:02:00`, minutes: 3,
   warning: { line: "Strong wind until 22:00 today. Trains may be late.", url: link("wind"), from: "Merrow Weather Office" },
-  one, world, brazil, uk, ai, good, out,
-  picture: { line: "The valley of Halden just after sunrise, seen from a balloon.", file: view("dusk", 11, 1600, 900), credit: "Photo: Sample Pictures", url: link("picture") },
-  night: { question: "Why is the sky dark at night when there are stars everywhere?", answer: "Because the universe has an age. Light from very far stars did not have the time to reach us yet, so between the stars we see dark.\n\nIt also grows. That stretches old light so far that our eyes cannot see it any more." },
+  one, world, brazil, uk, ai,
   waiting: [], failed: [],
 });
 
 // ---- The other days ----
 
 const quiet = (): Edition => ({
-  ...full(), minutes: 1, failed: ["ai", "Example Tools"], warning: undefined, world: [world[4]], brazil: [], uk: [uk[0]], ai: [], good: [good[2]], out: [], picture: undefined, night: undefined,
+  ...full(), minutes: 1, failed: ["ai", "Example Tools"], warning: undefined, world: [world[4]], brazil: [], uk: [uk[0]], ai: [], finds: [],
   one: { id: "q1", line: "Nothing big happened. Have a slow morning.", topic: "", url: "", source: "Life OS" },
 });
 const yesterday = (): Edition => ({ ...full(), date: dayOf(1), madeAt: `${dayOf(1)}T07:10:00`, warning: undefined });
@@ -106,14 +107,10 @@ const long = (): Edition => {
     one: { ...one, line: `The bridge between ${LONG} and the old harbour of Port Sorrel opens again after eleven years, three months and four days of work, and from tonight everybody may walk over it for free until the end of the year.`, picture: view("dusk", 2) },
     world: world.map(longer), brazil: brazil.map(longer), uk: uk.map(longer),
     ai: ai.map((a, i) => ({ ...longer(a, i), kind: a.kind, sizeGb: i === 1 ? 1234.56 : a.sizeGb, fits: a.fits, cloud: a.cloud })),
-    good: good.map((g) => ({ ...g, line: `${g.line.replace(/\.$/, "")}. ${g.kind === "status" ? LONG : "There is more to say about this than one line can hold, so it goes on."}` })),
-    out: [{ ...out[0], title: "The Extraordinarily Long Adventures of Bartholomew Featherstonehaugh, Part 2", line: "A game on your list, with an even longer line under it" }, { ...out[1], title: LONG, until: soon(9) }, { id: "o4", kind: "cheaper", title: "Moss Kingdom", line: "£6.24 on Steam, was £24.99.", url: link("moss"), until: soon(3), off: 75 }],
-    picture: { ...e.picture!, line: `${e.picture!.line} The people in the balloon waited three hours in the cold for this, and it was over in less than one minute.`, credit: `Photo: ${LONG}` },
-    night: { question: "If I dig a hole straight through the middle of the earth and I jump into it, where do I come out, how long does it take and what do I feel on the way?", answer: Array.from({ length: 6 }, (_, i) => `${i + 1}. You fall faster and faster until the middle, then slower and slower. On the other side you stop for one moment at the edge of the hole. If nobody holds you, you fall back again.`).join("\n\n") },
   };
 };
 
-const PARTS = [["one"], ["weather", "world"], ["good"], ["brazil", "uk"], ["ai"], ["out"], ["picture"]] as const;
+const PARTS = [["one"], ["weather", "world"], ["brazil", "uk"], ["ai"]] as const;
 /** Today's page after `n` steps of the work. */
 function step(n: number): Edition {
   const e = full(), done = new Set<string>(PARTS.slice(0, n).flat());
@@ -147,22 +144,26 @@ const withTopics = (e: Edition, on: string[], countries: string[]): Edition => {
   const lands = countries.filter((c) => partOf(c) === c && since[c] !== undefined && !gone.has(labelOf(c)));
   const mine = on.filter((id) => topic(id)?.own && since[id] !== undefined), ready = (id: string) => Date.now() - since[id] >= SLOW && !(is("making") && steps() < 6);
   return {
-    ...e, topics: mine.filter(ready).map((id) => ({ id, stories: is("quiet") ? [] : (TOLD[id]?.() ?? []).map((s, i) => (is("long") ? { ...longer(s, i), topic: "" } : s)) })),
+    ...e, topics: mine.filter(ready).map((id) => ({ id, stories: is("quiet") ? [] : (TOLD[id]?.() ?? sampleOf(id)).map((s, i) => (is("long") ? { ...longer(s, i), topic: "" } : s)) })),
     home: lands.filter(ready).map((id) => ({ id, stories: homeOf(id) })),
-    waiting: [...e.waiting, ...[...mine, ...lands].filter((id) => !ready(id))], made: ["one", "world", "brazil", "uk", "ai", "good", "out", "picture", ...Object.keys(since)],
+    waiting: [...e.waiting, ...[...mine, ...lands].filter((id) => !ready(id))], made: ["one", "world", "brazil", "uk", "ai", ...Object.keys(since)],
   };
 };
 const gone = new Set<string>(); // topics the user wants less of
 const less = (e: Edition): Edition => {
   const some = <S extends Story>(l: S[]) => l.filter((s) => !gone.has(s.topic));
-  return { ...e, one: e.one && !gone.has(e.one.topic) ? e.one : undefined, world: some(e.world), brazil: some(e.brazil), uk: some(e.uk), ai: some(e.ai) };
+  return { ...e, one: e.one && !gone.has(e.one.topic) ? e.one : undefined, world: some(e.world), brazil: some(e.brazil), uk: some(e.uk), ai: some(e.ai), topics: e.topics?.map((t) => ({ ...t, stories: some(t.stories) })) };
 };
 
-export function today(on: string[], countries: string[]): Edition | null { const e = page(); return e && withTopics(e, on, countries); }
+export function today(on: string[], countries: string[], feeds: string[] = []): Edition | null {
+  const e = page();
+  if (e) e.feeds = feedLines(feeds);
+  return e && withTopics(e, on, countries);
+}
 function page(): Edition | null {
   if (is("none")) return null;
   if (is("offline")) return less(yesterday());
-  if (is("old")) return less(began && steps() > 0 ? step(steps()) : yesterday());
+  if (is("old")) return less(began && steps() >= PARTS.length ? full() : yesterday());
   if (is("making")) { start(); return less(step(steps())); }
   return less(is("quiet") ? quiet() : is("long") ? long() : full());
 }
@@ -208,7 +209,7 @@ function city(name: string, here: boolean): CityWeather {
   return {
     name, zone: s.zone, here, now: Math.round(hours[0].t), feels: Math.round(hours[0].t) - (s.high > 20 ? -3 : 3), icon: s.icon,
     rain: s.rain || `Dry until ${clock(s.wet![0])}, then take a coat.`, hours,
-    days: Array.from({ length: 6 }, (_, i) => ({ date: new Date(first + i * DAY).toLocaleDateString("sv-SE", { timeZone: s.zone }), min: s.low + (i % 3) - 1, max: s.high - (i % 2) * 2, icon: ["cloudy", "rain", "sunny"][i % 3] })),
+    days: Array.from({ length: 7 }, (_, i) => ({ date: new Date(first + i * DAY).toLocaleDateString("sv-SE", { timeZone: s.zone }), min: s.low + (i % 3) - 1, max: s.high - (i % 2) * 2, icon: ["cloudy", "rain", "sunny"][i % 3], rain: [25, 80, 5, 40, 90, 0, 15][i] })),
     note: here ? s.note : undefined, sunrise: s.rise, sunset: s.set, at: new Date(first).toISOString(),
   };
 }

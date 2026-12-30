@@ -35,8 +35,9 @@ function run(node: Text, from: string[], page: string, write: (text: string) => 
   NUM.lastIndex = 0;
   const fresh = isNew(page, to);
   if (!from.length && !fresh) { runs.delete(node); return; }
-  const t0 = performance.now() + 60; // the page swap shows the new page a moment later
+  let t0 = performance.now() + 60; // the page swap shows the new page a moment later
   const step = () => {
+    if (document.documentElement.dataset.vt !== undefined) { t0 = performance.now(); runs.set(node, next(step)); return; } // it counts once the page stands
     const t = Math.min(1, Math.max(0, (performance.now() - t0) / MS));
     write(t >= 1 ? to : mix(to, from, ease(t)));
     if (t < 1) runs.set(node, next(step));

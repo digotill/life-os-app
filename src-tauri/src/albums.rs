@@ -2,10 +2,11 @@
 //!   `# Name`, an optional `Cover: <path>` line, then one `- <path>` line for each thing in it.
 //! A photo has its path under the Photos folder, `2024/2024-03/a.jpg`. A clip is `clips/<Game>/a.mp4`, a screenshot
 //! `shots/<Game>/a.png`: a version that knows only photos skips those lines and leaves them. Nothing is copied or moved.
-//! A private album is the same file in `Photos\_private\albums`, see `hide.rs`.
+//! A private album is the same file in `Photos\_private\albums`, see `hide.rs`, and locked there (`vault.rs`).
 
 use crate::notes::{item, read, root, saving, write_atomic};
 use crate::photos::clean_name;
+use crate::vault::{album_move, album_read, album_there, album_write};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -23,9 +24,8 @@ pub(crate) fn parse(name: String, md: &str) -> Album {
 }
 
 pub(crate) fn list_in(dir: &Path) -> Vec<Album> {
-    let mut v: Vec<Album> = fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("md")))
-        .filter_map(|p| Some(parse(p.file_stem()?.to_string_lossy().into_owned(), &read(&p).ok()?)))
+    let mut v: Vec<Album> = files(dir).into_iter()
+        .filter_map(|p| Some(parse(p.file_stem()?.to_string_lossy().into_owned(), &album_read(&p).ok()?)))
         .collect();
     v.sort_by(|a, b| crate::library::natural(&a.name, &b.name));
     v
@@ -43,7 +43,7 @@ pub(crate) fn in_library(rel: &str) -> bool {
 /// Adds things, making the album when it is new. Lines written by hand stay.
 pub(crate) fn add_in(dir: &Path, name: &str, rels: &[String]) -> R<()> {
     let f = file(dir, name)?;
-    let old = read(&f)?;
+    let old = album_read(&f)?;
     let mut have: std::collections::HashSet<String> = parse(String::new(), &old).items.into_iter().collect();
     let mut md = if old.is_empty() { format!("# {}\n\n", clean_name(name, "md")?) } else { old.clone() };
     if !md.ends_with('\n') { md.push('\n'); }
@@ -51,7 +51,7 @@ pub(crate) fn add_in(dir: &Path, name: &str, rels: &[String]) -> R<()> {
         if !in_library(r) { return Err(format!("That cannot go in an album: {r}")); }
         if have.insert(r.clone()) { md.push_str(&format!("- {r}\n")); }
     }
-    if md != old { write_atomic(&f, &md)?; }
+    if md != old { album_write(&f, &md)?; }
     Ok(())
 }
 
@@ -69,13 +69,16 @@ pub(crate) fn map_lines(md: &str, f: &dyn Fn(&str) -> Option<String>) -> String 
 }
 
 /// The album files of a folder.
-fn files(dir: &Path) -> Vec<PathBuf> { crate::library::kids(dir).into_iter().filter(|k| k.md.is_file() && k.path.extension().is_some_and(|e| e.eq_ignore_ascii_case("md"))).map(|k| k.path).collect() }
+fn files(dir: &Path) -> Vec<PathBuf> {
+    let open = |e: &fs::DirEntry| e.path().extension().is_some_and(|e| e.eq_ignore_ascii_case("md")) && e.path().is_file();
+    fs::read_dir(dir).into_iter().flatten().flatten().filter(open).map(|e| e.path()).chain(crate::vault::album_files(dir)).collect()
+}
 
 /// Changes every album. One that cannot be read or saved does not stop the others, and is told.
 pub(crate) fn each_in(dir: &Path, f: &dyn Fn(&str) -> Option<String>) -> R<()> {
     let mut all = Ok(());
     for p in files(dir) {
-        let r = read(&p).and_then(|old| { let new = map_lines(&old, f); if new == old { Ok(()) } else { write_atomic(&p, &new) } });
+        let r = album_read(&p).and_then(|old| { let new = map_lines(&old, f); if new == old { Ok(()) } else { album_write(&p, &new) } });
         all = all.and(r);
     }
     all
@@ -91,7 +94,7 @@ pub(crate) fn without(dir: &Path, rels: &[String], but: Option<&Path>) -> (Vec<C
     let low: std::collections::HashSet<String> = rels.iter().map(|r| r.to_lowercase()).collect();
     let (mut out, mut all) = (vec![], Ok(()));
     for file in files(dir).into_iter().filter(|f| Some(f.as_path()) != but) {
-        match read(&file) {
+        match album_read(&file) {
             Ok(before) => { let after = map_lines(&before, &|r| (!low.contains(&r.to_lowercase())).then(|| r.to_string())); if after != before { out.push(Change { file, before, after }); } }
             Err(e) => all = all.and(Err(e)),
         }
@@ -103,13 +106,13 @@ impl Change {
     #[cfg(test)]
     pub fn made(file: PathBuf, before: &str, after: &str) -> Self { Self { file, before: before.into(), after: after.into() } }
 
-    pub fn write(&self) -> R<()> { write_atomic(&self.file, &self.after) }
+    pub fn write(&self) -> R<()> { album_write(&self.file, &self.after) }
 
     /// Puts the lines back: `name` says what a thing is called now, or None when its line stays out. An album that was
     /// changed since gets the missing ones at its end, and one that is gone stays gone.
     pub fn put_back(&mut self, name: &dyn Fn(&str) -> Option<String>) -> R<()> {
-        if !self.file.is_file() { return Ok(()); }
-        let now = read(&self.file)?;
+        if !album_there(&self.file) { return Ok(()); }
+        let now = album_read(&self.file)?;
         let new = if now == self.before || now == self.after { map_lines(&self.before, name) } else {
             let items = |md: &str| parse(String::new(), md).items;
             let (still, mut have, mut md) = (items(&self.after), items(&now), now.clone());
@@ -119,7 +122,7 @@ impl Change {
             }
             md
         };
-        if new != now { write_atomic(&self.file, &new)?; }
+        if new != now { album_write(&self.file, &new)?; }
         self.after = new;
         Ok(())
     }
@@ -194,30 +197,30 @@ fn stands(md: &str, s: &Stood, rel: &str) -> String {
 
 pub(crate) fn take_in(dir: &Path, name: &str, rels: &[String]) -> R<()> {
     let f = file(dir, name)?;
-    if !f.is_file() { return Err("That album is not there any more".into()); }
-    write_atomic(&f, &map_lines(&read(&f)?, &|r| (!rels.iter().any(|x| x == r)).then(|| r.to_string())))
+    if !album_there(&f) { return Err("That album is not there any more".into()); }
+    album_write(&f, &map_lines(&album_read(&f)?, &|r| (!rels.iter().any(|x| x == r)).then(|| r.to_string())))
 }
 
 pub(crate) fn cover_in(dir: &Path, name: &str, rel: &str) -> R<()> {
     let f = file(dir, name)?;
-    let old = read(&f)?;
+    let old = album_read(&f)?;
     if !parse(String::new(), &old).items.iter().any(|i| i == rel) { return Err("That is not in the album".into()); }
     let mut lines: Vec<&str> = old.lines().filter(|l| !l.starts_with("Cover:")).collect();
     let line = format!("Cover: {rel}");
     let at = lines.iter().position(|l| item(l).is_some()).unwrap_or(lines.len());
     lines.splice(at..at, [line.as_str(), ""]);
-    write_atomic(&f, &format!("{}\n", lines.join("\n").replace("\n\n\n", "\n\n")))
+    album_write(&f, &format!("{}\n", lines.join("\n").replace("\n\n\n", "\n\n")))
 }
 
 pub(crate) fn rename_in(dir: &Path, name: &str, to: &str) -> R<String> {
     let (from, new, to) = (file(dir, name)?, file(dir, to)?, clean_name(to, "md")?);
-    if !from.is_file() { return Err("That album is not there any more".into()); }
-    if new.exists() && to.to_lowercase() != name.to_lowercase() { return Err("An album has that name already.".into()); }
-    let old = read(&from)?;
+    if !album_there(&from) { return Err("That album is not there any more".into()); }
+    if album_there(&new) && to.to_lowercase() != name.to_lowercase() { return Err("An album has that name already.".into()); }
+    let old = album_read(&from)?;
     let head = format!("# {name}\n");
     let md = match old.strip_prefix(&head) { Some(rest) => format!("# {to}\n{rest}"), None => old.clone() };
-    fs::rename(&from, &new).map_err(|e| format!("Could not rename it: {e}"))?;
-    if md != old { write_atomic(&new, &md)?; }
+    album_move(&from, &new).map_err(|e| format!("Could not rename it: {e}"))?;
+    if md != old { album_write(&new, &md)?; }
     Ok(to)
 }
 
@@ -298,4 +301,13 @@ mod tests {
         for n in ["", "../x", "a/b", "CON"] { assert!(add_in(&d, n, &[]).is_err(), "{n:?}"); }
         assert!(list_in(&d).is_empty());
     }
+}
+
+/// For fuzz.rs: what this module does with the text of a file.
+#[cfg(test)]
+pub(crate) fn shake(g: &mut crate::fuzz::Gen, t: &str) {
+    let w = g.word();
+    g.run("parse", || drop(parse("a".into(), t)));
+    g.run("in_library", || in_library(&w));
+    g.edit("map_lines", t, 0, || Ok(map_lines(t, &|p| Some(p.to_string()))));
 }

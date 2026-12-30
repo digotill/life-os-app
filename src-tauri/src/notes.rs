@@ -37,15 +37,20 @@ pub(crate) fn hidden(name: &str) -> bool { name.starts_with(['_', '.']) }
 /// and a save into it is refused, because every save reads the file first.
 pub(crate) const UNREADABLE: &str = "This file cannot be read right now. It may be in use, or not be saved as UTF-8.";
 
+/// A list in JSON that is about to be written again. Held by another program it is an error, not an empty list: that would go over it.
+pub(crate) fn listed<T: serde::de::DeserializeOwned + Default>(p: &Path) -> Result<T, String> { Ok(serde_json::from_str(&read(p)?).unwrap_or_default()) }
+
 /// Text without the mark at the start and with plain line ends.
 pub(crate) fn plain(raw: &str) -> String { raw.trim_start_matches('\u{feff}').replace("\r\n", "\n") }
 
 /// The file as it is on the disk, so Undo can put every byte back. Fails like `read`.
 pub(crate) fn raw(p: &Path) -> Result<String, String> {
-    let held = |e: &std::io::Error| e.raw_os_error() == Some(windows_sys::Win32::Foundation::ERROR_SHARING_VIOLATION as i32);
+    use windows_sys::Win32::Foundation::{ERROR_LOCK_VIOLATION, ERROR_SHARING_VIOLATION};
+    let held = |e: &std::io::Error| [ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION].iter().any(|n| e.raw_os_error() == Some(*n as i32));
+    let at = stamp(p); // before the read: a change in between counts as one
     for tries in 1.. {
         match fs::read_to_string(p) {
-            Ok(s) => return Ok(s),
+            Ok(s) => { was_read(p, at, s.as_bytes()); return Ok(s); }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => break,
             Err(e) if held(&e) && tries < 5 => std::thread::sleep(Duration::from_millis(200)), // OneDrive can hold the file a moment.
             Err(e) => return Err(format!("Could not read {}: {e}", p.display())),
@@ -62,7 +67,7 @@ pub(crate) fn saving() -> Saving {
     saving_within(30_000).unwrap_or_else(|| {
         // A save takes milliseconds, so the holder hangs on the disk. Better one save without the lock than none at all.
         crate::dictation::log("another save hangs for 30 s, this one goes on without the save lock");
-        Saving(std::ptr::null_mut())
+        Saving::new(std::ptr::null_mut())
     })
 }
 /// The same, None after `ms`.
@@ -97,14 +102,56 @@ pub(crate) fn lock_named(name: &str) -> *mut std::ffi::c_void {
 pub(crate) fn take(lock: *mut std::ffi::c_void, ms: u32) -> Option<Saving> {
     use windows_sys::Win32::Foundation::{WAIT_ABANDONED, WAIT_OBJECT_0};
     let got = unsafe { windows_sys::Win32::System::Threading::WaitForSingleObject(lock, ms) };
-    (got == WAIT_OBJECT_0 || got == WAIT_ABANDONED).then(|| Saving(lock))
+    (got == WAIT_OBJECT_0 || got == WAIT_ABANDONED).then(|| Saving::new(lock))
 }
 
 /// Holds the save lock until it goes. The pointer keeps it on its own thread, which Windows asks for.
 pub(crate) struct Saving(*mut std::ffi::c_void);
 
+/// When a file was changed, and its size.
+type Stamp = Option<(Option<std::time::SystemTime>, u64)>;
+fn stamp(p: &Path) -> Stamp { fs::metadata(p).ok().map(|m| (m.modified().ok(), m.len())) }
+
+thread_local! {
+    /// What this thread read since it took the lock: how the file stood, and a number for its words. Another computer can put a new
+    /// file there before the save, and a save made from the old words must not go over it.
+    static READ: std::cell::RefCell<(u32, std::collections::BTreeMap<PathBuf, (Stamp, u64)>)> = const { std::cell::RefCell::new((0, std::collections::BTreeMap::new())) };
+}
+fn number(words: &[u8]) -> u64 { use std::hash::{DefaultHasher, Hasher}; let mut h = DefaultHasher::new(); h.write(words); h.finish() }
+fn was_read(p: &Path, at: Stamp, words: &[u8]) { READ.with_borrow_mut(|r| if r.0 > 0 { r.1.insert(p.into(), (at, number(words))); }); }
+
+/// The next save of this file puts back what was there, whatever it holds now.
+pub(crate) fn put_over(p: &Path) { READ.with_borrow_mut(|r| r.1.remove(p)); }
+
+impl Saving {
+    fn new(lock: *mut std::ffi::c_void) -> Self { READ.with_borrow_mut(|r| r.0 += 1); Saving(lock) }
+}
+
 impl Drop for Saving {
-    fn drop(&mut self) { if !self.0.is_null() { unsafe { windows_sys::Win32::System::Threading::ReleaseMutex(self.0) }; } }
+    fn drop(&mut self) {
+        READ.with_borrow_mut(|r| { r.0 -= 1; if r.0 == 0 { r.1.clear(); } });
+        if !self.0.is_null() { unsafe { windows_sys::Win32::System::Threading::ReleaseMutex(self.0) }; }
+    }
+}
+
+thread_local! {
+    /// While Jarvis works on this thread: each Markdown file that it saved, as it was before (`watched`).
+    static SAVES: std::cell::RefCell<Option<Vec<(PathBuf, String)>>> = const { std::cell::RefCell::new(None) };
+}
+
+fn before_save(p: &Path) -> Result<(), String> {
+    let new = SAVES.with_borrow(|s| s.as_ref().is_some_and(|s| !s.iter().any(|x| x.0 == p)));
+    if !new || p.extension().is_none_or(|x| x != "md") || !p.starts_with(root()) { return Ok(()); }
+    let was = raw(p)?;
+    SAVES.with_borrow_mut(|s| if let Some(s) = s { s.push((p.into(), was)) });
+    Ok(())
+}
+
+/// Runs something, and says which Markdown files of the Life OS folder it wrote and how each was before.
+pub(crate) fn watched<T>(run: impl FnOnce() -> T) -> (T, Vec<(PathBuf, String)>) {
+    SAVES.set(Some(vec![]));
+    let got = run();
+    (got, SAVES.take().unwrap_or_default())
 }
 
 /// Temp file then rename, so OneDrive never syncs half a file.
@@ -115,15 +162,42 @@ pub(crate) fn write_atomic(p: &Path, text: &str) -> Result<(), String> {
 /// The same for what is no text, such as a sign-in that Windows locked.
 pub(crate) fn write_bytes(p: &Path, bytes: &[u8]) -> Result<(), String> { write_whole(p, |f| f.write_all(bytes).map_err(|e| e.to_string())) }
 
+/// Small enough to look at its words once more.
+fn was_small(p: &Path) -> bool { fs::metadata(p).is_ok_and(|m| m.len() < 4 << 20) }
+
+/// What stands in the way of a new file here, in words that say what to do.
+fn why(p: &Path) -> Option<&'static str> {
+    let m = fs::metadata(p).ok()?;
+    if m.is_dir() { Some("A folder has its name. Give that folder another name.") }
+    else if m.permissions().readonly() { Some("The file is read-only. Turn that off in its Properties.") }
+    else { None }
+}
+
+/// A folder that was there and is gone, as with a disk that was pulled out, is not made anew: the empty one would look as if all
+/// is lost, and OneDrive would mix the two later.
+fn folder_is_there(p: &Path, root: &Path) -> Result<(), String> {
+    static SEEN: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
+    if !p.starts_with(root) { return Ok(()); }
+    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    if root.is_dir() { *seen = Some(root.into()); return Ok(()); }
+    if seen.as_deref() != Some(root) { return Ok(()); }
+    Err(format!("The Life OS folder is not there. {} Nothing was saved.", crate::homedir::why_gone(root)))
+}
+
 /// Fills a temp file beside `p`, which then takes its name. The words are on the disk before that: when the power goes, the
 /// name holds the old file or the new one, never an empty one. When anything fails (a full disk), no half file stays.
 pub(crate) fn write_whole<T>(p: &Path, fill: impl FnOnce(&mut fs::File) -> Result<T, String>) -> Result<T, String> {
+    before_save(p)?;
     // How it stands now, before the words go to the disk: that can take a second, and OneDrive may bring a new one meanwhile.
     // `MINE` tells that one from a save of this process, which may be written over: whoever reads first holds `saving`.
-    type Stamp = Option<(Option<std::time::SystemTime>, u64)>;
     static MINE: std::sync::Mutex<std::collections::BTreeMap<PathBuf, Stamp>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
-    let stamp = || -> Stamp { fs::metadata(p).ok().map(|m| (m.modified().ok(), m.len())) };
-    let was = stamp();
+    let mut was = stamp(p);
+    folder_is_there(p, &root())?;
+    if let Some((at, n)) = READ.with_borrow_mut(|r| r.1.remove(p)) && was.is_some() && at != was && MINE.lock().unwrap_or_else(|e| e.into_inner()).get(p) != Some(&was)
+        && fs::read(p).ok().map(|w| number(&w)) != Some(n) { return Err(format!("Could not save {}: It changed meanwhile. Reload.", p.display())); }
+    // A sync also puts a new time on a file whose words are the same: that is no change.
+    let words = || was_small(p).then(|| fs::read(p).ok()).flatten();
+    let had = words();
     if let Some(d) = p.parent() { fs::create_dir_all(d).map_err(|e| e.to_string())?; }
     // A name of its own, so two saves of one file (or foo.md and foo.json) never share a temp file.
     static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
@@ -132,14 +206,15 @@ pub(crate) fn write_whole<T>(p: &Path, fill: impl FnOnce(&mut fs::File) -> Resul
     let filled = fs::File::create(&tmp).map_err(|e| e.to_string()).and_then(|mut f| { let got = fill(&mut f)?; f.sync_all().map_err(|e| e.to_string())?; Ok(got) });
     let mut last = String::new();
     match filled {
-        Ok(got) => for _ in 0..4 {
+        Ok(got) => for _ in 0..10 {
             {
                 let mut mine = MINE.lock().unwrap_or_else(|e| e.into_inner());
-                let now = stamp();
+                let now = stamp(p);
+                if now != was && had.is_some() && had == words() { was = now; }
                 if now != was && mine.get(p) != Some(&now) { last = "It changed meanwhile. Reload.".into(); break; }
                 match fs::rename(&tmp, p) {
-                    Ok(()) => { mine.insert(p.into(), stamp()); return Ok(got); }
-                    Err(e) => last = e.to_string(),
+                    Ok(()) => { mine.insert(p.into(), stamp(p)); return Ok(got); }
+                    Err(e) => last = why(p).map_or_else(|| e.to_string(), str::to_string),
                 }
             }
             std::thread::sleep(Duration::from_millis(250)); // OneDrive can hold the file a moment.
@@ -198,10 +273,13 @@ pub(crate) fn unesc(text: &str) -> String {
     text.lines().map(|l| if l.starts_with(' ') && l.trim_start_matches(' ').starts_with("## ") { &l[1..] } else { l }).collect::<Vec<_>>().join("\n")
 }
 
+/// A year that a date in a file can have. chrono also reads "+262142", and one day added to that would end the whole app.
+pub(crate) fn real(d: &impl chrono::Datelike) -> bool { (1..=9999).contains(&d.year()) }
+
 /// The list item text of `- x`, `* x` or `+ x`, else None.
 pub(crate) fn item(line: &str) -> Option<&str> {
     let t = line.trim_start();
-    ["- ", "* ", "+ "].iter().find_map(|m| t.strip_prefix(m)).map(str::trim)
+    t.strip_prefix(['-', '*', '+'])?.strip_prefix([' ', '\t']).map(str::trim)
 }
 
 fn section_kind(line: &str) -> Option<&'static str> {
@@ -227,11 +305,11 @@ pub fn parse_goals(text: &str) -> Vec<Goal> {
 }
 
 /// It begins with a box: `[ ]`, `[x]`, or one of another kind such as `[~]`. "[10 min] stretch" does not: those are words.
-pub(crate) fn has_box(it: &str) -> bool { let mut c = it.chars(); c.next() == Some('[') && c.nth(1) == Some(']') && c.next().is_none_or(|x| x == ' ') }
+pub(crate) fn has_box(it: &str) -> bool { let mut c = it.chars(); c.next() == Some('[') && c.nth(1) == Some(']') && c.next().is_none_or(|x| x == ' ' || x == '\t') }
 
 /// `[x] text`, `[ ] text` or plain `text`; None for other boxes like `[~]`.
 pub(crate) fn todo_line(it: &str) -> Option<Todo> {
-    match it.get(..4).map(str::to_lowercase).as_deref() {
+    match it.get(..4).map(|b| b.to_lowercase().replace('\t', " ")).as_deref() {
         Some("[x] ") => Some(Todo { text: it[4..].trim().into(), done: true }),
         Some("[ ] ") => Some(Todo { text: it[4..].trim().into(), done: false }),
         _ if !has_box(it) => Some(Todo { text: it.into(), done: false }),
@@ -276,6 +354,8 @@ pub fn render_day(existing: &str, title: &str, day: &Day) -> String {
             skip = None;
             match section_kind(line) {
                 Some("top") if !put_top => { out.push_str(&format!("{line}\n\n{}\n", render_top(day))); put_top = true; skip = Some("top"); continue; }
+                // A second list of the same name was read with the first: what stands in it is in the first one now.
+                Some(k) if k == "top" && put_top || k == "goals" && put_goals => skip = Some(k),
                 Some("goals") if !put_goals => { out.push_str(&format!("{line}\n\n{}\n", render_goals(day))); put_goals = true; skip = Some("goals"); continue; }
                 _ => {}
             }
@@ -299,7 +379,7 @@ pub fn render_day(existing: &str, title: &str, day: &Day) -> String {
 
 pub(crate) fn day_path(date: &str) -> Result<(PathBuf, NaiveDate), String> {
     // Parsing the date also keeps the path inside today\.
-    let d = NaiveDate::parse_from_str(date, "%Y-%m-%d").map_err(|_| format!("Bad date: {date}"))?;
+    let d = NaiveDate::parse_from_str(date, "%Y-%m-%d").ok().filter(crate::notes::real).ok_or_else(|| format!("Bad date: {date}"))?;
     Ok((root().join("today").join(format!("{}.md", d.format("%Y-%m-%d"))), d))
 }
 
@@ -407,6 +487,19 @@ pub fn append_inbox(text: String) -> Result<String, String> {
     Ok(text.split_whitespace().collect::<Vec<_>>().join(" "))
 }
 
+/// Renames `from` to `to` only when nothing is there: Windows says no otherwise, so nothing is ever replaced.
+pub(crate) fn claim(from: &Path, to: &Path) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    let wide = |p: &Path| {
+        let mut w: Vec<u16> = p.as_os_str().encode_wide().map(|c| if c == u16::from(b'/') { u16::from(b'\\') } else { c }).collect();
+        // Windows takes a path of 260 letters or more only in this form.
+        if w.len() > 240 && w.get(1) == Some(&u16::from(b':')) { w = r"\\?\".encode_utf16().chain(w).collect(); }
+        w.push(0);
+        w
+    };
+    crate::previews::patient(|| if unsafe { windows_sys::Win32::Storage::FileSystem::MoveFileExW(wide(from).as_ptr(), wide(to).as_ptr(), 0) } != 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -448,6 +541,9 @@ mod tests {
         let late = write_whole(&p, |f| { fs::write(&p, "old and a line").unwrap(); f.write_all(b"new").map_err(|e| e.to_string()) });
         assert!(late.unwrap_err().contains("changed meanwhile"));
         assert_eq!(fs::read_to_string(&p).unwrap(), "old and a line");
+        // A sync puts a new time on it and leaves the words: the save goes on.
+        let touched = write_whole(&p, |f| { std::thread::sleep(Duration::from_millis(20)); fs::write(&p, "old and a line").unwrap(); f.write_all(b"newer").map_err(|e| e.to_string()) });
+        assert!(touched.is_ok(), "{touched:?}");
         write_atomic(&p, "new").unwrap();
         assert_eq!(fs::read_to_string(&p).unwrap(), "new");
         assert_eq!(fs::read_dir(&d).unwrap().count(), 1, "no temp file stays");
@@ -568,6 +664,16 @@ mod tests {
     }
 
     #[test]
+    fn a_list_that_stands_twice_does_not_grow_with_each_save() {
+        let two = "# Day\n\n## Top 3\n\n- [ ] One\n\n## Top 3\n\n- [x] Two\n\nBy hand.\n\n## Goals\n\n- Water: 1/8\n\n## Goals\n\n- Read: 1/1\n";
+        let day = parse_day(two);
+        assert_eq!((day.top.len(), day.goals.len()), (2, 2));
+        let new = render_day(two, "x", &day);
+        assert!(parse_day(&new) == day && new.contains("By hand."), "{new}");
+        assert_eq!(render_day(&new, "x", &day), new);
+    }
+
+    #[test]
     fn goals_file() {
         let g = parse_goals("# Daily goals\n\nSome text: here\n- Water: 8\n- **Read**: 1\n- Bad: lots\n- Zero: 0\n");
         assert_eq!(g.iter().map(|g| (g.name.as_str(), g.target)).collect::<Vec<_>>(), vec![("Water", 8), ("Read", 1), ("Zero", 1)]);
@@ -604,6 +710,96 @@ mod tests {
         assert!(day_path("2026-12-17").is_ok());
     }
 
+    fn place(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("life-os-save-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    /// Another program holds the file for longer than a save waits: it says so, nothing changes, and later it works.
+    #[test]
+    fn a_held_file_is_never_wiped() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let p = place("held").join("todo.md");
+        fs::write(&p, "- [ ] old\n").unwrap();
+        let hold = fs::OpenOptions::new().read(true).share_mode(0).open(&p).unwrap();
+        let from = std::time::Instant::now();
+        assert!(read(&p).is_err() && listed::<Vec<String>>(&p).is_err(), "never an empty text");
+        assert!(write_atomic(&p, "new").is_err() && from.elapsed() < Duration::from_secs(5));
+        drop(hold);
+        assert_eq!((read(&p).unwrap().as_str(), fs::read_dir(p.parent().unwrap()).unwrap().count()), ("- [ ] old\n", 1));
+        write_atomic(&p, "new").unwrap();
+        assert_eq!(read(&p).unwrap(), "new");
+    }
+
+    #[test]
+    fn a_folder_or_a_read_only_file_in_the_way_is_said() {
+        let d = place("way");
+        fs::create_dir_all(d.join("a.md/in")).unwrap();
+        assert!(write_atomic(&d.join("a.md"), "x").unwrap_err().contains("A folder has its name"));
+        assert!(d.join("a.md/in").is_dir());
+        let p = d.join("b.md");
+        fs::write(&p, "old").unwrap();
+        let mut may = fs::metadata(&p).unwrap().permissions();
+        may.set_readonly(true);
+        fs::set_permissions(&p, may.clone()).unwrap();
+        // Newer Windows may go over such a file, an older one says no. Never half a file, and the no tells what to do.
+        match write_atomic(&p, "new") { Ok(()) => assert_eq!(read(&p).unwrap(), "new"), Err(e) => assert!(e.contains("read-only") && read(&p).unwrap() == "old", "{e}") }
+        #[allow(clippy::permissions_set_readonly_false)]
+        may.set_readonly(false);
+        let _ = fs::set_permissions(&p, may);
+        assert_eq!(fs::read_dir(&d).unwrap().count(), 2, "no half file stays");
+    }
+
+    /// The other computer's file arrives between the read and the save: the save says no. The same words with a new time are no change.
+    #[test]
+    fn a_file_that_came_after_the_read_stays() {
+        let p = place("between").join("a.md");
+        let other = |t: &str, n: u64| { fs::write(&p, t).unwrap(); fs::File::options().write(true).open(&p).unwrap().set_modified(std::time::SystemTime::now() + Duration::from_secs(n)).unwrap(); };
+        other("one", 1);
+        let _saving = saving();
+        let t = read(&p).unwrap();
+        other("one and more", 2);
+        assert!(write_atomic(&p, &format!("{t} two")).unwrap_err().contains("changed meanwhile"));
+        assert_eq!(read(&p).unwrap(), "one and more");
+        other("one and more", 3);
+        write_atomic(&p, "two").unwrap();
+        read(&p).unwrap();
+        for t in ["three", "four"] { write_atomic(&p, t).unwrap(); }
+        assert_eq!(read(&p).unwrap(), "four");
+    }
+
+    #[test]
+    fn a_folder_that_went_away_is_not_made_anew() {
+        let d = place("gone").join("Life OS");
+        assert!(folder_is_there(&d.join("a.md"), &d).is_ok(), "the first start makes it");
+        fs::create_dir_all(&d).unwrap();
+        assert!(folder_is_there(&d.join("a.md"), &d).is_ok());
+        fs::remove_dir(&d).unwrap();
+        assert!(folder_is_there(&d.join("a.md"), &d).unwrap_err().contains("not there"));
+    }
+
+    /// The window and the background process add to one file at the same time: this test starts itself twice more.
+    #[test]
+    fn two_programs_lose_no_line() {
+        const WHO: &str = "LIFEOS_SAVE_TEST";
+        let add = |p: &Path, who: &str| for n in 0..40 {
+            let _saving = saving();
+            let t = read(p).unwrap();
+            write_atomic(p, &format!("{t}- {who} {n}\n")).unwrap();
+        };
+        if let Some(v) = std::env::var_os(WHO) { let v = v.to_string_lossy().into_owned(); let (who, p) = v.split_once('|').unwrap(); return add(Path::new(p), who); }
+        let p = place("two").join("a.md");
+        let kids: Vec<_> = ["b", "c"].map(|who| std::process::Command::new(std::env::current_exe().unwrap()).args(["--exact", "notes::tests::two_programs_lose_no_line"])
+            .env(WHO, format!("{who}|{}", p.display())).stdout(std::process::Stdio::null()).spawn().unwrap()).into();
+        add(&p, "a");
+        for mut k in kids { assert!(k.wait().unwrap().success()); }
+        let t = read(&p).unwrap();
+        for who in ["a", "b", "c"] { for n in 0..40 { assert!(t.lines().any(|l| l == format!("- {who} {n}")), "{who} {n} is lost"); } }
+        assert_eq!(t.lines().count(), 120);
+    }
+
     #[test]
     fn saves_of_one_file_do_not_share_a_temp_file() {
         let dir = std::env::temp_dir().join(format!("life-os-atomic-{}", std::process::id()));
@@ -613,4 +809,22 @@ mod tests {
         assert!(read(&p).unwrap().starts_with("text "));
         assert_eq!(fs::read_dir(&dir).unwrap().count(), 1, "no temp file stays");
     }
+}
+
+/// For fuzz.rs: what this module does with the text of a file.
+#[cfg(test)]
+pub(crate) fn shake(g: &mut crate::fuzz::Gen, t: &str) {
+    g.run("parse_goals", || drop(parse_goals(t)));
+    let day = g.run("parse_day", || parse_day(t)).unwrap_or_default();
+    let (w, x) = (g.word(), g.word());
+    let again = g.edit("render_day", t, 0, || Ok(render_day(t, "Title", &day)));
+    // The page sends back what it got: the day it reads then must be the same one.
+    if parse_day(&again).top != day.top { g.bad.push(format!("render_day changes the top 3 of {:?}", &t.chars().take(60).collect::<String>())); }
+    g.edit("render_day other", t, day.top.len() + day.goals.len(), || Ok(render_day(t, "Title", &Day { top: vec![Todo { text: w.clone(), done: true }], goals: vec![] })));
+    g.edit("goal_add", t, 0, || goal_add_in(t, &w, u32::MAX));
+    g.edit("goal_set", t, 1, || goal_set_in(t, &x, &w, Some(0)));
+    g.edit("goal_remove", t, 1, || goal_remove_in(t, &x));
+    if let Some(d) = parse_goals(t).first() { g.edit("goal_set own", t, 1, || goal_set_in(t, &d.name, &w, None)); g.edit("goal_remove own", t, 1, || goal_remove_in(t, &d.name)); }
+    g.same("esc", &unesc(&esc(t)), t);
+    g.run("day_path", || drop(day_path(&w)));
 }

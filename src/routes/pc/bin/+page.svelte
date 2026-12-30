@@ -1,6 +1,6 @@
 <!-- PC > Bin: all that was deleted and can still come back, from the Recycle Bin of Windows and from the bin of Life OS, on one long
      page in sections (src-tauri/src/pc/bin.rs, lib/pc/bin-logic.ts). A press opens a thing large, "Put back" takes it to its old place.
-     Nothing is emptied and nothing is started here. What was behind the PIN is one line with a number: its names come only after the
+     "Empty bin" deletes all of both bins for good, after one question. Nothing is started here. What was behind the PIN is one line with a number: its names come only after the
      PIN, and go off the screen in the same moment it locks, as in Photos and Documents. Nothing of it is remembered or written down.
      A paired phone has what it always had, the bin of Life OS without pictures.
      Goals, projects, trips, lists and notes that were put away stand behind one line on top, only when there are some. -->
@@ -18,18 +18,18 @@
   import { room } from "$lib/pc/activity-logic";
   import { privateLock } from "$lib/media/library";
   import { portal } from "$lib/media/portal";
+  import Pop from "$lib/pc/Pop.svelte";
   import Away from "$lib/mind/Away.svelte";
   import BinIcon from "$lib/pc/BinIcon.svelte";
   import BinLook from "$lib/pc/BinLook.svelte";
   import BinPic from "$lib/pc/BinPic.svelte";
   import BinSecret from "$lib/pc/BinSecret.svelte";
   import BinWall from "$lib/pc/BinWall.svelte";
-  import { ofApp, ofWindows, openWindowsBin, putBack, restore, secrets } from "$lib/pc/bin";
-  import { AT_ONCE, backLine, chunks, find, formatOf, halves, kindOf, leftOf, many, nearOf, ofLife, sections, titleOf, whenOf, wordsOf, type Back, type Order, type Sec, type Thing } from "$lib/pc/bin-logic";
+  import { ofApp, ofWindows, emptyBins, putBack, restore, secrets } from "$lib/pc/bin";
+  import { AT_ONCE, backLine, chunks, emptyAsk, emptyLine, find, formatOf, halves, kindOf, leftOf, many, nearOf, ofLife, sections, titleOf, whenOf, wordsOf, type Back, type Sec, type Thing } from "$lib/pc/bin-logic";
   import { onPhone, phone } from "$lib/phone";
   import { remember, sameOr } from "$lib/remember";
   import Seek from "$lib/settings/Seek.svelte";
-  import Segmented from "$lib/settings/Segmented.svelte";
   import { closes } from "$lib/shell/first.svelte";
   import { beforeOut } from "$lib/shell/split.svelte";
   import { here, shows } from "$lib/shell/keep.svelte";
@@ -37,16 +37,17 @@
   import { atOnce } from "$lib/ui/glides";
   import { lift } from "$lib/ui/pop";
   import Problem from "$lib/ui/Problem.svelte";
-  import { undo } from "$lib/undo.svelte";
+  import { dismiss, undo } from "$lib/undo.svelte";
 
   const web = onPhone(), mine = here();
   // ---- What is in the two bins, without the private things ----
-  type Kept = { windows: Thing[]; life: Thing[]; stamp: string; count: number; by: Order };
-  const kept: Partial<Kept> = remember("pc.bin", (): Kept => ({ windows, life, stamp, count, by }));
+  type Kept = { windows: Thing[]; life: Thing[]; stamp: string; count: number };
+  const kept: Partial<Kept> = remember("pc.bin", (): Kept => ({ windows, life, stamp, count }));
   let windows = $state.raw<Thing[]>(kept.windows ?? []), life = $state.raw<Thing[]>(kept.life ?? []), stamp = kept.stamp ?? "";
   let ready = $state(!!kept.life), problem = $state(""), odd = $state(0), failed = $state.raw<string[]>([]), now = $state(Date.now());
   let count = $state(kept.count ?? 0); // the private things: only so many
-  let by = $state<Order>(kept.by ?? "new"), q = $state("");
+  let unread = $state(false); // a bin that did not let us in: emptying takes that one too
+  let q = $state("");
   let wall = $state<ReturnType<typeof BinWall>>();
 
   let asked = 0; // only the newest answer counts
@@ -61,6 +62,7 @@
     if (w.status === "fulfilled") { if (w.value) { if (w.value.things) windows = w.value.things; ({ stamp, odd, failed } = w.value); count = w.value.shut; } }
     else bad.push(`The Windows bin cannot be read now. ${w.reason}`);
     problem = bad.join(" ");
+    unread = !!bad.length || !!failed.length;
     ready = true;
     await tick();
     stays?.();
@@ -110,7 +112,7 @@
       document.addEventListener("visibilitychange", off);
       const told = getCurrentWindow().listen("private-lock", leave); // made small, the idle screen, Win+L, sleep: it is locked already
       // A change of the page with no navigation: the window is marked first, and the page fades from the next frame on.
-      const swaps = new MutationObserver(() => { if (open) shut(); });
+      const swaps = new MutationObserver(() => { if (document.documentElement.dataset.vt !== undefined && open) shut(); });
       swaps.observe(document.documentElement, { attributeFilter: ["data-vt"] });
       const other = () => { if (open) shut(); }; // Photos or Documents in the other half lock all three
       window.addEventListener("private-lock", other);
@@ -123,12 +125,12 @@
   const all = $derived([...life, ...windows]);
   const words = $derived(wordsOf(all)), hidden = $derived(wordsOf(secret));
   const stay = (l: Thing[]) => (going.size ? l.filter((t) => !going.has(t.key)) : l);
-  const secs = $derived(sections(stay(find(all, words, q)), by, !web, stay(find(secret, hidden, q))));
+  const secs = $derived(sections(stay(find(all, words, q)), !web, stay(find(secret, hidden, q))));
   const flat = $derived(secs.flatMap((s) => s.items));
   const total = $derived(stay(all)), size = $derived(total.reduce((n, t) => n + t.size, 0));
   const byKey = $derived(new Map([...all, ...secret].map((t) => [t.key, t])));
   const shutKeys = $derived(new Set(secret.map((t) => t.key)));
-  let reading = $state(""), bar = $state<HTMLElement>(); // the section that is being read, and the row with their names
+  let reading = $state(""), bar = $state<HTMLElement>(), row = $state<HTMLElement>(); // the section that is being read, their names, and the row that stands
 
   // A row of names that is longer than the screen keeps the one being read in sight.
   $effect(() => {
@@ -228,7 +230,28 @@
     (key ? tileOf(key) : null)?.focus({ preventScroll: true });
   }
 
-  const viaWindows = () => openWindowsBin().catch((e) => (problem = `The Windows bin did not open. ${e}`));
+  // ---- Emptying ----
+  let asks = $state(false), emptying = $state(false), broom = $state<HTMLElement>(), title = $state<HTMLElement>();
+  const ask = $derived(emptyAsk(all.length + odd, all.reduce((n, t) => n + t.size, 0), count, unread));
+  /** All of both bins, whatever section or word is on the screen. */
+  async function empty() {
+    asks = false;
+    if (emptying || way) return;
+    emptying = true;
+    dismiss(); // what its Undo would bring back goes too
+    look = said = problem = ""; clear();
+    try {
+      const { left, failed } = await emptyBins();
+      asked++; // an answer on its way has them still
+      windows = life = secret = []; count = 0; stamp = ""; q = "";
+      await load();
+      if (open) await loadSecret();
+      if (!failed.length) say(emptyLine(left), left ? "left" : "");
+    } catch (e) { problem = `The bin was not emptied. ${e}`; }
+    emptying = false;
+    await tick();
+    if (document.activeElement === document.body) (broom ?? title)?.focus({ preventScroll: true }); // the button is gone with the things
+  }
   const word = $derived(q.trim());
   const notAll = $derived(!!failed.length || !!odd || !!problem); // not all of it could be read: then it is not called empty
   function clearWord() { q = ""; document.querySelector<HTMLInputElement>(".does input")?.focus(); }
@@ -244,16 +267,13 @@
 
 <header class="page-head">
   <div>
-    <h1 class="page-title rise" style="--d: 40ms">{ready && total.length ? many(total.length) : "Bin"}</h1>
+    <h1 class="page-title rise" tabindex="-1" bind:this={title} style="--d: 40ms">{ready && total.length ? many(total.length) : "Bin"}</h1>
     <p class="page-sub rise" style="--d: 70ms">
-      {#if ready}{total.length ? `${room(size)}.` : notAll ? "Nothing that can be read now." : count ? "Only private things are in it." : ""}
-        {#if !web && (total.length || count || odd)}<button class="link" onclick={viaWindows}>Empty it in Windows.</button>{/if}
-      {:else}Reading the bin{/if}
+      {#if ready}{total.length ? `${room(size)}.` : notAll ? "Nothing that can be read now." : count ? "Only private things are in it." : ""}{:else}Reading the bin{/if}
     </p>
   </div>
   {#if total.length || q || open}<div class="does">
     <Seek bind:q hint="Find in the bin" label="Search the bin" marks={!!secs.length} />
-    <Segmented label="Order" options={[{ v: "new", label: "Newest" }, { v: "size", label: "Largest" }, { v: "name", label: "Name" }]} value={by} onchange={(v) => { move(); by = v; }} />
   </div>{/if}
   {#if !ready || total.length || count}<HeadArt name="empty/bin" />{/if}
 </header>
@@ -262,7 +282,7 @@
 {#if (problem || failed.length) && ready}<p class="again"><button class="btn sm" onclick={again}>Try again</button></p>{/if}
 
 {#if count || open}<BinSecret bind:this={door} {count} {open} onopen={opened} onlock={shut} />{/if}
-<div class="put"><Away words={[]} onback={(s) => say(`${s.title} is back with your ${s.kind.toLowerCase()}s.`)} onerror={(e) => (problem = String(e))} /></div>
+<div class="put"><Away words={[]} onback={(s) => say(`${s.title} is back with your ${s.kind === "Goal" ? "project" : s.kind.toLowerCase()}s.`)} onerror={(e) => (problem = String(e))} /></div>
 
 {#snippet head(s: Sec)}
   <h2 class="media-h" class:picking id="bin-{s.id}" tabindex="-1"><span class="t">{s.title}</span><span class="n">{many(s.items.length)}{s.size ? `, ${room(s.size)}` : ""}</span>
@@ -298,19 +318,22 @@
 {/snippet}
 
 {#if ready}
-  {#if secs.length > 1}
-    <nav class="jump nobar pane selfglass" aria-label="Sections" bind:this={bar} use:strip>
+  {@const any = !web && !!(total.length || count || odd)}
+  {#if secs.length > 1 || any}<div class="kinds" bind:this={row} use:strip={".jump, .empty"}>
+    {#if secs.length > 1}<nav class="jump nobar pane selfglass" aria-label="Sections" bind:this={bar}>
       {#each secs as s (s.id)}<button aria-current={reading === s.id ? "true" : undefined} onclick={() => goTo(s.id)}>{s.id === "apps" ? "Apps" : s.title}<span>{s.items.length.toLocaleString("en-GB")}</span></button>{/each}
-    </nav>
-  {/if}
+    </nav>{/if}
+    {#if any}<button class="btn pri empty" bind:this={broom} aria-haspopup="dialog" aria-expanded={asks} disabled={emptying || !!way} onclick={() => (asks = !asks)}>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.500 7.200Q12 6.500 19.500 7.200M9.300 6.800Q9.200 3.900 12 3.900Q14.800 3.900 14.700 6.800M6.200 7.300L7.200 18.200C7.300 19.700 8.200 20.500 9.700 20.500L14.300 20.500C15.800 20.500 16.700 19.700 16.800 18.200L17.800 7.300M10.200 11L10.500 16.500M13.800 11L13.500 16.500" /></svg>{emptying ? "Emptying…" : "Empty bin"}</button>{/if}
+  </div>{/if}
   {#if secs.length}
-    <div class="things rise" class:foot={picking} style="--d: 100ms" data-tell="All that you deleted, in sections; press one to see it large." data-real={web ? undefined : "Put back is real."} use:holdSelect={{ armed: () => picking, begin, from: ".chk" }}>
-      <BinWall bind:this={wall} bind:at={reading} {bar} {secs} {glide} {head} {cell} />
+    <div class="things rise" class:foot={picking} style="--d: 100ms" use:holdSelect={{ armed: () => picking, begin, from: ".chk" }}>
+      <BinWall bind:this={wall} bind:at={reading} bar={row} {secs} {glide} {head} {cell} />
     </div>
   {:else if word}
     <div class="none"><Art name="empty/search" width={150} /><p>Nothing in the bin matches “{word}”.</p><button class="btn sm" onclick={clearWord}>Clear search</button></div>
   {:else if !notAll && !count}
-    <div class="none" data-tell="What you delete stands here, until the bin is emptied."><Art name="empty/bin" width={190} /><p>The bin is empty. What you delete stands here, and one press puts it back.</p></div>
+    <div class="none"><Art name="empty/bin" width={190} /><p>The bin is empty. What you delete stands here, and one press puts it back.</p></div>
   {/if}
   {#if odd}<p class="rest">{many(odd, "more thing")} in the Windows bin cannot be read here. Windows may still show {odd === 1 ? "it" : "them"}.</p>{/if}
 {:else}
@@ -329,18 +352,27 @@
 {/if}
 <div class="says" class:high={picking || !!way || !!undo.key} role="status" use:portal>{#if said}<p class="float" class:sore in:lift out:leave>{said}{#if sore}<button class="btn sm" onclick={() => { said = ""; focusOn(sore); }}>Close</button>{/if}</p>{/if}</div>
 
+{#if asks && broom}
+  <Pop at={broom} label={ask[0]} question onclose={() => (asks = false)}>
+    <p><b>{ask[0]}</b><br />{ask[1]}</p>
+    <div class="two"><button class="btn" data-first onclick={() => { asks = false; broom?.focus({ preventScroll: true }); }}>Keep them</button><button class="btn pri" onclick={empty}>Empty bin</button></div>
+  </Pop>
+{/if}
+
 {#if at >= 0}<BinLook list={flat} {at} {web} onstep={(n) => (look = flat[n].key)} onback={(t) => back([t])} onclose={closeLook} back={() => tileOf(look || last)} />{/if}
 
 <style>
   .does { display: flex; align-items: center; justify-content: flex-end; gap: 10px 16px; }
-  .link { position: relative; padding: 0; text-align: start; font-weight: 650; color: var(--accent); }
-  .link, .open { text-shadow: inherit; } /* a button drops the patch of page colour that bare words have on a wallpaper */
-  .link::before { content: ""; position: absolute; inset: -12px -4px; }
+  .open { text-shadow: inherit; } /* a button drops the patch of page colour that bare words have on a wallpaper */
   .put { margin: -8px 0 14px; }
   .again { margin: -4px 0 12px; }
 
   /* The names of the sections stay in reach while the page goes by under them. */
-  .jump { position: sticky; top: calc(var(--top) + 4px); z-index: 4; display: flex; gap: 2px; width: fit-content; max-width: 100%; margin: 0 0 18px -6px; padding: 4px; overflow: auto hidden; border-radius: 999px; background: var(--glass-solid); border: 1px solid var(--glass-edge); box-shadow: var(--shadow), var(--glass-shine); }
+  .kinds { position: sticky; top: calc(var(--top) + 4px); z-index: 4; display: flex; align-items: center; gap: 12px; width: fit-content; max-width: 100%; margin: 0 0 18px -6px; }
+  :global(html[data-bg="pic"]) .kinds { margin-left: 0; } /* what is under it has edges there */
+  .empty { flex: none; min-width: 214px; /* room for "Emptying…" */ min-height: 54px; padding: 8px 26px; gap: 10px; font-size: 18px; font-weight: 700; }
+  .empty svg { width: 24px; height: 24px; }
+  .jump { display: flex; gap: 2px; min-width: 0; padding: 4px; overflow: auto hidden; border-radius: 999px; background: var(--glass-solid); border: 1px solid var(--glass-edge); box-shadow: var(--shadow), var(--glass-shine); }
   .jump button { flex: none; min-height: 34px; padding: 0 13px; border-radius: 999px; font-size: 14px; font-weight: 600; color: var(--ink-soft); white-space: nowrap; transition: color 150ms var(--ease-out), background-color 150ms var(--ease-out); }
   .jump button[aria-current] { color: var(--ink); background: var(--hover); }
   .jump span { margin-left: 6px; font-weight: 400; color: var(--ink-soft); font-variant-numeric: tabular-nums; }
@@ -382,6 +414,7 @@
 
   .row .open { display: flex; align-items: center; gap: 14px; padding: 6px 90px 6px 8px; }
   .row .tx { flex: 1; }
+  :global(html[data-bg="pic"]) .row { border-radius: 16px; background: color-mix(in oklab, var(--card) 80%, transparent); } /* the same patch as under a picture */
   .row.on .open { background: var(--accent-tint); }
   .row .back { right: 8px; top: calc(50% - 20px); }
   .row .chk { top: calc(50% - 14px); right: 52px; border-color: color-mix(in srgb, var(--ink) 45%, transparent); background: none; }
@@ -429,9 +462,8 @@
     .tile .tx { padding-right: 0; }
     .tile .back { top: 0; right: 0; bottom: auto; color: #fff; }
     .tile .back::before { content: ""; position: absolute; z-index: -1; inset: 5px; border-radius: 50%; background: rgb(18 8 10 / 0.55); }
-    .does :global(.seg) { width: 100%; }
-    .link::before { inset: -14px -4px; }
-    .jump { margin: 0 0 14px; }
+    .kinds { margin: 0 0 14px; }
+    .empty { min-width: 178px; padding: 8px 18px; font-size: 16px; }
     .jump button { min-height: 44px; }
     h2.picking .n { display: none; } /* "Select all" needs the room */
     .back { width: 44px; height: 44px; }

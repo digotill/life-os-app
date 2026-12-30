@@ -46,8 +46,17 @@ pub struct Proc {
 #[serde(rename_all = "lowercase")]
 pub enum Kind { App, Windows, Life, Other }
 
+impl Row {
+    fn empty(kind: Kind) -> Row {
+        Row { real: false, key: String::new(), app: None, icon: None, from: vec![], name: String::new(), kind, part: "", tool: false, cpu: 0.0, mem: 0, disk: 0, gpu: 0.0, count: 0, end: false, kill: false, admin: false, asked: None, ends: 0, window: false, ids: vec![], paths: vec![] }
+    }
+}
+
 #[derive(Clone, Debug, Serialize)]
 pub struct Row {
+    /// A real app: the page shows no other row.
+    #[serde(skip)]
+    pub real: bool,
     /// The same in each answer, and what the page sends back to end it.
     pub key: String,
     /// Its row on the Apps page.
@@ -71,6 +80,10 @@ pub struct Row {
     pub count: usize,
     /// It has a button: `rows` says whether it may be ended at all, and `offer` whether there is a window to ask.
     pub end: bool,
+    /// It may be ended at once, after a question: it has no window to ask, or it is a tool with work that no window shows.
+    pub kill: bool,
+    /// The same, but Windows wants an administrator for it.
+    pub admin: bool,
     /// It was asked to close so many ms ago, and still runs.
     pub asked: Option<u64>,
     /// So many of its processes were there when it was asked: these end when it is forced.
@@ -79,6 +92,9 @@ pub struct Row {
     pub window: bool,
     #[serde(skip)]
     pub ids: Vec<Id>,
+    /// The program of each of `ids`.
+    #[serde(skip)]
+    pub paths: Vec<String>,
 }
 
 /// Where things are on this computer.
@@ -156,6 +172,15 @@ pub fn may_end(p: &Proc, app: Option<&Entry>, at: &Place) -> bool {
         && at.only.as_ref().is_none_or(|o| within(&p.path, o))
 }
 
+/// May it be ended after a question, with the rights that takes? All but Windows, its security, the drivers, the Explorer and Life OS, which has a way
+/// of its own out. The rights are looked at apart (`Row::part`).
+pub fn may_kill(p: &Proc, app: Option<&Entry>, at: &Place) -> bool {
+    p.id.0 > 4 && p.id.1 != 0 && !at.windows.is_empty() && !at.life.is_empty()
+        && p.path.get(1..3) == Some(r":\") && !p.path.contains(r"\..\") && !shell(p) && !windows(p, app.is_some(), at) && !life(p, at)
+        && !has(&p.path, KEEPS_WATCH) && app.is_none_or(|a| !has(&a.name, KEEPS_WATCH) && !has(&a.publisher, KEEPS_WATCH))
+        && at.only.as_ref().is_none_or(|o| within(&p.path, o))
+}
+
 /// Which row a process belongs to: its key, its name, its app, and what kind it is.
 struct Home<'a> { key: String, name: String, app: Option<&'a Entry>, kind: Kind }
 
@@ -203,8 +228,12 @@ pub fn rows<'a>(procs: &[Proc], find: &dyn Fn(&str) -> Option<&'a Entry>, at: &P
         let key = if part.is_empty() { h.key } else { format!("{} ({part})", h.key) };
         // Nor what runs in a tool. What the Explorer or Life OS opened is an app again, whatever started those two.
         let end = h.kind == Kind::App && may_end(p, h.app, at) && !above(p, &by).take_while(|q| !shell(q) && !life(q, at)).any(|q| tool(q, find(&q.path)));
+        let kill = matches!(h.kind, Kind::App | Kind::Other) && may_kill(p, h.app, at);
         let i = *place.entry(key.clone()).or_insert_with(|| {
-            out.push(Row { key, app: h.app.map(|a| a.id.clone()), icon: None, from: source(h.kind, &h.name, at), name: h.name, kind: h.kind, part, tool: h.app.is_some_and(|a| a.tool), cpu: 0.0, mem: 0, disk: 0, gpu: 0.0, count: 0, end, asked: None, ends: 0, window: false, ids: vec![] });
+            let linux = key == "linux";
+            let keeps = [Some(h.name.as_str()), h.app.map(|a| a.publisher.as_str())].into_iter().flatten().any(|t| has(t, KEEPS_WATCH));
+            let real = h.kind == Kind::Life || linux || h.kind == Kind::App && part != "service" && !keeps;
+            out.push(Row { real, key, app: h.app.map(|a| a.id.clone()), icon: None, from: source(h.kind, &h.name, at), name: h.name, kind: h.kind, part, tool: h.app.is_some_and(|a| a.tool), cpu: 0.0, mem: 0, disk: 0, gpu: 0.0, count: 0, end, kill: kill && part.is_empty(), admin: kill && !part.is_empty(), asked: None, ends: 0, window: false, ids: vec![], paths: vec![] });
             out.len() - 1
         });
         let r = &mut out[i];
@@ -214,14 +243,50 @@ pub fn rows<'a>(procs: &[Proc], find: &dyn Fn(&str) -> Option<&'a Entry>, at: &P
         r.gpu += p.gpu;
         r.count += 1;
         r.end &= end;
+        r.kill &= kill;
+        r.admin &= kill;
         if matches!(h.kind, Kind::App | Kind::Other) && !p.path.is_empty() && !p.name.eq_ignore_ascii_case(WEBVIEW) && !r.from.contains(&p.path) && (r.from.len() < 6 || p.window) {
             if p.window && !r.window { r.from.insert(0, p.path.clone()) } else { r.from.push(p.path.clone()) }
         }
         r.window |= p.window;
+        r.real |= p.window && h.kind != Kind::Windows; // what no list knows, or keeps watch, is an app once it has a window
         r.ids.push(p.id);
+        r.paths.push(p.path.clone());
     }
     out
 }
+
+/// What Windows is made of now, one row for each of its programs.
+pub fn parts<'a>(procs: &[Proc], find: &dyn Fn(&str) -> Option<&'a Entry>, at: &Place, called: &dyn Fn(&str) -> String) -> Vec<Row> {
+    let by: HashMap<u32, &Proc> = procs.iter().map(|p| (p.id.0, p)).collect();
+    let mut all: HashMap<String, Row> = HashMap::new();
+    for p in procs.iter().filter(|p| p.id.0 != 0 && home(p, &by, find, at, called, 0).kind == Kind::Windows) {
+        let name = if p.path.is_empty() || p.name.eq_ignore_ascii_case(WEBVIEW) { p.name.trim_end_matches(".exe").to_string() } else { called(&p.path) };
+        let r = all.entry(name.to_lowercase()).or_insert_with(|| Row { key: format!("w:{}", name.to_lowercase()), name, ..Row::empty(Kind::Windows) });
+        (r.cpu, r.mem, r.disk, r.gpu, r.count) = (r.cpu + p.cpu, r.mem + p.mem, r.disk + p.disk, r.gpu + p.gpu, r.count + 1);
+    }
+    all.into_values().filter(|r| !small(r) || r.mem >= 5 * MB).collect()
+}
+
+/// Who uses how much, in three parts: the apps on the page, Windows, and all that runs behind them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+pub struct Sum { pub cpu: f64, pub mem: u64, pub disk: u64, pub gpu: f64, pub count: usize }
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+pub struct Sums { pub apps: Sum, pub windows: Sum, pub back: Sum }
+
+/// `used`: all the memory that is taken. What no program says is its own, such as the drivers, counts to Windows.
+pub fn sums(rows: &[Row], used: u64) -> Sums {
+    let mut s = Sums::default();
+    for r in rows {
+        let to = if r.kind == Kind::Windows { &mut s.windows } else if r.real { &mut s.apps } else { &mut s.back };
+        *to = Sum { cpu: to.cpu + r.cpu, mem: to.mem + r.mem, disk: to.disk + r.disk, gpu: to.gpu + r.gpu, count: to.count + r.count };
+    }
+    s.windows.mem = s.windows.mem.max(used.saturating_sub(s.apps.mem + s.back.mem));
+    s
+}
+
+/// What runs behind the apps: services, helpers and drivers.
+pub fn back(rows: &[Row]) -> Vec<Row> { rows.iter().filter(|r| !r.real && r.kind != Kind::Windows && (r.mem >= 2 * MB || !small(r))).cloned().collect() }
 
 /// Gives each row its button. Only an app with a window can be asked to close. One that was asked and still runs keeps the button, also
 /// when it closed no more than its window. `asked`: how many ms ago, and what was in the row then.
@@ -236,15 +301,16 @@ pub fn offer<'a>(rows: &mut [Row], asked: impl Fn(&str) -> Option<(u64, &'a [Id]
 const MB: u64 = 1 << 20;
 
 /// Too small to be worth a look.
-pub fn small(r: &Row) -> bool { r.cpu < 1.0 && r.gpu < 1.0 && r.mem < 150 * MB && r.disk < MB }
+pub fn small(r: &Row) -> bool { r.cpu < 1.0 && r.gpu < 1.0 && r.mem < 50 * MB && r.disk < MB }
 
-/// The rows the page can need: the first of each way to sort, those that were asked to close, and Windows. The page shows eight.
+/// The rows the page can need: the first real apps of each way to sort, and those that were asked to close. Windows with its
+/// services, drivers and what only runs in the background is not among them: `parts` and `back` have those.
 pub fn top(mut all: Vec<Row>) -> Vec<Row> {
-    const EACH: usize = 12;
-    let mut keep: Vec<bool> = all.iter().map(|r| r.kind == Kind::Windows || r.asked.is_some()).collect();
+    const EACH: usize = 40;
+    let mut keep: Vec<bool> = all.iter().map(|r| r.asked.is_some()).collect();
     let ways: [fn(&Row) -> f64; 4] = [|r| r.mem as f64, |r| r.cpu, |r| r.disk as f64, |r| r.gpu];
     for way in ways {
-        let mut order: Vec<usize> = (0..all.len()).filter(|&i| all[i].kind != Kind::Windows && !small(&all[i])).collect();
+        let mut order: Vec<usize> = (0..all.len()).filter(|&i| all[i].real && !small(&all[i])).collect();
         order.sort_by(|&a, &b| way(&all[b]).total_cmp(&way(&all[a])).then(all[b].mem.cmp(&all[a].mem)));
         for i in order.into_iter().take(EACH) { keep[i] = true; }
     }
@@ -276,11 +342,25 @@ pub fn graphics(used: &[(String, f64)]) -> (f64, HashMap<u32, f64>) {
 /// The same process again, not another one that got its number: by number and start.
 pub fn same(asked: &[Id], now: &[Proc]) -> Vec<Id> { asked.iter().filter(|id| now.iter().any(|p| p.id == **id)).copied().collect() }
 
-/// A name of a chip without its signs: "AMD Ryzen 7 8845HS w/ Radeon 780M Graphics" is "AMD Ryzen 7 8845HS".
+/// A name of a chip without its signs: "AMD Ryzen 7 7840U w/ Radeon 780M Graphics" is "AMD Ryzen 7 7840U".
 pub fn chip(name: &str) -> String {
     let plain = ["(R)", "(TM)", "(r)", "(tm)", "®", "™"].iter().fold(name.to_string(), |n, s| n.replace(s, ""));
     let cut = [" w/ ", " with ", " @ ", " CPU"].iter().filter_map(|s| plain.find(s)).min().unwrap_or(plain.len());
     plain[..cut].split_whitespace().filter(|w| !w.ends_with("-Core") && *w != "Processor").collect::<Vec<_>>().join(" ")
+}
+
+/// The warmest place Windows names, in degrees. It counts in tenths of a kelvin. What no laptop can have is no answer.
+pub fn warmest(all: &[(String, f64)]) -> Option<f64> {
+    all.iter().map(|(_, v)| v / 10.0 - 273.15).filter(|t| (1.0..=120.0).contains(t)).reduce(f64::max)
+}
+
+/// Some laptops give one made-up temperature for ever. It counts only once it was seen to change.
+pub struct Heat { pub first: Option<f64>, pub moved: bool }
+impl Heat {
+    pub fn moves(&mut self, t: f64) -> bool {
+        self.moved |= *self.first.get_or_insert(t) != t;
+        self.moved
+    }
 }
 
 #[cfg(test)]
@@ -313,6 +393,18 @@ mod tests {
     fn named(p: &str) -> String { p.rsplit('\\').next().unwrap().trim_end_matches(".exe").to_string() }
     fn all(procs: &[Proc]) -> Vec<Row> { let l = apps(); rows(procs, &|p| row_of(p, &l), &at(), &named) }
     fn keys(r: &[Row]) -> Vec<&str> { r.iter().map(|r| r.key.as_str()).collect() }
+
+    #[test]
+    fn a_temperature_counts_once_it_moves() {
+        let zone = |v: f64| (r"\_TZ.TZ01".to_string(), v);
+        assert_eq!(warmest(&[zone(0.0)]), None);
+        assert_eq!(warmest(&[]), None);
+        let t = warmest(&[zone(3010.0), zone(3262.0), zone(0.0)]).unwrap();
+        assert!((t - 53.05).abs() < 0.01, "{t}");
+        let mut h = Heat { first: None, moved: false };
+        assert!(!h.moves(27.85) && !h.moves(27.85));
+        assert!(h.moves(28.05) && h.moves(27.85));
+    }
 
     #[test]
     fn each_row_knows_where_its_icon_can_come_from() {
@@ -461,12 +553,60 @@ mod tests {
 
     #[test]
     fn only_the_large_rows_go_to_the_page() {
-        let row = |key: &str, cpu: f64, mb: u64, disk: u64, gpu: f64| Row { key: key.into(), app: None, icon: None, from: vec![], name: key.into(), kind: if key == "windows" { Kind::Windows } else { Kind::App }, part: "", tool: false, cpu, mem: mb * MB, disk, gpu, count: 1, end: true, asked: None, ends: 0, window: true, ids: vec![] };
-        let mut all = vec![row("quiet", 0.9, 149, 0, 0.9), row("windows", 0.1, 10, 0, 0.0), row("cpu", 1.0, 1, 0, 0.0), row("gpu", 0.0, 1, 0, 40.0), row("disk", 0.0, 1, 2 * MB, 0.0), row("closing", 0.0, 1, 0, 0.0)];
+        let row = |key: &str, cpu: f64, mb: u64, disk: u64, gpu: f64| Row { real: key != "service", key: key.into(), name: key.into(), cpu, mem: mb * MB, disk, gpu, count: 1, end: true, window: true, ..Row::empty(Kind::App) };
+        let mut all = vec![row("quiet", 0.9, 49, 0, 0.9), row("service", 9.0, 900, 0, 0.0), row("cpu", 1.0, 1, 0, 0.0), row("gpu", 0.0, 1, 0, 40.0), row("disk", 0.0, 1, 2 * MB, 0.0), row("closing", 0.0, 1, 0, 0.0)];
         all[5].asked = Some(10);
-        assert_eq!(keys(&top(all)), ["windows", "cpu", "gpu", "disk", "closing"]);
+        assert_eq!(keys(&top(all)), ["cpu", "gpu", "disk", "closing"]);
         let many = top((0..60).map(|i| row(&i.to_string(), 0.0, 200 + i, 0, 0.0)).collect());
-        assert_eq!((many.len(), many[0].key.as_str()), (12, "48")); // the largest twelve
+        assert_eq!((many.len(), many[0].key.as_str()), (40, "20")); // the largest forty
+    }
+
+    #[test]
+    fn only_real_apps_are_shown() {
+        let hide = |mut p: Proc| { p.window = false; p };
+        let mut service = hide(proc(40, 4, r"C:\Games\Library\bin\libraryservice.exe"));
+        service.session = 0;
+        let mut l = apps();
+        let mut sound = app("m64:Snd", "Realtek Audio Console", r"C:\Program Files\Snd");
+        sound.publisher = "Realtek".into();
+        l.push(sound);
+        let shown = |procs: &[Proc]| top(rows(&procs.iter().cloned().map(|mut p| { p.mem = 500 * MB; p }).collect::<Vec<_>>(), &|p| row_of(p, &l), &at(), &named)).into_iter().map(|r| r.key).collect::<Vec<_>>();
+        let (plain, snd) = (r"C:\Tools\Plain\plain.exe", r"C:\Program Files\Snd\snd.exe");
+        assert_eq!(shown(&[proc(20, 4, r"C:\Windows\System32\svchost.exe"), service, hide(proc(41, 4, plain)), hide(proc(42, 4, snd)), hide(proc(43, 4, WEB))]), ["m64:Web"]); // an app may work without a window
+        assert_eq!(shown(&[proc(41, 4, plain), proc(42, 4, snd)]), ["x:plain", "m64:Snd"]);
+    }
+
+    #[test]
+    fn all_but_windows_its_guards_and_drivers_can_be_ended_after_a_question() {
+        let hide = |mut p: Proc| { p.window = false; p };
+        let mut service = hide(proc(40, 4, r"C:\Games\Library\bin\libraryservice.exe"));
+        (service.session, service.who) = (0, Who::Unknown);
+        let mut admin = proc(41, 4, r"C:\Program Files\Webby\up.exe");
+        admin.who = Who::Admin;
+        let got = all(&[
+            hide(proc(30, 9, r"C:\Users\test\AppData\Local\Chatter\chat.exe")), service, admin, proc(31, 9, r"C:\Program Files\Cutter\cutter.exe"), hide(proc(32, 9, r"C:\Tools\Plain\plain.exe")),
+            proc(33, 9, r"C:\Windows\System32\notepad.exe"), proc(34, 9, r"C:\Windows\explorer.exe"), hide(proc(35, 9, r"C:\Program Files\NVIDIA Corporation\x.exe")), proc(36, 9, LIFE), proc(37, 9, r"\\server\share\x.exe"),
+        ]);
+        let of = |key: &str| got.iter().find(|r| r.key == key).map(|r| (r.kill, r.admin)).unwrap_or_else(|| panic!("{key} in {:?}", keys(&got)));
+        assert_eq!([of("u:Chat"), of("t:cut"), of("x:plain")], [(true, false); 3], "no window, a tool, and one that no list knows");
+        assert_eq!([of("m64:Lib (service)"), of("m64:Web (admin)")], [(false, true); 2], "Windows wants an administrator");
+        assert!(got.iter().filter(|r| ["windows", "life"].contains(&r.key.as_str()) || r.from.iter().any(|f| f.contains("NVIDIA") || f.starts_with(r"\\"))).all(|r| !r.kill && !r.admin));
+        assert!(got.iter().find(|r| r.key == "m64:Web (admin)").unwrap().real, "an app with admin rights is an app all the same");
+    }
+
+    #[test]
+    fn the_whole_is_apps_windows_and_the_rest() {
+        let mut service = proc(40, 4, r"C:\Games\Library\bin\libraryservice.exe");
+        (service.session, service.window) = (0, false);
+        let procs = [proc(1, 9, WEB), service, proc(20, 4, r"C:\Windows\System32\svchost.exe"), proc(21, 4, r"C:\Windows\System32\svchost.exe"), proc(22, 4, r"C:\Windows\explorer.exe")];
+        let (r, l) = (all(&procs), apps());
+        let s = sums(&r, 1000 * MB);
+        assert_eq!((s.apps.mem, s.back.mem, s.windows.mem, s.windows.count), (100 * MB, 100 * MB, 800 * MB, 3), "what no program has is Windows'");
+        assert_eq!(sums(&r, 0).windows.mem, 300 * MB);
+        assert_eq!(keys(&back(&r)), ["m64:Lib (service)"]);
+        let mut p = parts(&procs, &|p| row_of(p, &l), &at(), &named);
+        p.sort_by(|a, b| a.key.cmp(&b.key));
+        assert_eq!(p.iter().map(|r| (r.name.as_str(), r.count, r.kill || r.end || r.admin)).collect::<Vec<_>>(), [("explorer", 1, false), ("svchost", 2, false)]);
     }
 
     #[test]
@@ -484,7 +624,7 @@ mod tests {
 
     #[test]
     fn a_chip_has_a_short_name() {
-        assert_eq!(chip("AMD Ryzen 7 8845HS w/ Radeon 780M Graphics     "), "AMD Ryzen 7 8845HS");
+        assert_eq!(chip("AMD Ryzen 7 7840U w/ Radeon 780M Graphics     "), "AMD Ryzen 7 7840U");
         assert_eq!(chip("Intel(R) Core(TM) i7-9750H CPU @ 2.60GHz"), "Intel Core i7-9750H");
         assert_eq!(chip("AMD Radeon(TM) 780M"), "AMD Radeon 780M");
         assert_eq!(chip("AMD Ryzen 5 5600X 6-Core Processor"), "AMD Ryzen 5 5600X");

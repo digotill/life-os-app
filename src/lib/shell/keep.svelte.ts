@@ -8,7 +8,7 @@
 // A page behind the PIN is never kept (`shut` in nav.ts, `never` below).
 import { dropTip } from "$lib/viz/tip";
 import { untrack } from "svelte";
-import { afterSwap } from "$lib/motion";
+import { afterSwap, moving, whenStill } from "$lib/motion";
 import { here } from "./here";
 import { isOf } from "./keep-logic";
 import type { Own } from "./routes";
@@ -90,6 +90,8 @@ export class Kept {
     this.#scroll();
     if (was && was !== main) this.moved++;
   }
+  /** Its files may have changed: it reads them again, as when the window gets the focus. */
+  looks() { for (const ear of [...this.ears]) if (this.on && ear.type === "focus") ear.call(new Event("focus")); }
   show(main: HTMLElement) {
     if (this.on) return;
     this.on = true;
@@ -108,6 +110,13 @@ export class Kept {
       }
     });
   }
+}
+
+/** A part of a page that rests by itself (Behind.svelte). Where it stands and who has the keys is asked of the page around it. */
+export function partOf(page: Kept | undefined): Kept {
+  const part = new Kept(page?.id ?? "", false);
+  if (page) for (const k of ["at", "half", "quiet", "into", "gone", "layers"] as const) Object.defineProperty(part, k, { get: () => page[k], set() {} });
+  return part;
 }
 
 /** The pages that are alive: the one that shows, and those behind it. The layout keeps the list. */
@@ -181,7 +190,10 @@ export function gate() {
     const page = typeof fn === "function" ? owner() : undefined;
     if (!page) return every(fn, ms, ...args);
     const ear = hears(page, "timer", () => (fn as (...a: unknown[]) => unknown)(...args));
-    const id = every(() => { if (page.on) ear.call(); else ear.missed = true; }, ms);
+    // While a page changes no timer of a page runs: it comes right after.
+    let waits = false;
+    const go = () => { waits = false; if (!timers.has(id)) return; if (page.on) ear.call(); else ear.missed = true; };
+    const id = every(() => { if (!page.on || !moving()) go(); else if (!waits) { waits = true; whenStill(go); } }, ms);
     timers.set(id, ear);
     return id;
   }) as typeof window.setInterval;

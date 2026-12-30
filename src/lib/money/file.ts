@@ -7,3 +7,11 @@ export async function readFile(name: string, bytes: Uint8Array): Promise<Stateme
   const [{ words }, { statement }] = await Promise.all([import("./pdf"), import("./statement")]);
   return statement(await words(bytes));
 }
+
+/** A file as base64, and back. In pieces: one call with a million letters is too much for the browser. */
+export function pack(bytes: Uint8Array): string {
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768));
+  return btoa(s);
+}
+export const unpack = (data: string) => Uint8Array.from(atob(data), (c) => c.charCodeAt(0));

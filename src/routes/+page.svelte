@@ -1,5 +1,6 @@
 <!-- Overview: one thing first. What is now, what must happen today, and the habits. The rest stands behind a press. -->
 <script lang="ts">
+  import { untrack } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { fade } from "svelte/transition";
   import { watchZone } from "$lib/calendar/zone";
@@ -20,11 +21,17 @@
   import { notes } from "$lib/overview/kept.svelte";
   import { lows } from "$lib/overview/low.svelte";
   import DayHelp from "$lib/mind/DayHelp.svelte";
+  import { onPhone } from "$lib/phone";
   import { AREAS } from "$lib/nav";
   import LowDay from "$lib/overview/LowDay.svelte";
   import More from "$lib/overview/More.svelte";
   import Now from "$lib/overview/Now.svelte";
   import { factsOf, noteFacts, pageOn, summary, type Summary } from "$lib/overview/overview";
+  import Tonight from "$lib/overview/Tonight.svelte";
+  import { NIGHT } from "$lib/overview/day-logic";
+  import Pc from "$lib/overview/Pc.svelte";
+  import PutAway from "$lib/overview/PutAway.svelte";
+  import { usedNow } from "$lib/overview/visits";
   import Things from "$lib/overview/Things.svelte";
   import WeekStrip from "$lib/overview/WeekStrip.svelte";
   import { closes } from "$lib/shell/first.svelte";
@@ -54,6 +61,7 @@
     for (const e of ["online", "calendar"]) window.addEventListener(e, events.load); // "calendar": an event was saved, here or in the other half
     return () => { window.removeEventListener("focus", load); for (const e of ["online", "calendar"]) window.removeEventListener(e, events.load); };
   });
+  usedNow(); // a day of use, before the question is made
   $effect(watchZone);
   $effect(() => { if (ymd(clock()) !== day.today) load(); }); // the window stayed open past midnight
 
@@ -61,7 +69,14 @@
   const low = $derived(here && !!lows.shown[day.today]);
   const late = $derived(clock().getHours() >= 18);
   const editing = $derived(edits.page === "overview");
-  const CARDS = [{ id: "now", label: "What is now" }, { id: "things", label: "Things to do" }, { id: "did", label: "Done today", col: 1 }, { id: "habits", label: "Every day", col: 1 }, { id: "countdown", label: "Countdown ticket", col: 1 }];
+  // From eight: what is still open, and tomorrow. "The whole list" brings the day back until midnight.
+  const LIST = "overview.list";
+  let list = $state(localStorage.getItem(LIST) ?? "");
+  const night = $derived(here && clock().getHours() >= NIGHT);
+  const calm = $derived(night && !editing && list !== day.today && !day.draft.text.trim());
+  const allOf = () => { list = day.today; localStorage.setItem(LIST, list); };
+  $effect(() => { if (night && day.draft.text.trim()) untrack(allOf); }); // half typed when it gets eight: the field and its words stay
+  const CARDS = [{ id: "now", label: "What is now" }, { id: "things", label: "Things to do" }, { id: "habits", label: "Every day", col: 1 }, { id: "did", label: "Done today", col: 1 }, { id: "countdown", label: "Countdown ticket", col: 1 }, { id: "pc", label: "This PC", col: 1 }];
 
   // "The whole day": the schedule beside the list, so a to-do can go into it. Another day always shows it.
   const WHOLE = "overview.whole";
@@ -78,21 +93,23 @@
 <Hello date={day.date} today={day.today} bind:open={strip}>
   {#if !here}<button class="quiet" onclick={() => { pick(day.today); strip = false; }}>Back to today</button>
   {:else}
-    {#if !low && !isOff(AREAS, prefs.hidden, "/jarvis")}<button class="quiet" aria-expanded={helped} onclick={() => (helped = !helped)}>Help with today</button>{/if}
+    {#if !low}<button class="quiet" aria-expanded={helped} onclick={() => (helped = !helped)}>Help with today</button>{/if}
     {#if paper && pageOn("/updates")}<a class="quiet" href="/updates">Updates, {paper} min</a>{/if}
     {#if !low}<span class="edit"><EditCards page="overview" /></span>{/if}
   {/if}
 </Hello>
 
 {#if strip}<div class="strip"><WeekStrip date={day.date} today={day.today} onpick={pick} /></div>{/if}
-{#if helped && here && !low}<div class="strip"><DayHelp /></div>{/if}
+{#if helped && here && !low}<div class="strip"><DayHelp asks={!isOff(AREAS, prefs.hidden, "/jarvis")} onlighter={() => { helped = false; lows.set(day.today, true); }} /></div>{/if}
+{#if here && !low && !night && !editing && !onPhone()}<PutAway />{/if}
 {#if problem || lows.problem}<p class="problem" role="alert">{problem || lows.problem}</p>{/if}
 
 {#snippet card(id: string)}
-  {#if id === "now"}{#if here}<Now {whole} onwhole={cal ? setWhole : undefined} />{/if}
-  {:else if id === "things"}<Things reset={sum?.reset_left} />
+  {#if id === "now"}{#if here}<Now {whole} {night} onwhole={cal ? setWhole : undefined} />{/if}
+  {:else if id === "things"}{#if calm}<Tonight reset={sum?.reset_left} onwhole={allOf} />{:else}<Things reset={sum?.reset_left} />{/if}
   {:else if id === "did"}{#if late && here}<Did {sum} />{/if}
-  {:else if id === "habits"}<EveryDay />
+  {:else if id === "habits"}{#if !calm}<EveryDay />{/if}
+  {:else if id === "pc"}{#if pageOn("/pc/activity")}<Pc />{/if}
   {:else}<Countdown />{/if}
 {/snippet}
 {#snippet sched()}<div class="sched" in:fade={{ duration: 160, delay: 60 }}><Schedule day={parse(day.date)} /></div>{/snippet}
@@ -101,7 +118,7 @@
 {:else}
   <div class="two"><Cards group="overview" cards={CARDS} {card} cols={2} beside={hours ? sched : undefined} /></div>
   {#if here}
-    <button class="moreb pane rise" style="--d: 210ms" aria-expanded={more} hidden={editing} data-tell="Due soon, the gym week and your other pages." onclick={() => (more = !more)}>{more ? "Less" : "More"}<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.5L8 10l3.5-3.5" /></svg></button>
+    <button class="moreb pane rise" style="--d: 210ms" aria-expanded={more} hidden={editing} onclick={() => (more = !more)}>{more ? "Less" : "More"}<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.5L8 10l3.5-3.5" /></svg></button>
     {#if more || editing}<div><More {sum} today={day.today} /></div>{/if}
   {/if}
 {/if}

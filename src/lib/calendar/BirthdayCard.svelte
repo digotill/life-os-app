@@ -12,8 +12,9 @@
   import { portal } from "$lib/media/portal";
   import { phone } from "$lib/phone";
   import { parse } from "$lib/plan-logic";
+  import { hold } from "$lib/mind/autosave";
   import { onBack } from "$lib/ui/back";
-  import { bareDay, isoDay, prettyDay } from "$lib/ui/date";
+  import { bareDay, isoDay, prettyDay, readDay } from "$lib/ui/date";
   import { dateField } from "$lib/ui/DatePop.svelte";
   import { pop } from "$lib/ui/pop";
   import type { CalendarStore } from "./store.svelte";
@@ -30,14 +31,17 @@
   const kept = card(p?.name ?? null), before = kept.get();
   let { name, born, noYear } = $state({ ...was, ...before });
   const changed = $derived(name.trim() !== was.name || born !== was.born || noYear !== was.noYear);
-  $effect(() => kept.set(changed ? { name, born, noYear } : undefined));
+  $effect(() => {
+    kept.set(changed ? { name, born, noYear } : undefined);
+    if (changed) return hold(async () => { await leave(); return !kept.get(); }); // the window closes
+  });
   onDestroy(kept.close);
 
   let who = $state<HTMLInputElement>(), date = $state<HTMLInputElement>();
   let problem = $state(""), typed = "", busy = false;
   let madeUp = before?.noYear ?? noYearYet; // the year in `born` is not one that anybody gave
   function pick(v: string) {
-    if (bareDay(typed)) noYear = true; // "28 Dec": the year is left out, not this one
+    if (bareDay(typed) && readDay(typed) === v) noYear = true; // "28 Dec": the year is left out, not this one
     [typed, born, madeUp, problem] = ["", v, noYear, ""];
   }
   function yearOrNot() {
@@ -62,32 +66,38 @@
     await cal.readPeople().catch(() => {});
     busy = false;
   }
-  function save(e: SubmitEvent) {
-    e.preventDefault();
+  function save(e?: SubmitEvent) {
+    e?.preventDefault();
     if (!name.trim()) return wrong("Give the name.", who);
     if (!born) return wrong("Give the date of birth.", date);
     if (!noYear && born > isoDay(new Date())) return wrong("That day is still to come. Give the year of birth.", date);
     if (p && !changed) return close();
     const to = noYear ? born.slice(5) : born, said = `${p ? "Saved" : "Added"}: ${name.trim()}'s birthday, ${fmtDate(parse(born), { day: "numeric", month: "long" })}.`;
-    write(() => (p ? editPerson(cal.asNow(p), name, to) : addPerson(name, to)), said);
+    return write(() => (p ? editPerson(cal.asNow(p), name, to) : addPerson(name, to)), said);
   }
   $effect(() => onBack(close));
-  const outside = (e: PointerEvent) => !(e.target as HTMLElement).closest(".birthcard, .selmenu") && close();
+  const outside = (e: PointerEvent) => !(e.target as HTMLElement).closest(".birthcard, .selmenu") && leave();
+  /** A press beside it saves. What is only half there waits for the next time it opens, and a line says so. */
+  function leave() {
+    if (changed && name.trim() && born && (noYear || born <= isoDay(new Date()))) return save();
+    if (changed) cal.say(name.trim() ? `${name.trim()}'s birthday is not saved. The date is not right yet.` : "The birthday is not saved. It has no name yet.");
+    close();
+  }
 </script>
 
-<svelte:window onpointerdown={outside} onscrollcapture={(e) => !phone.current && !(e.target as HTMLElement).closest?.(".selmenu") && close()} />
+<svelte:window onpointerdown={outside} onscrollcapture={(e) => !phone.current && !(e.target as HTMLElement).closest?.(".selmenu") && leave()} />
 
 <!-- svelte-ignore a11y_no_noninteractive_element_to_interactive_role -->
 <form class="birthcard float" role="dialog" aria-label={p ? `${p.name}'s birthday` : "New birthday"} use:portal use:dialog use:under={by} transition:pop onsubmit={save}
   onkeydown={(e) => { if (e.key === "Escape") { e.stopPropagation(); kept.set(); close(); } }}>
   <!-- svelte-ignore a11y_autofocus -->
   <label>Name<input class="field" aria-label="Name" bind:this={who} bind:value={name} oninput={() => (problem = "")} maxlength="200" autocomplete="off" autofocus={!p || !phone.current} /></label>
-  <label>Date of birth<input class="field" aria-label="Date of birth" data-date bind:this={date} use:dateField={[born, pick]} oninput={(e) => (typed = e.currentTarget.value)} placeholder="28 Dec 1965" /></label>
+  <label>Date of birth<input class="field" aria-label="Date of birth" data-date bind:this={date} use:dateField={[born, pick]} oninput={(e) => (typed = e.currentTarget.value)} placeholder="Type 14 May 1999" /></label>
   <label class="ny"><input type="checkbox" bind:checked={noYear} onchange={yearOrNot} />Year not known</label>
   {#if problem}<p class="bad" role="alert">{problem}</p>{:else if before && p}<p>Your changes from before, not saved yet.</p>{/if}
   <div class="foot">
     {#if p?.born}<button type="button" class="quiet" onclick={() => write(() => removeBirthday(cal.asNow(p)))}>Delete</button>{/if}
-    {#if day}<button type="button" class="quiet" onclick={() => { close(); day(); }}>Open the day</button>{/if}
+    {#if day}<button type="button" class="quiet" onclick={() => { leave(); day(); }}>Open the day</button>{/if}
     <button class="save">{p ? "Save" : "Add birthday"}</button>
   </div>
 </form>

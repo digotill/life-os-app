@@ -1,5 +1,8 @@
 // Pure helpers for the For you shelves (foryou.rs makes the lists).
 
+// @ts-ignore node strips types, so the test needs the .ts extension
+import { slug } from "./cover-logic.ts";
+
 export type Page = "games" | "watch" | "read";
 export type Pick = { title: string; kind: string; why: string; date: string | null; link: string };
 export type List = { page: Page; title: string; from: "new" | "claude"; made: string; picks: Pick[] };
@@ -28,6 +31,15 @@ export function planAs(kind: string): { file: "games" | "watch" | "reading"; tag
   if (kind === "manga" || kind === "comic" || kind === "read") return { file: "reading", tag: kind === "read" ? "" : kind };
   return { file: "watch", tag: kind === "series" ? "show" : kind };
 }
+
+/** What the page calls the plan of a kind. In the files and the code it stays the plan. */
+export const LATER = { watch: "Watch later", reading: "Read later", games: "Play later" } as const;
+export const laterOf = (kind: string) => LATER[planAs(kind).file];
+
+/** The name of a title in the list of what is planned. A film and a series can have one name, so a film says that it is one. */
+export const planKey = (title: string, kind: string) => slug(title) + (kind === "movie" ? " film" : "");
+/** The same for a line of the plan. An old one in Watch without a kind may be either. */
+export const planKeys = (e: { title: string; tag: string }, file: string) => (file === "watch" && !e.tag ? [planKey(e.title, ""), planKey(e.title, "movie")] : [planKey(e.title, e.tag)]);
 
 /** The kind of a title in words, the same on every shelf. In the files a film is a `movie`, and a series in the plan a `show`. */
 export const kindWord = (tag: string) => ({ movie: "Film", show: "Series" } as Record<string, string>)[tag] ?? tag.replace(/^./, (c) => c.toUpperCase());

@@ -27,7 +27,7 @@ pub(crate) fn page_on(page: &str) -> bool { on_in(&read()["hidden_pages"], page)
 
 fn on_in(hidden: &Value, page: &str) -> bool {
     let area = page.trim_start_matches('/').split('/').next();
-    !hidden.as_array().is_some_and(|a| a.iter().filter_map(Value::as_str).any(|h| h == page || Some(h) == area))
+    !hidden.as_array().is_some_and(|a| a.iter().filter_map(Value::as_str).any(|h| h == page || Some(h) == area || (h == "/media/games" && area == Some("games")) || (h == "/plan/travel" && area == Some("travel")))) // their addresses before they moved
 }
 
 /// A switch that is on until he turns it off. For what sends something out: a file that cannot be read may say "off", so then
@@ -87,7 +87,7 @@ pub(crate) fn onto(was: &Value, mine: Value, now: &Value) -> Value {
     }
 }
 
-fn set_in(p: &std::path::Path, key: &str, value: Value, was: Option<Value>) -> Result<Value, String> {
+pub(crate) fn set_in(p: &std::path::Path, key: &str, value: Value, was: Option<Value>) -> Result<Value, String> {
     let _saving = crate::notes::saving(); // the other processes save the same file
     let p = p.to_path_buf();
     let map = read_map(&p)?;
@@ -100,24 +100,30 @@ fn set_in(p: &std::path::Path, key: &str, value: Value, was: Option<Value>) -> R
     Ok(Value::Object(map))
 }
 
-const WALLS: &[&str] = &["plain", "grain", "tint", "own", "black-cliff", "broken-slab", "ember-cracks", "dry-earth", "old-wall", "burnt-wood", "moon-ground", "scratched-panel", "reactor-core", "red-and-gold", "carbon-weave", "rain-window"];
-const FONTS: &[&str] = &["gaegu", "comic", "neue", "shantell", "playpen", "bubbles", "gummy", "dyna", "klee", "inter"];
+const WALLS: &[&str] = &["plain", "grain", "tint", "own", "black-cliff", "broken-slab", "ember-cracks", "scratched-panel", "red-and-gold", "carbon-weave"];
+const FONTS: &[&str] = &["gaegu", "comic", "shantell", "bubbles", "gummy", "inter"];
 const SCENES: &[&str] = &["waves", "hole", "lava", "aurora", "jelly", "storm", "hills"];
 
 /// The type check for each key the page may write: lists of strings, and one short name.
 fn merge(mut map: Map<String, Value>, key: &str, value: Value) -> Result<Map<String, Value>, String> {
     let ok = match key {
-        "hidden_pages" | "today_order" | "today_hidden" | "calendars_hidden" | "calendar_kinds_hidden" | "services" => value.as_array().is_some_and(|a| a.iter().all(Value::is_string)),
+        "hidden_pages" | "pages_away" | "today_order" | "today_hidden" | "calendars_hidden" | "calendar_kinds_hidden" | "services" | "map_no_place" => value.as_array().is_some_and(|a| a.iter().all(Value::is_string)),
         // the cards of a page, in their order: "|" starts the next column, "-" stands before one that is off (lib/ui/cards-logic.ts)
         "cards" => value.as_object().is_some_and(|o| o.values().all(|v| v.as_array().is_some_and(|a| a.iter().all(Value::is_string)))),
+        // the places at which a series was taken off "Continue watching" (lib/media/lib-logic.ts): it is back once its place is another one
+        "media_off" => value.as_array().is_some_and(|a| a.len() <= 300 && a.iter().all(|v| v.as_str().is_some_and(|s| s.len() < 1100))),
         // the colour the user picked for a calendar: id to `#rrggbb`; before the one in its file. `kind:travel` and the like are the kinds of its view Details
         "calendar_colors" => value.as_object().is_some_and(|o| o.values().all(is_hex)),
+        // what of the second brain Jarvis does not see, and one more folder of it (brain.rs)
+        "brain_shut" => value.as_array().is_some_and(|a| a.iter().all(|v| v.as_str().is_some_and(|s| !s.is_empty() && s.len() < 400))),
+        "brain_folders" => value.as_array().is_some_and(|a| a.len() <= 10 && a.iter().all(|v| v.as_str().is_some_and(|s| s.len() < 400 && std::path::Path::new(s).is_absolute()))),
         "user_name" => value.as_str().is_some_and(|s| s.chars().count() <= 60),
         // the folder that stands in the place of OneDrive (homedir.rs), whole path, on this PC
         "home_dir" => value.as_str().is_some_and(|s| s.len() < 400 && std::path::Path::new(s).is_absolute()),
         // the folder backups go to, from the Windows folder picker
         "backup_dir" => value.as_str().is_some_and(|s| s.len() < 400 && std::path::Path::new(s).is_absolute()),
-        "glass" | "word_glow" | "sounds" | "autocorrect" | "dictation_claude" | "dictation_live" | "dictation_commands" | "jarvis_claude" | "jarvis_calendar" | "jarvis_picture" | "jarvis_memory" | "jarvis_now" | "jarvis_plan" | "shopping_claude" | "foryou_claude" | "morning_page" | "updates_auto" | "playtime" => value.is_boolean(),
+        "glass" | "alarm_loud" | "alarm_awake" | "phone_photos" | "word_glow" | "sounds" | "music_lately" | "calendar_scroll" | "autocorrect" | "dictation_claude" | "dictation_live" | "dictation_commands" | "jarvis_claude" | "position" | "say_leave" | "jarvis_calendar" | "jarvis_picture" | "jarvis_memory" | "jarvis_now" | "jarvis_plan" | "shopping_claude" | "foryou_claude" | "updates_auto" | "playtime" => value.is_boolean(),
+        "pet_on" | "pet" | "pet_size" | "pet_collar" | "pet_pace" | "pet_ball" | "pet_off" | "pet_daily" | "pet_solid" | "pet_wear" | "pet_dye" | "pet_games" | "pet_own" => crate::pet::valid(key, &value),
         "capture" => crate::pc::valid_settings(&value),
         // other folders for screenshots and clips; new files go to the first one
         "media_folders" => crate::captures::valid(&value),
@@ -130,8 +136,12 @@ fn merge(mut map: Map<String, Value>, key: &str, value: Value) -> Result<Map<Str
         "updates_cities" => crate::updates::places::valid(&value),
         // the parts of Updates that are on, in their order
         "updates_topics" => crate::updates::topics::valid(&value),
+        // what the user likes, in their own words: the news puts it first
+        "news_likes" => crate::updates::taste::valid(&value),
         // the one to three countries whose home news Updates shows, in their order
         "news_countries" => crate::updates::countries::valid(&value),
+        // the feeds he added himself, for the row under the stories of Updates
+        "rss_feeds" => crate::updates::rows::valid(&value),
         "weather_town" => value.as_str().is_some_and(|s| s.chars().count() <= 80),
         // the event the countdown ticket counts to; null stops it
         "countdown" => value.is_null() || value.as_object().is_some_and(|o| o.len() == 4 && ["id", "title", "date", "place"].iter().all(|k| o.get(*k).and_then(Value::as_str).is_some_and(|s| s.len() <= 1100))),
@@ -142,13 +152,18 @@ fn merge(mut map: Map<String, Value>, key: &str, value: Value) -> Result<Map<Str
         // the font of the whole app, by its id in lib/look/font-logic.ts
         "font" => value.as_str().is_some_and(|f| FONTS.contains(&f)),
         "glass_kind" => value.as_str().is_some_and(|g| ["frosted", "liquid"].contains(&g)),
-        "glass_clear" | "wall_edges" => value.as_i64().is_some_and(|n| (0..=100).contains(&n)),
+        "glass_clear" => value.as_i64().is_some_and(|n| (0..=100).contains(&n)),
+        // the dark edges, a number for each look
+        "wall_edges" => value.as_object().is_some_and(|o| o.iter().all(|(k, n)| ["dark", "light"].contains(&k.as_str()) && n.as_i64().is_some_and(|n| (0..=100).contains(&n)))),
         // what the sliders made of each wallpaper
         "wall_tune" => value.as_object().is_some_and(|o| o.iter().all(|(k, t)| WALLS.contains(&k.as_str()) && t.as_object().is_some_and(|t| t.iter().all(|(k, v)| {
             let (min, max) = match k.as_str() { "bright" | "contrast" => (-20, 20), "shine" => (0, 150), _ => return false };
             v.as_i64().is_some_and(|n| (min..=max).contains(&n))
         })))),
         // where the copy of the owner's own picture lies on this PC (wall.rs)
+        // when the evening page asks, "22:30" or "" for never, and when it was done last, in ms
+        "evening_at" => value.as_str().is_some_and(|t| t.is_empty() || chrono::NaiveTime::parse_from_str(t, "%H:%M").is_ok()),
+        "evening_done" => value.as_u64().is_some(),
         "wall_own" => value.as_str().is_some_and(|n| n.len() < 400),
         "anim_speed" => value.as_str().is_some_and(|s| ["calm", "normal", "quick"].contains(&s)),
         // the animals after some minutes without use
@@ -163,6 +178,7 @@ fn merge(mut map: Map<String, Value>, key: &str, value: Value) -> Result<Map<Str
         // the country the streaming services are asked for
         "services_country" => value.as_str().is_some_and(|c| c == "auto" || crate::updates::countries::of(c).is_some()),
         "jarvis_model" => value.as_str().is_some_and(|m| ["fable", "opus", "sonnet", "haiku"].contains(&m)),
+        "jarvis_voice" => value.as_str().is_some_and(|v| ["none", "windows", "woman", "man"].contains(&v)),
         "text_size" => value.as_f64().is_some_and(|z| [0.9, 1.0, 1.1, 1.25].contains(&z)),
         // the pill's colours, saved by the window from the palette: four `#rrggbb` strings
         "pill" => value.as_object().is_some_and(|o| o.len() == 4 && ["top", "bottom", "ink", "halo"].iter().all(|k| o.get(*k).is_some_and(is_hex))),
@@ -193,7 +209,6 @@ pub fn settings_info() -> Value {
         "model": model,
         "model_found": model.is_dir(),
         "dictation": crate::dictation::ON,
-        "startup": startup(),
         "background": background_running(),
         "tasks": crate::tasks::status(),
         "version": env!("CARGO_PKG_VERSION"),
@@ -210,6 +225,7 @@ pub fn settings_open(what: String) -> Result<(), String> {
     let p = match what.as_str() {
         "model" => crate::dictation::model_dir(),
         "tasks-log" => crate::tasks::log_path(),
+        "photos" => crate::photos::photos_dir(),
         _ => return Err(format!("Life OS knows no folder \"{what}\".")),
     };
     if !p.exists() {
@@ -227,38 +243,34 @@ pub(crate) fn reg(args: &[&str]) -> Option<String> {
     o.status.success().then(|| String::from_utf8_lossy(&o.stdout).into_owned())
 }
 
-/// The HKCU Run entry "LifeOSDesktop", and whether Task Manager turned it off.
-fn startup() -> Value {
-    startup_in(RUN, APPROVED, "LifeOSDesktop")
-}
-
-fn startup_in(run: &str, approved: &str, name: &str) -> Value {
+/// The line of the Run entry `name`, and whether Task Manager turned it off.
+fn startup_in(run: &str, approved: &str, name: &str) -> (Option<String>, bool) {
     let query = |key: &str| reg_value(&reg(&["query", key, "/v", name])?);
     // An odd first byte of the approved value means Disabled.
     let off = query(approved).and_then(|hex| u8::from_str_radix(hex.get(..2)?, 16).ok()).is_some_and(|b| b & 1 == 1);
-    json!({ "command": query(run), "off": off })
+    (query(run), off)
 }
 
-/// Adds or removes the per-user Run entry `name` (no admin). Turning on also clears Task Manager's Disabled mark.
-fn set_startup_in(run: &str, approved: &str, name: &str, exe: &Path, on: bool) -> Result<(), String> {
-    if on {
+/// Writes the per-user Run entry `name` when it is missing or its program is gone, and takes away Task Manager's Disabled mark (no admin).
+/// An entry that starts another copy of Life OS stays: a build that is only tried does not take its place.
+fn keep_startup_in(run: &str, approved: &str, name: &str, exe: &Path) -> Result<(), String> {
+    let (line, off) = startup_in(run, approved, name);
+    if !line.is_some_and(|l| l.split('"').nth(1).is_some_and(|p| Path::new(p).is_file())) {
         let cmd = format!("\"{}\" --background", exe.display());
         reg(&["add", run, "/v", name, "/t", "REG_SZ", "/d", &cmd, "/f"]).ok_or("Windows would not save the startup entry")?;
-        reg(&["delete", approved, "/v", name, "/f"]); // fails when there is no mark, which is fine
-    } else if reg(&["delete", run, "/v", name, "/f"]).is_none() && reg(&["query", run, "/v", name]).is_some() {
-        return Err("Windows would not remove the startup entry".into());
     }
+    if off { reg(&["delete", approved, "/v", name, "/f"]).ok_or("Windows would not turn the startup entry on")?; }
     Ok(())
 }
 
-/// Starts Life OS quietly at sign-in, or stops it. Not in a test start, which shares the real registry.
-#[tauri::command(async)]
-pub fn settings_startup(on: bool) -> Result<Value, String> {
-    if crate::apps::PRETEND.load(std::sync::atomic::Ordering::Relaxed) {
-        return Err("The test window does not change startup".into());
-    }
-    set_startup_in(RUN, APPROVED, "LifeOSDesktop", &std::env::current_exe().map_err(|e| e.to_string())?, on)?;
-    Ok(startup())
+/// Life OS always starts with Windows, quietly by the clock. Looked at each time the background process of the
+/// installed app starts. One that another app started sees a copy of the registry, and leaves it.
+pub fn start_with_windows() {
+    if crate::pc::startup::in_a_package() { return; }
+    std::thread::spawn(|| {
+        let done = std::env::current_exe().map_err(|e| e.to_string()).and_then(|exe| keep_startup_in(RUN, APPROVED, "LifeOSDesktop", &exe));
+        if let Err(e) = done { eprintln!("Start with Windows: {e}"); }
+    });
 }
 
 /// The data of the one value in `reg query /v` output: `    LifeOSDesktop    REG_SZ    "C:\x.exe" --background`.
@@ -284,7 +296,7 @@ pub(crate) fn lock_exists(name: &str) -> bool {
 }
 
 /// Private bytes of this process and its web view processes, close to what Task Manager shows.
-fn memory() -> u64 {
+pub(crate) fn memory() -> u64 {
     use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS};
     use windows_sys::Win32::System::ProcessStatus::{K32GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX};
@@ -337,10 +349,12 @@ mod tests {
 
     #[test]
     fn a_page_that_is_switched_off_does_no_work() {
-        let off = json!(["pc", "/media/games", "/notes/lists"]);
-        for p in ["/pc/apps", "/pc/storage", "/media/games", "/notes/lists"] { assert!(!on_in(&off, p), "{p}"); }
+        let off = json!(["pc", "games", "/notes/lists"]);
+        for p in ["/pc/apps", "/pc/storage", "/games", "/notes/lists"] { assert!(!on_in(&off, p), "{p}"); }
         for p in ["/media/watch", "/updates", "/calendar", "/plan"] { assert!(on_in(&off, p), "{p}"); }
         assert!(on_in(&json!(["/plan"]), "/plan/focus"), "To-do is one tab of Plan");
+        assert!(!on_in(&json!(["/media/games"]), "/games") && on_in(&json!(["media"]), "/games"), "hidden under its old address, and not with Media");
+        assert!(!on_in(&json!(["/plan/travel"]), "/travel") && on_in(&json!(["/plan/travel"]), "/plan"), "hidden in 18.2, and the file still says so");
         assert!(on_in(&Value::Null, "/pc/apps"));
     }
 
@@ -360,7 +374,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("lifeos-set-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let p = dir.join("settings.json");
-        let keys = ["hidden_pages", "today_order", "today_hidden", "calendars_hidden"];
+        let keys = ["hidden_pages", "pages_away", "today_order", "today_hidden", "calendars_hidden", "map_no_place"];
         std::thread::scope(|s| {
             for k in keys {
                 let p = &p;
@@ -397,6 +411,7 @@ mod tests {
     #[test]
     fn the_services_he_has_are_a_list_of_names_and_a_country() {
         let ok = |k: &str, v: Value| merge(Map::new(), k, v).is_ok();
+        assert!(ok("media_off", json!(["Series/A/1.mp4 · 9"])) && ok("media_off", json!([])) && !ok("media_off", json!([1])) && !ok("media_off", json!("x")));
         assert!(ok("services", json!(["netflix", "mubi"])) && ok("services", json!([])) && !ok("services", json!([1])) && !ok("services", json!("netflix")));
         assert!(ok("news_countries", json!(["us"])) && !ok("news_countries", json!([])));
         assert!(ok("services_country", json!("br")) && ok("services_country", json!("auto")) && ok("services_country", json!("fr")) && !ok("services_country", json!("xx")) && !ok("services_country", json!(null)));
@@ -422,21 +437,24 @@ mod tests {
         assert!(merge(base.clone(), "foryou_claude", json!(false)).is_ok() && merge(base.clone(), "foryou_claude", json!("no")).is_err());
         assert!(merge(base.clone(), "updates_claude", json!(false)).is_ok() && merge(base.clone(), "updates_claude", json!("no")).is_err());
         assert!(merge(base.clone(), "updates_topics", json!(["anime", "news"])).is_ok() && merge(base.clone(), "updates_topics", json!(["anime", "gossip"])).is_err());
+        assert!(merge(base.clone(), "news_likes", json!("music, 3D")).is_ok() && merge(base.clone(), "news_likes", json!(["gym"])).is_err());
+        assert!(merge(base.clone(), "rss_feeds", json!(["https://a.example/feed"])).is_ok() && merge(base.clone(), "rss_feeds", json!(["http://a.example/feed"])).is_err());
         assert!(merge(base.clone(), "updates_cities", json!([{ "name": "Leeds", "lat": 53.8, "lon": -1.5 }])).is_ok() && merge(base.clone(), "updates_cities", json!(["Leeds"])).is_err());
-        for key in ["jarvis_calendar", "jarvis_picture", "jarvis_memory", "jarvis_now", "jarvis_plan"] { assert!(merge(base.clone(), key, json!(true)).is_ok() && merge(base.clone(), key, json!("yes")).is_err(), "{key}"); }
+        for key in ["position", "say_leave", "jarvis_calendar", "jarvis_picture", "jarvis_memory", "jarvis_now", "jarvis_plan"] { assert!(merge(base.clone(), key, json!(true)).is_ok() && merge(base.clone(), key, json!("yes")).is_err(), "{key}"); }
         assert!(merge(base.clone(), "dictation_live", json!(true)).is_ok() && merge(base.clone(), "dictation_live", json!(1)).is_err());
         assert!(["tint", "plain", "own", "black-cliff"].iter().all(|b| merge(base.clone(), "background", json!(b)).is_ok()) && merge(base.clone(), "background", json!("lava")).is_err());
         let ok = |k: &str, v: Value| merge(Map::new(), k, v).is_ok();
         assert!(ok("word_glow", json!(false)) && !ok("word_glow", json!("off")));
         assert!(ok("font", json!("comic")) && !ok("font", json!("arial")));
-        assert!(ok("glass_kind", json!("liquid")) && !ok("glass_kind", json!("clear")) && ok("glass_clear", json!(50)) && !ok("glass_clear", json!(101)) && ok("wall_edges", json!(0)) && !ok("wall_edges", json!(-1)));
-        assert!(ok("wall_tune", json!({ "black-cliff": { "bright": -20, "contrast": 20 }, "reactor-core": { "shine": 150 } })) && ok("wall_tune", json!({})));
+        assert!(ok("glass_kind", json!("liquid")) && !ok("glass_kind", json!("clear")) && ok("glass_clear", json!(50)) && !ok("glass_clear", json!(101)) && ok("wall_edges", json!({ "dark": 30, "light": 0 })) && !ok("wall_edges", json!({ "dark": 101 })) && !ok("wall_edges", json!({ "blue": 1 })) && !ok("wall_edges", json!(40)));
+        assert!(ok("wall_tune", json!({ "black-cliff": { "bright": -20, "contrast": 20 }, "ember-cracks": { "shine": 150 } })) && ok("wall_tune", json!({})));
         assert!(!ok("wall_tune", json!({ "black-cliff": { "bright": 21 } })) && !ok("wall_tune", json!({ "cat": {} })) && !ok("wall_tune", json!({ "own": { "zoom": 1 } })));
         assert!(ok("idle_every", json!(15)) && !ok("idle_every", json!(20)) && ok("idle_out", json!(["hole"])) && !ok("idle_out", json!(["cat"])) && !ok("idle_out", json!(SCENES)));
         assert!(merge(base.clone(), "anim_speed", json!("calm")).is_ok() && merge(base.clone(), "anim_speed", json!(1.4)).is_err());
         assert!(merge(base.clone(), "menu", json!("side")).is_ok() && merge(base.clone(), "menu", json!("left")).is_err());
         assert!(merge(base.clone(), "idle", json!(false)).is_ok() && merge(base.clone(), "idle", json!("off")).is_err());
         assert!(merge(base.clone(), "idle_minutes", json!(10)).is_ok() && merge(base.clone(), "idle_minutes", json!(2)).is_err());
+        assert!(["", "22:30", "00:30"].iter().all(|t| merge(base.clone(), "evening_at", json!(t)).is_ok()) && merge(base.clone(), "evening_at", json!("late")).is_err());
         assert!(merge(base.clone(), "idle_off", json!(["koi"])).is_ok() && merge(base.clone(), "idle_off", json!("koi")).is_err());
         assert!(["tab_icons", "tab_icons_phone"].iter().all(|k| merge(base.clone(), k, json!("main")).is_ok() && merge(base.clone(), k, json!(true)).is_err()));
         assert!(crate::pill::host::NAMES.iter().all(|b| merge(base.clone(), "pill_blur", json!(b)).is_ok()) && merge(base.clone(), "pill_blur", json!("glass")).is_err());
@@ -479,19 +497,35 @@ mod tests {
     }
 
     #[test]
-    fn startup_switch_round_trips_on_a_fake_key() {
+    fn life_os_always_starts_with_windows_and_leaves_another_copy_its_place() {
         let (run, approved) = (r"HKCU\Software\LifeOSTest\settings\Run", r"HKCU\Software\LifeOSTest\settings\Approved");
-        let exe = Path::new(r"C:\x\life-os.exe");
-        set_startup_in(run, approved, "LifeOSDesktop", exe, true).unwrap();
-        assert_eq!(startup_in(run, approved, "LifeOSDesktop")["command"], r#""C:\x\life-os.exe" --background"#);
-        // Task Manager's mark: first byte 03 is Disabled. Turning on clears it.
+        let (first, second) = (std::env::temp_dir().join(format!("lifeos-start-{}.exe", std::process::id())), Path::new(r"C:\y\life-os.exe"));
+        std::fs::write(&first, "x").unwrap();
+        let line = |p: &Path| Some(format!("\"{}\" --background", p.display()));
+        let seen = || startup_in(run, approved, "LifeOSDesktop");
+        keep_startup_in(run, approved, "LifeOSDesktop", &first).unwrap();
+        assert_eq!(seen(), (line(&first), false));
+        // Task Manager's mark: first byte 03 is Disabled. It goes, and a second copy does not take the entry.
         reg(&["add", approved, "/v", "LifeOSDesktop", "/t", "REG_BINARY", "/d", "030000000000000000000000", "/f"]).unwrap();
-        assert_eq!(startup_in(run, approved, "LifeOSDesktop")["off"], true);
-        set_startup_in(run, approved, "LifeOSDesktop", exe, true).unwrap();
-        assert_eq!(startup_in(run, approved, "LifeOSDesktop")["off"], false);
-        set_startup_in(run, approved, "LifeOSDesktop", exe, false).unwrap();
-        assert!(startup_in(run, approved, "LifeOSDesktop")["command"].is_null());
-        set_startup_in(run, approved, "LifeOSDesktop", exe, false).unwrap(); // already off is fine
+        assert!(seen().1);
+        keep_startup_in(run, approved, "LifeOSDesktop", second).unwrap();
+        assert_eq!(seen(), (line(&first), false));
+        std::fs::remove_file(&first).unwrap();
+        keep_startup_in(run, approved, "LifeOSDesktop", second).unwrap();
+        assert_eq!(seen(), (line(second), false), "its program is gone");
         reg(&["delete", r"HKCU\Software\LifeOSTest\settings", "/f"]);
     }
+}
+
+/// For fuzz.rs: what this module does with the text of a file.
+#[cfg(test)]
+pub(crate) fn shake(g: &mut crate::fuzz::Gen, t: &str) {
+    let w = g.word();
+    let v = serde_json::from_str::<Value>(t).unwrap_or_else(|_| json!([w, 1, null, { "a": w }]));
+    for k in ["hidden_pages", "cards", "calendar_colors", "user_name", "home_dir", "capture", "media_folders", "pill_says", "music_folders", "updates_cities", "updates_topics", "news_countries", "rss_feeds", "countdown", "make_folders", "wall_edges", "wall_tune", "idle_minutes", "pill", "services_country", "pet"] {
+        for v in [v.clone(), json!(w), json!([w]), json!({ "a": w, "top": "#é12345" }), json!("#é1234"), json!(u64::MAX), json!(-1)] { g.run("merge", || drop(merge(Map::new(), k, v))); }
+    }
+    g.run("onto", || drop(onto(&json!([w]), v.clone(), &json!(["b"]))));
+    g.run("reg_value", || drop(reg_value(t)));
+    g.run("on_in", || on_in(&v, &w));
 }

@@ -176,6 +176,10 @@ export class Shade {
     one("much", l.id ? much / 100 : 0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
+  /** Whether what was drawn since `heard` is really on the canvas: a card that stopped or has no room left draws nothing, or black, and does not say so. */
+  drawn(w: number, h: number) { const gl = this.#gl; return !gl.isContextLost() && gl.getError() === gl.NO_ERROR && gl.drawingBufferWidth === w && gl.drawingBufferHeight === h; }
+  /** Forgets old errors. */
+  heard() { for (let n = 0; n < 9 && this.#gl.getError(); n++); }
   edit(w: number, h: number, way: Mat, e: Edit) { this.draw(w, h, way, e.light, e.look, e.much); }
   /** Gives the graphics card its memory back. */
   end() { this.#gl.getExtension("WEBGL_lose_context")?.loseContext(); }

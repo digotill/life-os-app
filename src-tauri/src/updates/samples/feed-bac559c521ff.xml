@@ -1,0 +1,8 @@
+<?xml version="1.0"?><rss><channel><title>A blog</title>
+<item><title>Third</title><link>https://blog.example/3</link><pubDate>Mon, 21 Dec 2026 06:05:00 GMT</pubDate></item>
+<item><title>Newest</title><link>https://blog.example/1</link><pubDate>Tue, 22 Dec 2026 06:05:00 GMT</pubDate></item>
+<item><title>Second</title><link>https://blog.example/2</link><pubDate>Mon, 21 Dec 2026 16:05:00 GMT</pubDate></item>
+<item><title>Fourth</title><link>https://blog.example/4</link><pubDate>Sun, 20 Dec 2026 06:05:00 GMT</pubDate></item>
+<item><title>Fifth</title><link>https://blog.example/5</link><pubDate>Sat, 19 Dec 2026 06:05:00 GMT</pubDate></item>
+<item><title>Last month</title><link>https://blog.example/6</link><pubDate>Thu, 19 Nov 2026 06:05:00 GMT</pubDate></item>
+</channel></rss>

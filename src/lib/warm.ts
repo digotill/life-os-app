@@ -5,12 +5,15 @@ import { wakeSound } from "$lib/delight";
 
 const idle = (ms: number) => new Promise<void>((r) => (requestIdleCallback ? requestIdleCallback(() => r(), { timeout: ms }) : setTimeout(r, ms)));
 
-/** Resolves once nobody has pressed, typed or turned the wheel for a second. */
+/** Resolves once nobody has pressed, typed or turned the wheel for a second, and no change of the look is on its way. */
 export async function quiet() {
   let last = performance.now();
   const note = () => (last = performance.now()), on = ["wheel", "pointerdown", "keydown"], how = { capture: true, passive: true };
   for (const e of on) addEventListener(e, note, how);
-  while (performance.now() - last < 1000) await new Promise((r) => setTimeout(r, 250));
+  while (performance.now() - last < 1000) {
+    await new Promise((r) => setTimeout(r, 250));
+    if (document.documentElement.dataset.recolor !== undefined) note();
+  }
   for (const e of on) removeEventListener(e, note, how);
 }
 

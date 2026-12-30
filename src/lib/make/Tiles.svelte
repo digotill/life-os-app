@@ -46,7 +46,7 @@
   const start = (el: HTMLInputElement) => { el.focus({ preventScroll: true }); el.select(); };
 </script>
 
-<section aria-label="Your tools" data-tell="Your tools, the last used first; press one to open it.">
+<section aria-label="Your tools">
   {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
   {#if make.failed && !make.tools}
     <p class="problem" role="alert">Your tools cannot be read: {make.failed}</p><button class="btn sm" onclick={load}>Read them again</button>

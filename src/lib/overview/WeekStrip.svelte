@@ -15,7 +15,7 @@
   function to(by: number, e: MouseEvent) { slide = { x: by * 16, ms: e.detail ? 220 : 0 }; shift += by; }
 </script>
 
-<section class="card week" data-tell="The week; press a day to see its plan." aria-label="Week">
+<section class="card week" aria-label="Week">
   <button class="arrow" aria-label="Previous week" onclick={(e) => to(-1, e)}><svg viewBox="0 0 16 16"><path d="M10 3.5L5.5 8l4.5 4.5" /></svg></button>
   {#key shift}
     <div class="days" in:fly={{ x: slide.x, duration: slide.ms, easing: quintOut }}>

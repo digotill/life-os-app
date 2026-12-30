@@ -1,11 +1,12 @@
-<!-- Seven days of one habit. A bar joins ticked days that stand beside each other, so a run shows, and a gap too.
-     `only` leaves one day to press; the others are small marks. `beads`: large beads on a thread, as on the Habits page. -->
+<!-- The days of one habit, seven most of the time. A bar joins ticked days that stand beside each other, so a run shows, and a gap too.
+     `only` names the days to press; the others are small marks. `beads`: large beads on a thread, as on the Habits page.
+     A missed day that a spare one pays for (`spare`) has a small dot in it. -->
 <script lang="ts">
   import { fmtDate } from "$lib/fmt";
   import { parse, ticked, type Ticks } from "$lib/plan-logic";
 
-  let { habit, days, today, ticks, color, row = 0, only = "", beads = false, onpress }: {
-    habit: string; days: string[]; today: string; ticks: Ticks; color: string; row?: number; only?: string; beads?: boolean; onpress: (day: string, done: boolean) => void;
+  let { habit, days, today, ticks, color, row = 0, only, beads = false, spare, onpress }: {
+    habit: string; days: string[]; today: string; ticks: Ticks; color: string; row?: number; only?: string[]; beads?: boolean; spare?: Set<string>; onpress: (day: string, done: boolean) => void;
   } = $props();
   const on = $derived(days.map((d) => ticked(ticks, d, habit)));
   let box: HTMLElement;
@@ -21,23 +22,23 @@
   }
 </script>
 
-<div class="days" class:only={!!only} class:beads style:--c={color} bind:this={box}>
+<div class="days" class:only={!!only} class:beads style:--c={color} style:--n={days.length} bind:this={box}>
   {#each days as d, i (i)}
-    {#if only && d !== only}<span class="dot" class:on={on[i]} class:late={d > today}></span>
+    {#if only && !only.includes(d)}<span class="dot" class:on={on[i]} class:late={d > today} class:paid={spare?.has(d)}></span>
     {:else}
-      <button class="dot" class:on={on[i]} class:today={d === today} disabled={d > today} data-cell="{row},{i}" role="checkbox" aria-checked={on[i]}
-        aria-label="{habit}, {fmtDate(parse(d), { weekday: 'long', day: 'numeric', month: 'long' })}" onclick={() => press(i)}>
+      <button class="dot" class:on={on[i]} class:today={d === today} class:paid={spare?.has(d)} disabled={d > today} data-cell="{row},{i}" role="checkbox" aria-checked={on[i]}
+        aria-label="{habit}, {fmtDate(parse(d), { weekday: 'long', day: 'numeric', month: 'long' })}{spare?.has(d) ? ', a spare day' : ''}" onclick={() => press(i)}>
         <i></i><svg viewBox="0 0 16 16" aria-hidden="true"><path d={beads ? "M3.2 6.6a5.2 5.2 0 0 1 3.5-3.4" : "M4 8.5l2.6 2.5L12 5.5"} /></svg>
       </button>
     {/if}
-    <span class="bar" class:on={on[i] && on[i + 1]} style:left="{(i + 0.5) * (100 / 7)}%"></span>
+    <span class="bar" class:on={on[i] && on[i + 1]} style:left="{(i + 0.5) * (100 / days.length)}%"></span>
   {/each}
 </div>
 
 <style>
-  .days { position: relative; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); align-items: center; justify-items: center; isolation: isolate; }
+  .days { position: relative; display: grid; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); align-items: center; justify-items: center; isolation: isolate; }
   .bar {
-    position: absolute; z-index: -1; top: calc(50% - 5px); height: 10px; width: calc(100% / 7);
+    position: absolute; z-index: -1; top: calc(50% - 5px); height: 10px; width: calc(100% / var(--n));
     background: color-mix(in oklab, var(--c) 45%, var(--glass-solid)); transform: scaleX(0); transform-origin: left;
     transition: transform 160ms var(--ease-out) 60ms;
   }
@@ -51,11 +52,13 @@
   i { background: var(--c); }
   svg { margin: auto; width: 56%; height: 56%; fill: none; stroke: var(--card); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
   .on > i, .on > svg { opacity: 1; transform: none; transition: transform 260ms var(--spring) 80ms, opacity 120ms var(--ease-out) 80ms; }
+  button.paid:not(.on)::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--c); }
+  span.paid:not(.on) { background: color-mix(in oklab, var(--c) 45%, var(--glass-solid)); }
   span.dot { width: 9px; height: 9px; }
   span.dot.on { background: var(--c); }
   span.dot.late { opacity: 0.5; }
   /* Beads: the thread runs from bead to bead, and a day without one is a thin ring on it. */
-  .beads .bar { --gap: calc(100% / 7 - var(--dot) + 2px); top: calc(50% - 0.75px); height: 1.5px; width: var(--gap); margin-left: calc(var(--dot) / 2 - 1px); background: var(--thread); transform: none; transition: none; }
+  .beads .bar { --gap: calc(100% / var(--n) - var(--dot) + 2px); top: calc(50% - 0.75px); height: 1.5px; width: var(--gap); margin-left: calc(var(--dot) / 2 - 1px); background: var(--thread); transform: none; transition: none; }
   .beads .bar:last-child { display: none; }
   .beads .dot:not(.on, .today) { box-shadow: inset 0 0 0 1.5px var(--thread); }
   .beads .dot { background: none; }

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 process.env.TZ = "Europe/London";
 const { facts, split, nextEvents, nextRange, weekPhoto, recapSunday, recapOpen, mostOn, beside, names } = await import("../src/lib/mind/recap-logic.ts");
 
-const none = () => ({ sessions: [], ticks: {}, todos: [], tops: [], steps: [], focus: [], journal: [], txs: [], watched: [], read: [], played: [], people: [] });
+const none = () => ({ sessions: [], ticks: {}, todos: [], tops: [], focus: [], txs: [], watched: [], read: [], played: [], people: [] });
 const by = (l) => Object.fromEntries(l.map((f) => [f.key, f.value]));
 
 test("an empty week has nothing to show", () => {
@@ -31,9 +31,8 @@ test("a week over New Year counts both years, and nothing outside it", () => {
 test("a tick counts on the day it was made, not on the day it was planned for", () => {
   const d = none();
   d.todos = [{ text: "Post the letter", done: true, date: null }, { text: "Early bird", done: true, date: "2026-12-17" }, { text: "Old way", done: true, date: "2026-12-19" }];
-  d.steps = [{ text: "Run 5 km", done: true, date: null }];
-  d.logs = [{ date: "2026-12-10", done: ["Early bird"] }, { date: "2026-12-16", done: ["Post the letter", "run 5 km"] }, { date: "2026-12-17", done: [] }];
-  assert.deepEqual(by(facts(d, "2026-12-20")), { todos: "2", steps: "1" });
+  d.logs = [{ date: "2026-12-10", done: ["Early bird"] }, { date: "2026-12-16", done: ["Post the letter"] }, { date: "2026-12-17", done: [] }];
+  assert.deepEqual(by(facts(d, "2026-12-20")), { todos: "2" });
   assert.equal(facts(d, "2026-12-20").find((f) => f.key === "todos").line, "Old way and Post the letter");
 });
 
@@ -46,11 +45,10 @@ test("under each number stands a fact, never praise", () => {
   const d = none();
   d.sessions = [{ date: "2026-12-08" }, { date: "2026-12-09" }, { date: "2026-12-15" }];
   d.focus = [{ date: "2026-12-09", minutes: 100 }, { date: "2026-12-15", minutes: 60 }];
-  d.journal = [{ date: "2026-12-14", words: 20 }, { date: "2026-12-16", words: 30 }];
   d.tops = [{ text: "Post", done: true, date: "2026-12-17" }];
   d.people = [{ name: "Sam", seen: "2026-12-15" }, { name: "Mum", seen: "2026-12-16" }];
   d.watched = [{ tag: "movie", date: "2026-12-18", title: "Paper Moon" }];
-  assert.deepEqual(Object.fromEntries(facts(d, "2026-12-20").map((f) => [f.key, f.line])), { workouts: "1 fewer than the week before", focus: "40m less than the week before", words: "On 2 of 7 days", todos: "All on Thursday", people: "Sam and Mum", films: "Paper Moon" });
+  assert.deepEqual(Object.fromEntries(facts(d, "2026-12-20").map((f) => [f.key, f.line])), { workouts: "1 fewer than the week before", focus: "40m less than the week before", todos: "All on Thursday", people: "Sam and Mum", films: "Paper Moon" });
 });
 
 test("a week with a clock change keeps all seven days", () => {

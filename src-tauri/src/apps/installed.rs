@@ -137,6 +137,7 @@ fn own(p: &Package) -> windows::core::Result<bool> {
 /// The Store apps with a place in the Start menu.
 fn store() -> Vec<Entry> {
     let xbox: Vec<String> = read::xbox().iter().map(|n| n.to_lowercase()).collect();
+    crate::pc::startup::com_stays();
     let Ok(all) = PackageManager::new().and_then(|m| m.FindPackagesByUserSecurityId(&HSTRING::new())).and_then(|l| l.First()) else { return vec![] };
     let one = |p: Package| -> windows::core::Result<Option<Entry>> {
         if !own(&p)? { return Ok(None); }
@@ -282,6 +283,7 @@ fn remove(full: &str) -> Result<(), String> {
     if super::pretend() { return Err("A test uninstalls nothing.".into()); }
     let full = HSTRING::from(full);
     let work = move || -> windows::core::Result<()> {
+        crate::pc::startup::com_stays();
         let windows = PackageManager::new()?;
         // No user named is the one who is signed in. Windows is asked again: the list can be some minutes old.
         let app = windows.FindPackageByUserSecurityIdPackageFullName(&HSTRING::new(), &full).map_err(|_| win32::ERROR_INSTALL_PACKAGE_NOT_FOUND.to_hresult())?;

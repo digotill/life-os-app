@@ -5,6 +5,7 @@
   import HeadArt from "$lib/art/HeadArt.svelte";
   import Seek from "$lib/settings/Seek.svelte";
   import { here, pathOf } from "$lib/shell/here";
+  import { strip } from "$lib/shell/strips";
   import { find } from "./find.svelte";
 
   let { name, one, all, shown, about, loaded, hint, children }: {
@@ -20,7 +21,7 @@
   const some = (n: number) => `${n.toLocaleString("en-GB")} ${n === 1 ? one : name}`;
 </script>
 
-<header class="page-head">
+<header class="page-head stays" use:strip={".find, .btn"}>
   <div>
     <h1 class="page-title rise">{all ? some(all) : `${name[0].toUpperCase()}${name.slice(1)}`}</h1>
     <p class="page-sub rise" style="--d: 30ms" role="status">{#if words && all}{shown ? some(shown) : `No ${one}`} with "{words.length > 40 ? `${words.slice(0, 39)}\u2026` : words}"{:else}{loaded && !all ? about : "\u00a0"}{/if}</p>

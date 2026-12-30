@@ -35,7 +35,7 @@
   }
 </script>
 
-<div class="secret" class:open data-tell="Private things show only after your PIN.">
+<div class="secret" class:open>
   <svg viewBox="0 0 24 24" aria-hidden="true"><path d={open ? "M7 10.4Q12 10.2 17 10.4C18.7 10.4 19.8 11.5 19.9 13.2Q20.1 15.7 19.9 18.2C19.8 19.9 18.7 21 17 21Q12 21.2 7 21C5.3 21 4.2 19.9 4.1 18.2Q3.9 15.7 4.1 13.2C4.2 11.5 5.3 10.4 7 10.4zM7.8 10.2L7.8 7.6C7.8 4.8 9.3 3.1 12 3.1C14 3.1 15.4 4.1 16 5.8" : "M7 10.4Q12 10.2 17 10.4C18.7 10.4 19.8 11.5 19.9 13.2Q20.1 15.7 19.9 18.2C19.8 19.9 18.7 21 17 21Q12 21.2 7 21C5.3 21 4.2 19.9 4.1 18.2Q3.9 15.7 4.1 13.2C4.2 11.5 5.3 10.4 7 10.4zM7.8 10.2L7.8 7.6C7.8 4.8 9.3 3.1 12 3.1C14.7 3.1 16.2 4.8 16.2 7.6L16.2 10.2"} /></svg>
   {#if asks && !open}
     <form onsubmit={send} aria-label="Open the private things">

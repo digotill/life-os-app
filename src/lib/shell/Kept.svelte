@@ -20,7 +20,7 @@
 </script>
 
 {#if on}
-  <div class="page" class:broad={page.id.startsWith("/media")} bind:this={page.el} out:rest|global>{#if page.into}<i hidden use:into></i>{/if}{#if page.own}<Own of={page.own} />{:else}{@render children()}{/if}</div>
+  <div class="page" class:broad={/^\/(media|games)/.test(page.id)} bind:this={page.el} out:rest|global>{#if page.into}<i hidden use:into></i>{/if}{#if page.own}<Own of={page.own} />{:else}{@render children()}{/if}</div>
 {/if}
 
 <style>

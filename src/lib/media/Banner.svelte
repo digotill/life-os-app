@@ -2,13 +2,13 @@
      Without a wide picture it is one deep colour, that of the poster or of the app, with a cut-paper room at the right (art/scenes) and the poster in it. -->
 <script module lang="ts">
   /** What the top of a page shows of a title. */
-  export type Stage = { title: string; kind: string; /** a picture of its own, like a video's thumbnail */ art?: string; /** a cover of its own, like Steam's */ tall?: string; /** the small line above the name: Film, Series, Game */ top: string; note: string; /** how far he is, 0 to 1 */ ratio?: number; cta: string; onplay: () => void; /** opens the page of the title */ onpage?: () => void };
+  export type Stage = { title: string; kind: string; /** a picture of its own, like a video's thumbnail */ art?: string; /** a cover of its own, like Steam's */ tall?: string; /** the small line above the name: Film, Series, Game */ top: string; note: string; /** how far he is, 0 to 1 */ ratio?: number; cta: string; onplay: () => void; /** opens the page of the title */ onpage?: () => void; /** takes it off what he goes on with */ onoff?: () => void };
 </script>
 
 <script lang="ts">
   import type { Snippet } from "svelte";
   import TabIcon from "$lib/icons/TabIcon.svelte";
-  import { posterOf, wideOf, pickCover } from "./covers.svelte";
+  import { posterOf, wantWide, wideOf, pickCover } from "./covers.svelte";
   import { tintOf } from "./tints.svelte";
   import Cover from "./Cover.svelte";
   import { stoodOpen } from "./case";
@@ -19,6 +19,7 @@
     note?: string; /** how far he is, 0 to 1 */ ratio?: number; /** the button; none while the library loads */ cta?: string; onplay?: () => void; onpage?: () => void; /** it is the page of one title: Back stands in its corner */ onback?: () => void; /** more beside the button */ acts?: Snippet; /** the button cannot be pressed */ off?: boolean; /** see Cover: on the page of a title its poster flies here out of the shelf and stands open */ grow?: string;
   } = $props();
   const kept = $derived(wideOf(title));
+  $effect(() => { if (!plain) wantWide(title, kind); });
   let soft = $state(""); // the kept one is too small for this width: `art` takes its place, such as Steam's wide picture
   const wide = $derived((kept !== soft && kept) || art || kept);
   const poster = $derived(posterOf(title) || tall);
@@ -30,7 +31,7 @@
   const loaded = (e: Event) => { got = e.currentTarget as HTMLImageElement; judge(); };
   function judge() {
     if (!got || !room) return;
-    if (got.naturalWidth >= room * Math.min(devicePixelRatio, 1.5) * 0.7) fits = wide; else if (art && wide === kept) soft = kept; else small = wide;
+    if (got.naturalWidth >= room * Math.min(devicePixelRatio, 1.5) * 0.6) fits = wide; else if (art && wide === kept) soft = kept; else small = wide;
     got = undefined;
   }
   // A picture already decoded (shell/ready.ts) is there from the first frame, with no fade.
@@ -39,13 +40,13 @@
 </script>
 
 <!-- svelte-ignore a11y_no_static_element_interactions -->
-<section class="banner pane selfglass dyed rise" class:plain data-tell="Where you stopped; press the button to go on." style={tint} bind:borderBoxSize={null, (s: ResizeObserverSize[]) => { room = s?.[0]?.inlineSize ?? 0; judge(); }} aria-label={cta ? `${cta} ${title}` : title} aria-busy={!cta && !note} oncontextmenu={(e) => { e.preventDefault(); if (!plain) pickCover(title, kind, true); }}>
+<section class="banner pane selfglass dyed rise" class:plain style={tint} bind:borderBoxSize={null, (s: ResizeObserverSize[]) => { room = s?.[0]?.inlineSize ?? 0; judge(); }} aria-label={cta ? `${cta} ${title}` : title} aria-busy={!cta && !note} oncontextmenu={(e) => { e.preventDefault(); if (!plain) pickCover(title, kind, true); }}>
   {#if wide && small !== wide}
     <img {@attach here} class="full" class:in={fits === wide} class:ready src={wide} alt="" draggable="false" decoding="async" onload={loaded} onerror={() => { if (art && wide === kept) soft = kept; else small = wide; }} />
   {/if}
   <div class="who onpic" class:none={!cta && !note}>
     {#if cta || note}
-      {#if top}<div class="top"><TabIcon of="/media/{scene}" />{top}</div>{/if}
+      {#if top}<div class="top"><TabIcon of={scene === "games" ? "/games" : `/media/${scene}`} />{top}</div>{/if}
       <h2 class:long={title.length > 14} class:longer={title.length > 30}>{title}</h2>
       <p>{note}</p>
       {#if ratio >= 0}<div class="bar"><span style:transform="scaleX({Math.min(1, ratio)})"></span></div>{/if}

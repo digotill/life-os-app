@@ -4,8 +4,9 @@ import assert from "node:assert/strict";
 import { deflateRawSync } from "node:zlib";
 import { openZip, pageEntries, extract } from "../src/lib/media/zip.ts";
 import { isTall, kept, near, pageUnder } from "../src/lib/media/strip-logic.ts";
-import { SHOPS, capturesOf, gamesWithTime, lastDay, listed, shortHours, sinceWords, weekBars } from "../src/lib/media/games-logic.ts";
-import { counted, begunFirst, hours, nearEnd, skipEnd, resumeAt, clock, bytes, resumeIndex, newestIndex, startPage, clipDate, sortClips, sortOf, ytLink, span, tonight, stretch, swipeEnd, openedLast, patched } from "../src/lib/media/lib-logic.ts";
+import { SHOPS, capturesOf, gamesWithTime, lastDay, listed, shortHours, sinceWords, weekBars, withUsed } from "../src/lib/media/games-logic.ts";
+import { counted, begunFirst, begunNow, offAt, hours, nearEnd, skipEnd, resumeAt, clock, bytes, resumeIndex, newestIndex, startPage, clipDate, sortClips, sortOf, ytLink, span, tonight, stretch, swipeEnd, openedLast, patched } from "../src/lib/media/lib-logic.ts";
+import { sponsorAt } from "../src/lib/media/lib-logic.ts";
 
 function zip(files, comment = "") {
   const parts = [], dir = [];
@@ -140,6 +141,12 @@ test("games stand in the order they were played, with the time beside them", () 
   assert.equal(sinceWords(t("x", 0, 7200, "2025-01-02"), now), "2 hours in all, last played on 2 January 2025");
 });
 
+test("a game has the larger of its own time and what the list of apps knows", () => {
+  const u = (secs, last, week = 0) => ({ secs, week, last });
+  const got = withUsed([{ game: "Kart", week: 60, total: 600, last: "2026-12-20" }, { game: "Gone", week: 0, total: 90, last: "2026-01-01" }], [{ app: "a", played: "Kart" }, { app: "b", played: "Farm" }, { app: "c", played: "Never" }], { a: u(9000, "2026-11-01"), b: u(7200, "2026-12-01"), c: u(9000, "") });
+  assert.deepEqual(got.map((t) => [t.game, t.total, t.week, t.last]), [["Kart", 9000, 60, "2026-12-20"], ["Farm", 7200, 0, "2026-12-01"], ["Gone", 90, 0, "2026-01-01"]]);
+});
+
 test("the list of games: three orders, a name without its marks, the hours and the last day", () => {
   const g = (name, total) => ({ name, time: total ? { game: name, week: 0, total, last: "2026-12-01" } : undefined });
   const all = [g("R.E.P.O.", 100), g("Ábaco 10", 900), g("Zed", 0), g("Abaco 9", 500)], names = (l) => l.map((x) => x.name);
@@ -204,4 +211,35 @@ test("a list of photos takes only what is new to it", () => {
   assert.deepEqual(now, { root: "P", library: [f("new"), f("b"), f("c", "other")], review: [], mark: "2" });
   assert.equal(had.library.length, 3); // the list he has on the screen is not touched
   assert.deepEqual(patched(had, { mark: "3", gone: [], came: [], review: [] }).library, had.library);
+});
+
+test("continue watching: only what is begun and not finished, the last one opened first", () => {
+  const file = (rel, more = {}) => ({ rel, ...more }), show = { name: "Show", items: [file("s1"), file("s2")] }, film = { name: "Film", items: [file("f")] };
+  const map = (l) => Object.fromEntries(l.map(([rel, pos, done = false]) => [rel, { rel, pos, done }])), of = (titles, l, seen) => begunNow(titles, map(l), 5, seen).map((x) => [x.title.name, x.at]);
+  assert.deepEqual(of([show, film], [["f", 90], ["s1", 0, true]]), [["Show", 1], ["Film", 0]]);
+  assert.deepEqual(of([show, film], [["f", 0, true], ["s1", 0, true], ["s2", 0, true]]), []);
+  assert.deepEqual(of([show, film], [["f", 3]]), [], "a few seconds are no start");
+  assert.deepEqual(of([film], [["f", 90]], () => true), [], "it is on the list of finished ones");
+  assert.deepEqual(of([{ name: "Film", items: [file("f", { bad: "HEVC" })] }], [["f", 90]]), []);
+  // One video in a channel and in two playlists: twice the same key would leave Watch empty.
+  const list = (name) => ({ name, items: [file("v"), file("w")] });
+  assert.deepEqual(of([{ name: "Video", items: [file("v")] }, list("A"), list("B")], [["v", 90]]), [["Video", 0]]);
+});
+
+test("Skip sponsor shows while one plays, and not in a video that was cut since", () => {
+  const l = [{ from: 3, to: 12, of: 20 }, { from: 30, to: 40, of: 0 }];
+  assert.deepEqual([2, 2.6, 10.9, 11.5, 35].map((t) => sponsorAt(l, t, 20.4)?.from), [undefined, 3, 3, undefined, 30]);
+  assert.equal(sponsorAt(l, 5, 25), undefined);
+  assert.equal(sponsorAt(l, 5, NaN)?.from, 3);
+});
+
+test("a series that was taken off stays away until his place in it is another one", () => {
+  const map = (...l) => Object.fromEntries(l.map(([rel, pos, done = false]) => [rel, { rel, pos, done }])), show = ["A/1", "A/2"].map((rel) => ({ rel }));
+  const was = map(["A/1", 0, true], ["A/2", 9], ["B", 7]), off = ["A/2 · 9"];
+  assert.equal(offAt(was, 5, off)(show), true);
+  assert.equal(offAt(was, 5, off)([{ rel: "B" }]), false);
+  assert.equal(offAt(was, 5, off)([{ rel: "C" }]), false, "never opened");
+  assert.equal(offAt(was, 5, [])(show), false);
+  assert.equal(offAt(map(["A/1", 0, true], ["A/2", 12]), 5, off)(show), false, "he went on");
+  assert.equal(offAt(map(["A/2", 9], ["A/1", 0, true]), 5, off)(show), false, "he opened another file of it");
 });

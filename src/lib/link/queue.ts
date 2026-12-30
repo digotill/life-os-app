@@ -11,21 +11,23 @@ const set = (s: string) => new Set(s.trim().split(/\s+/));
 export const READS = set(`
   calendar_list calendar_events calendar_saved calendar_cached_at calendar_repeat calendar_pauses calendar_home read_day read_goals overview_summary low_days
   gym_routines gym_sessions gym_summary settings_get settings_info dict_words
-  money_plan money_all money_accounts money_more plan_goals plan_todos plan_habits plan_habit_ticks plan_focus plan_year day_look
+  money_plan money_all money_accounts money_more plan_todos plan_habits plan_habit_ticks plan_focus plan_year day_look
   library_scan library_pages clips_scan progress_list library_subs focus_beats bin_list games_installed covers_list
   photos_cached photos_scan photo_preview media_list history_list
-  wb_selfcare wb_food wb_recipes wb_groceries wb_usual wb_aisles proj_list vision_board vision_photo
-  journal_list journal_read notes_list notes_mtime reset_read home_cleaning home_closet home_closet_photo shopping shopping_photo
+  wb_selfcare wb_food wb_recipes wb_groceries wb_usual wb_aisles proj_list
+  journal_list journal_read notes_list notes_mtime reset_read home_cleaning shopping shopping_photo
   jarvis_chats jarvis_open jarvis_list apps_list updates_last playtime_list learning_index learning_lesson code_load code_skipped life_people life_trips life_lists near_dates albums_list
-  weather ask_examples foryou_list foryou_status shelf_list updates_today updates_more updates_weather updates_cities
+  weather ask_examples foryou_list foryou_status shelf_list updates_today airing_today updates_more updates_weather updates_cities
   services_saved services_find services_places storage_state storage_open music_lists music_songs`);
+READS.add("free_games");
+for (const c of ["recipes_find", "recipes_kind", "recipes_show", "recipes_picture"]) READS.add(c);
 
 /** Changes that only add or tick. These may wait for the laptop. */
 export const WAITS = set(`
   plan_item_add plan_item_done plan_habit_add plan_habit_set plan_focus_log wb_grocery_add wb_grocery_set
   wb_food_add wb_food_set wb_sc_add wb_selfcare_tick life_check_add life_check_set media_add append_inbox
-  vision_add_words goals_add home_job_done money_plan_add history_add reset_tick
-  learning_mark shopping_add write_day gym_save_session day_cooked`);
+  goals_add home_job_done money_plan_add history_add reset_tick
+  learning_mark learning_time shopping_add write_day gym_save_session day_cooked`);
 
 /** A change that writes a whole thing back is checked against what the phone read of it. */
 export function checked(cmd: string, args: Args): Read | undefined {
@@ -78,8 +80,6 @@ export function patch(c: { cmd: string; args: Args }, read: Read, value: any): u
     }
     case "plan_item_add plan_todos": return a.file === "todo.md" ? [...value, item({ text: a.text, date: a.date || null })] : undefined;
     case "plan_item_done plan_todos": return a.file === "todo.md" ? tick(value, line) : undefined;
-    case "plan_item_add plan_goals": return value.map((g: any) => (g.file === a.file ? { ...g, steps: [...g.steps, item({ text: a.text, date: a.date || null })] } : g));
-    case "plan_item_done plan_goals": return value.map((g: any) => (g.file === a.file ? { ...g, steps: tick(g.steps, line) } : g));
     case "plan_item_add proj_list": return value.map((e: any) => (e.file === a.file ? { ...e, items: [...e.items, item({ text: a.text, date: a.date || null })] } : e));
     case "plan_item_done proj_list": return value.map((e: any) => (e.file === a.file ? { ...e, items: tick(e.items, line) } : e));
     case "plan_habit_add plan_habits": return [...value, a.name.trim()];

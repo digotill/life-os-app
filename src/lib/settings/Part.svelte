@@ -1,18 +1,18 @@
 <!-- One part of Settings: a plain card with its name, what is in it, and the rows behind a press. The head of an open one is lighter.
-     Native details, as Fold. `tell` is for the tutorial. -->
+     Native details, as Fold. -->
 <script lang="ts">
   import type { Snippet } from "svelte";
   import TabIcon from "$lib/icons/TabIcon.svelte";
   import { stood } from "$lib/ui/fold";
 
-  let { id, icon, title, line, flag = "", tell, open = $bindable(), children }: {
-    id: string; icon: string; title: string; /** what is in it, in a few words */ line: string; /** something in it needs a look */ flag?: string; tell: string; open?: boolean; children: Snippet;
+  let { id, icon, title, line, flag = "", open = $bindable(), children }: {
+    id: string; icon: string; title: string; /** what is in it, in a few words */ line: string; /** something in it needs a look */ flag?: string; open?: boolean; children: Snippet;
   } = $props();
   // A colour still on its way in a part that shuts would never end, and the window would draw frames for ever.
   const rest = async (e: Event) => { const d = e.currentTarget as HTMLDetailsElement; await stood(); if (!d.open) for (const a of d.querySelector(".in")!.getAnimations({ subtree: true })) a.cancel(); };
 </script>
 
-<details class="part card" id="s-{id}" data-stays data-tell={tell} bind:open ontoggle={rest}>
+<details class="part card" id="s-{id}" data-stays bind:open ontoggle={rest}>
   <summary>
     <TabIcon of={icon} on={open} />
     <h2>{title}</h2>
@@ -28,7 +28,7 @@
   .part:has(:global(.sw > .pick)) { overflow: visible; } /* the colour picker may stand out of its card */
   summary { display: flex; align-items: center; gap: 4px 11px; min-height: 60px; padding: 10px 20px; cursor: pointer; list-style: none; }
   summary::-webkit-details-marker { display: none; }
-  .part[open] > summary { background: rgb(255 255 255 / 0.8); }
+  .part[open] > summary { background: rgb(255 255 255 / 0.3); }
   :global([data-scheme="dark"]) .part[open] > summary { background: rgb(255 255 255 / 0.055); }
   h2 { flex: none; margin: 0; font-size: 19px; font-weight: 700; }
   .line { flex: 1; min-width: 0; font-size: 14.5px; color: var(--ink-soft); }

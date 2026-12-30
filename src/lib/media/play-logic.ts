@@ -16,6 +16,16 @@ export function orderOf(n: number, shuffle: boolean, first = 0, rand = Math.rand
   if (at > 0) [all[0], all[at]] = [all[at], all[0]];
   return all;
 }
+/**
+ * The order with the songs that were put in by hand: `now` plays, `wait` comes right after it, then the list goes on after its own song `last`.
+ * `now` is another one than `last` when a song that was put in plays. What was put in and has played is no longer there.
+ */
+export function orderWith(n: number, shuffle: boolean, last: number, now: number, wait: number[], rand = Math.random): { order: number[]; at: number } {
+  const all = orderOf(n, shuffle, last, rand), k = all.indexOf(last) + 1, put = now === last ? [] : [now];
+  return { order: [...all.slice(0, k), ...put, ...wait, ...all.slice(k)], at: k - 1 + put.length };
+}
+/** What was played last stands first, each once, and only so many. */
+export const lately = (was: string[], id: string, most = 12): string[] => [id, ...was.filter((x) => x !== id)].slice(0, most);
 /** The next place in an order of n, -1 at its end. A press on Next leaves a song that repeats. */
 export function nextOf(n: number, at: number, repeat: Repeat, pressed = false): number {
   if (!n) return -1;

@@ -8,44 +8,45 @@ use std::{collections::HashMap, fs, path::{Path, PathBuf}, sync::Mutex, time::Sy
 
 /// Where each file shows up. First match wins; a trailing `/` matches a folder. Add a row per new area.
 const ROUTES: &[(&str, &str)] = &[
-    ("goals/", "/plan/goals"),
     ("goals.md", "/"),
     ("todo.md", "/plan/todo"),
     ("habits.md", "/overview/habits"),
     ("today/", "/"),
     ("gym/", "/fitness"),
     ("focus.md", "/plan/focus"),
+    ("clock.md", "/plan/clock"),
     ("year/", "/calendar/year"),
     ("inbox.md", "/plan/todo"),
     ("projects/", "/plan/projects"),
     ("work/", "/plan/projects"),
-    ("vision.md", "/plan/vision"),
     ("self-care.md", "/wellbeing/self-care"),
-    ("meals/aisles.md", "/shopping/?album=Groceries"),
-    ("meals/usual.md", "/shopping/?album=Groceries"),
+    ("meals/aisles.md", "/wellbeing/meals"),
+    ("meals/usual.md", "/wellbeing/meals"),
     ("meals/", "/wellbeing/meals"),
-    ("groceries.md", "/shopping/?album=Groceries"),
+    ("groceries.md", "/wellbeing/meals"),
     ("shopping.md", "/shopping"),
     ("journal/", "/journal"),
     ("notes/", "/notes"),
+    ("brain-dump/", "/plan/dump"),
+    ("sections/", "/own"),
     ("reset/", "/journal/reset"),
     ("reset.md", "/journal/reset"),
     ("money/", "/money"),
-    ("cleaning.md", "/wellbeing/cleaning"),
-    ("closet.md", "/shopping/have"),
+    ("cleaning.md", "/wellbeing/self-care"),
     ("people.md", "/people"),
-    ("papers.md", "/plan/documents"),
+    ("papers.md", "/photos/albums/documents"),
     ("people/", "/people"),
-    ("trips/", "/plan/travel"),
+    ("trips/", "/travel"),
     ("lists/", "/notes/lists"),
     ("media/watch.md", "/media/watch"),
-    ("media/games.md", "/media/games"),
+    ("media/games.md", "/games"),
     ("media/reading.md", "/media/read"),
     ("reading.md", "/media/read"), // the old place
     ("media/watched.md", "/media/watch"),
-    ("media/played.md", "/media/games"),
+    ("media/played.md", "/games"),
     ("media/read.md", "/media/read"),
     ("media/music.md", "/media/music"),
+    ("media/playlists/", "/media/music"),
     ("media/", "/media/watch"), // progress, channels and their videos, For you
     ("phone-inbox.md", if crate::link::ON { "/settings" } else { "/" }),
     ("pc/", "/pc/apps"),
@@ -76,6 +77,8 @@ fn route_of(file: &str) -> &'static str {
 pub(crate) fn opens(file: &str, text: &str, line: &str) -> String {
     let route = route_of(file);
     let (top, name) = (file.split('/').next().unwrap_or(""), file.rsplit('/').next().unwrap_or("").trim_end_matches(".md"));
+    let plain = |what: &str| what.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect::<String>();
+    if top == crate::sections::DIR { return format!("{route}/{}", plain(name)); } // each is a page, also one that was put away
     let lesson;
     let (key, what) = match top {
         "notes" | "lists" if file.split('/').count() > 2 => ("away", file),
@@ -91,8 +94,7 @@ pub(crate) fn opens(file: &str, text: &str, line: &str) -> String {
         "learning" => match crate::learning::own::key_at(text, name, line) { Some(k) => { lesson = k; ("lesson", lesson.as_str()) } None => return route.into() },
         _ => return route.into(),
     };
-    let safe: String = what.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
-    format!("{route}/?{key}={safe}")
+    format!("{route}/?{key}={}", plain(what))
 }
 
 /// A line without its Markdown marks: `- [ ] Buy shoes` reads `Buy shoes`.
@@ -148,8 +150,9 @@ pub(crate) fn search_in(base: &Path, query: &str, texts: &mut Texts) -> Vec<Hit>
     let (mut out, mut many) = (vec![], 0);
     for (at, len, p) in &found {
         let file = rel(p);
-        // Old week plans, which no page shows, and the calendar: its files hold rules and ids, and its events have their own pages.
-        if file.starts_with("meals/plan-") || file.starts_with("calendar/") { continue; }
+        // Old week plans and the old closet, which no page shows, and the calendar: its files hold rules and ids, and its events have their own pages.
+        // The big goals and the vision board have no page any more: an open goal is found as its project.
+        if file.starts_with("meals/plan-") || file == "closet.md" || file.starts_with("calendar/") || file.starts_with("goals/") || file == "vision.md" { continue; }
         // A tool of Make is found by its name. What it says and what it keeps stays in its folder.
         if let Some(rest) = file.strip_prefix("tools/") {
             if let Some(name) = rest.strip_suffix("/about.md").filter(|n| { let n = folded(n); words.iter().all(|w| n.contains(w)) }) {
@@ -165,11 +168,11 @@ pub(crate) fn search_in(base: &Path, query: &str, texts: &mut Texts) -> Vec<Hit>
         }
         let (text, low) = { let t = &texts[p]; (&t.2, &t.3) };
         if !words.iter().all(|w| low.contains(w)) { continue; }
-        let (mut here, mut log, mut hung) = (vec![], false, false);
+        let (mut here, mut log) = (vec![], false);
         for (i, (l, f)) in text.lines().zip(low.lines()).enumerate() {
-            if l.starts_with("## ") { log = file.starts_with("today/") && crate::plan::is_log(l); hung = file == "vision.md" && l.trim_end() == crate::vision::PLACES; }
+            if l.starts_with("## ") { log = file.starts_with("today/") && crate::plan::is_log(l); }
             if log { continue; } // a to-do that was ticked, or a recipe that was cooked: it is found where it stands
-            if hung && (l.starts_with("## ") || crate::vision::place_of(l).is_some()) { continue; } // so is a piece of the board
+            if l.starts_with(crate::goals::FROM) { continue; } // says for the app alone where a project came from
             if !words.iter().all(|w| f.contains(w)) || crate::media::book_line(&file, l) { continue; }
             let plain = bare(l);
             let shown = if words.iter().all(|w| folded(plain).contains(w)) { plain } else { l.trim() }; // someone looks for the marks themselves
@@ -225,9 +228,11 @@ mod tests {
     fn finds_lines_in_nested_files_with_routes() {
         let d = tmp("lines");
         let mut t = Texts::new();
-        fs::create_dir_all(d.join("goals/archive")).unwrap();
-        fs::create_dir_all(d.join("today")).unwrap();
-        fs::write(d.join("goals/archive/Run.md"), "# Run\n- [ ] Buy SHOES\n").unwrap();
+        for dir in ["projects/archive", "goals", "today"] { fs::create_dir_all(d.join(dir)).unwrap(); }
+        fs::write(d.join("projects/archive/Run.md"), "# Run\n- [ ] Buy SHOES\n\nFrom: goals/Run shoes.md\n").unwrap(); // the line of the app is no hit
+        // The big goals and the vision board of before have no page: their files stay and are not searched.
+        fs::write(d.join("goals/Run.md"), "# Run\n- [ ] Buy shoes\n").unwrap();
+        fs::write(d.join("vision.md"), "- Red shoes\n").unwrap();
         fs::write(d.join("today/2026-12-19.md"), "- [ ] shoes back\n\n## Done\n\n- Buy shoes\n\n## Notes\n").unwrap(); // the ticked one is found where it stands
         fs::write(d.join("notes.md"), "shoes\n").unwrap();
         fs::write(d.join("skip.txt"), "shoes\n").unwrap();
@@ -235,23 +240,20 @@ mod tests {
         fs::write(d.join("meals/plan-2026-12-14.md"), "- Dinner: shoes\n").unwrap(); // an old week plan is not searched
         fs::create_dir_all(d.join("calendar")).unwrap();
         fs::write(d.join("calendar/Demo.md"), "## Buy shoes\n- when: 2026-12-14\n").unwrap();
+        fs::write(d.join("closet.md"), "## Items\n\n- Black shoes [Shoes]\n").unwrap(); // no page shows it
         // The Health book is private: no word of it shows, and the other files still do.
         fs::create_dir_all(d.join("_health")).unwrap();
         for f in ["health.md", "health-LAPTOP.md"] { fs::write(d.join("_health").join(f), "## Conditions\n\n- shoes allergy\n- Asthma\n").unwrap(); }
         assert!(search_in(&d, "asthma", &mut t).is_empty() && search_in(&d, "conditions", &mut t).is_empty());
-        // Newest first: the day file, then notes, then the old goal.
+        // Newest first: the day file, then notes, then the old project.
         let age = |f: &str, days: u64| fs::File::options().write(true).open(d.join(f)).unwrap()
             .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(days * 86_400)).unwrap();
-        age("goals/archive/Run.md", 300);
+        age("projects/archive/Run.md", 300);
         age("notes.md", 5);
         let h = search_in(&d, " Shoes ", &mut t);
         let got: Vec<_> = h.iter().map(|h| (h.file.as_str(), h.line, h.route.as_str())).collect();
-        assert_eq!(got, [("today/2026-12-19.md", 1, "/"), ("notes.md", 1, "/"), ("goals/archive/Run.md", 2, "/plan/goals")]);
+        assert_eq!(got, [("today/2026-12-19.md", 1, "/"), ("notes.md", 1, "/"), ("projects/archive/Run.md", 2, "/plan/projects")]);
         assert_eq!(h[2].text, "Buy SHOES");
-        // The board: a place is no hit, what he wrote under the places is.
-        fs::write(d.join("vision.md"), "- Red boots\n\n## Places\n\n120 340 Red boots\n- Green boots\n").unwrap();
-        assert_eq!(search_in(&d, "boots", &mut t).iter().map(|h| h.line).collect::<Vec<_>>(), [1, 6]);
-        assert!(search_in(&d, "places", &mut t).is_empty());
         assert_eq!(search_in(&d, "- [ ] buy", &mut t)[0].text, "- [ ] Buy SHOES");
         assert!(search_in(&d, "  ", &mut t).is_empty());
         fs::write(d.join("aa-long.md"), "x".repeat(300) + " shoes").unwrap();
@@ -322,12 +324,12 @@ mod tests {
     fn a_hit_opens_its_own_note_day_person_or_trip() {
         let o = |f: &str, l: &str| opens(f, "# Maya \u{b7} x\n", l);
         assert_eq!(o("journal/2026-12-23.md", ""), "/journal/?day=2026-12-23");
-        assert_eq!(o("trips/Lisbon.md", ""), "/plan/travel/?trip=trips%2FLisbon.md");
+        assert_eq!(o("trips/Lisbon.md", ""), "/travel/?trip=trips%2FLisbon.md");
         assert_eq!(o("people.md", "- Sam \u{b7} Friend"), "/people/?person=Sam");
         assert_eq!(opens("learning/Maths.md", "# Maths\n\nId: my_m\n\n## A\nId: a\n\nslope\n\n## B\nId: b\n\n ## tide\n", " ## tide"), "/learning/?lesson=my_m%23b");
         assert_eq!(opens("people/Maya.md", "# Maya\n\ntea", ""), "/people/?person=Maya");
         assert_eq!(o("notes/archive/Old.md", ""), "/notes/?away=notes%2Farchive%2FOld.md");
-        assert_eq!((o("lists/Films.md", ""), o("goals/archive/Run.md", "")), ("/notes/lists/?list=lists%2FFilms.md".into(), "/plan/goals".into()));
+        assert_eq!((o("lists/Films.md", ""), o("projects/archive/Run.md", "")), ("/notes/lists/?list=lists%2FFilms.md".into(), "/plan/projects".into()));
         assert_eq!((o("todo.md", "- [ ] Milk"), o("todo.md", "- [x] Milk")), ("/plan/todo/?tab=open".into(), "/plan/todo/?tab=done".into()));
         let long = format!("{} the green lamp stands there {}", "word ".repeat(80), "and so on ".repeat(40));
         let c = cut(&long, "green lamp");
@@ -341,6 +343,15 @@ mod tests {
         assert_eq!(route_of("x/todo.md"), "/");
         let list = "# Shopping\n\n- [ ] Lamp\n\n## Home & garden\n\n- [ ] Rug\n";
         assert_eq!((opens("shopping.md", list, "- [ ] Rug"), opens("shopping.md", list, "- [ ] Lamp")), ("/shopping/?album=Home%20%26%20garden".into(), "/shopping".into()));
-        for (f, to) in [("goals.md", "/"), ("closet.md", "/shopping/have"), ("groceries.md", "/shopping/?album=Groceries"), ("meals/usual.md", "/shopping/?album=Groceries"), ("meals/recipes.md", "/wellbeing/meals"), ("media/read.md", "/media/read"), ("media/played.md", "/media/games"), ("media/music.md", "/media/music"), ("media/channels/UC1.md", "/media/watch"), ("pc/apps.md", "/pc/apps")] { assert_eq!(route_of(f), to); }
+        for (f, to) in [("goals.md", "/"), ("groceries.md", "/wellbeing/meals"), ("meals/usual.md", "/wellbeing/meals"), ("meals/recipes.md", "/wellbeing/meals"), ("media/read.md", "/media/read"), ("media/played.md", "/games"), ("media/music.md", "/media/music"), ("media/playlists/Run.md", "/media/music"), ("media/channels/UC1.md", "/media/watch"), ("pc/apps.md", "/pc/apps")] { assert_eq!(route_of(f), to); }
     }
+}
+
+/// For fuzz.rs: what this module does with the text of a file.
+#[cfg(test)]
+pub(crate) fn shake(g: &mut crate::fuzz::Gen, t: &str) {
+    let (w, x) = (g.word(), g.word());
+    let (_, raw) = g.line(t);
+    g.run("opens", || for f in ["people.md", "journal/2026-12-20.md", "learning/a.md", "shopping.md", "todo.md", "calendar/a.md", "money/2026-12.md"] { opens(f, t, &raw); });
+    g.run("cut", || { cut(&raw, &w.to_lowercase()); cut(&w, &x); cut(t, &w); bare(&w); });
 }

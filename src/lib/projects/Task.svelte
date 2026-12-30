@@ -1,7 +1,8 @@
-<!-- One task of a list: tick, words, its kind, its day, and a round button that starts the clock for it. A press on the words opens
+<!-- One task of a list: tick, words, its kind, its day, and a round button that starts the clock for it. One
+     that is due, late or without a day says "Tomorrow" under the mouse. A press on the words opens
      what can be done with it (TaskPop), a drag moves it. While it is changed its fields stand in its place. -->
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { onDestroy, untrack } from "svelte";
   import { badDay, dateField } from "$lib/ui/DatePop.svelte";
   import Select from "$lib/ui/Select.svelte";
   import { hold } from "$lib/mind/autosave";
@@ -9,6 +10,7 @@
   import { onBack } from "$lib/ui/back";
   import KindPick from "./KindPick.svelte";
   import type { Desk } from "./desk.svelte";
+  import TreatChip from "$lib/TreatChip.svelte";
   import { days, dueSays, kindOf, listNames, rowOf, withKind, type Group, type Kind, type Step } from "./logic";
 
   let { desk, g, id, it }: { desk: Desk; g: Group; id: string; it: Step } = $props(); // `id` is the key of the task
@@ -18,23 +20,34 @@
   const late = $derived(!it.done && !!it.date && days(desk.today, it.date) < 0);
   const near = $derived(!it.done && !!it.date && !late && days(desk.today, it.date) <= 7);
   const open = $derived(desk.editing === id);
+  const off = $derived(!it.done && (!it.date || it.date <= desk.today)); // it can be put off
 
   let draft = $state({ name: "", kind: "" as Kind, date: "", to: "" });
   let busy = $state(false);
   let el = $state<HTMLElement>();
   $effect.pre(() => { if (open) untrack(() => (draft = { ...own, date: it.date ?? "", to: g.id })); });
   const shut = () => { if (desk.editing === id) desk.editing = ""; };
+  // The old words stay as they are when only the date or the list changes.
+  const typed = () => (draft.name.trim() === own.name && draft.kind === own.kind ? it.text : withKind(draft.kind, draft.name));
   async function save(e?: Event) {
     e?.preventDefault();
     if (busy || badDay(el)) return;
-    // The old words stay as they are when only the date or the list changes.
-    const text = draft.name.trim() === own.name && draft.kind === own.kind ? it.text : withKind(draft.kind, draft.name);
+    const text = typed();
     if (!draft.name.trim() || (text === it.text && draft.date === (it.date ?? "") && draft.to === g.id)) return shut();
     busy = true;
     const box = el!.getBoundingClientRect();
     if (await desk.change(g.id, id, it, text, draft.date, draft.to, box)) shut(); // a failed one stays open, so the typed text is not lost
+    else if (gone) lose();
     busy = false;
   }
+  // The other computer renamed the line or took it out: its row goes, the typed words do not.
+  let gone = false;
+  function lose() {
+    const text = typed(), { date, to } = draft;
+    shut();
+    if (draft.name.trim() && text !== it.text) desk.strand(text, () => desk.add(to, text, date));
+  }
+  onDestroy(() => { gone = true; if (open && !busy) lose(); });
   // An open row is typed text too: a click on the open tab saves it first. Still open after that means it failed.
   const keep = () => save().then(() => !open);
   $effect(() => { if (open) return hold(keep); });
@@ -58,15 +71,17 @@
     </form>
   {:else}
     <button class="text" aria-haspopup="dialog" aria-expanded={desk.asked?.key === id} onclick={(e) => desk.ask(g.id, id, e.currentTarget)}><span class="name" data-words={row.name}>{row.name}</span></button>
-    {#if row.kind || it.date}
-      <span class="tags">
+    {#if it.treat}<TreatChip treat={it.treat} />{/if}
+    {#if row.kind || it.date || off}
+      <span class="tags" class:off>
         {#if row.kind}<span class="kind" class:near>{row.kind}</span>{/if}
         {#if it.date && !it.done}<span class="date" class:late>{dueSays(it.date, desk.today)}{row.time ? ` ${row.time}` : ""}</span>{/if}
+        {#if off}<button class="put" aria-label="Tomorrow: {row.name}" onclick={() => desk.tomorrow(id, it)}>Tomorrow</button>{/if}
       </span>
     {/if}
     {#if !it.done}
       <button class="play" aria-label="Start the clock for {row.name}" onclick={() => desk.start(row.name)}>
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 3.8v8.4l6.7-4.2z" /></svg>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 4.4a4.9 4.9 0 1 0 0 9.8a4.9 4.9 0 1 0 0-9.8M8 9.3V6.6M6.5 1.8h3" /></svg>
       </button>
     {/if}
   {/if}
@@ -103,11 +118,19 @@
     flex: none; position: relative; width: 30px; height: 30px; margin: -1px 0; border-radius: 50%; display: grid; place-items: center;
     color: var(--ink-soft); background: var(--hover); transition: opacity 120ms var(--ease-out), transform 130ms var(--ease-out), background-color 150ms var(--ease-out);
   }
-  .play svg { width: 15px; fill: currentColor; }
+  .play svg { width: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; }
+  .put { display: none; }
   .play:active { transform: scale(0.92); }
   @media (hover: hover) and (pointer: fine) {
     .play { opacity: 0; }
     .row:hover .play, .row:focus-within .play { opacity: 1; }
+    /* "Tomorrow" stands where the day was, so no word moves. */
+    .tags.off { position: relative; justify-content: flex-end; min-width: 82px; }
+    .put { display: block; position: absolute; right: 0; top: 50%; height: 28px; margin-top: -14px; padding: 0 11px; border-radius: 999px; border: 1px solid var(--card-line); font-size: 12px; font-weight: 600; color: var(--ink-soft); opacity: 0; transition: opacity 120ms var(--ease-out), background-color 150ms var(--ease-out); }
+    .off .date { transition: opacity 120ms var(--ease-out); }
+    .row:is(:hover, :focus-within) .put { opacity: 1; }
+    .row:is(:hover, :focus-within) .off .date { opacity: 0; }
+    .put:hover { background: var(--hover); color: var(--ink); }
     .play:hover { background: var(--accent); color: var(--accent-ink); }
     .text:hover .name { text-decoration: underline dotted var(--ink-faint); text-underline-offset: 3px; }
   }

@@ -6,6 +6,7 @@
   import { fade, scale } from "svelte/transition";
   import { portal } from "./portal";
   import { dialog } from "./dialog";
+  import KeyAsk from "./KeyAsk.svelte";
   import Glide from "$lib/ui/Glide.svelte";
   import { clean, inOrder, lies, misfit, placeIn, query } from "./cover-logic";
   import { picker, coverSearch, coverWeb, WEB, coverThumb, coverSave, coverPaste, coverRemove, has, posterOf, wideOf, type Hit } from "./covers.svelte";
@@ -19,7 +20,7 @@
   let hits = $state<Shown[]>([]);
   let busy = $state(false);
   let problem = $state("");
-  let note = $state(""); // why there are not more, with the way to Settings
+  let note = $state(""); // why there are not more
   let input = $state<HTMLInputElement>();
   const sure = new Sure();
   const typed = $derived(!!open && words.trim() !== query(open.name, open.kind, wide)); // words of the user's own
@@ -140,7 +141,7 @@
       </div>
 
       {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
-      {#if note}<p class="note">{note} <a href="/settings#s-watch" onclick={close}>Open Settings</a></p>{/if}
+      {#if note}<div class="note">{note}{#if /key/i.test(note)}{" "}<KeyAsk of="brave" ondone={() => search()} />{/if}</div>{/if}
 
       <div class="scroll scrolls" aria-busy={busy}>
         <div class="grid" class:wide>
@@ -149,7 +150,7 @@
           {:else}
             {#each hits as h, i (h.id)}
               <button class="tile" class:skel={!h.thumb} disabled={!h.thumb} aria-label="Use picture {i + 1}{h.site ? ` from ${h.site}` : ""}" onclick={() => choose(h)}>
-                {#if h.thumb}<img src={h.thumb} class:whole={!!h.w && misfit(h.w, h.h, wide) > 0.3} class:paper={h.thumb.startsWith("data:image/png")} alt="" draggable="false" decoding="async" onerror={() => drop(h.full)} in:fade={{ duration: 160 }} /><span class="info"><span>{h.site || "web"}</span>{#if h.w}<span>{h.w}×{h.h}</span>{/if}</span>{/if}
+                {#if h.thumb}<img src={h.thumb} class:whole={!!h.w && misfit(h.w, h.h, wide) > 0.3} class:paper={h.thumb.startsWith("data:image/png")} alt="" draggable="false" decoding="async" onerror={() => drop(h.full)} in:fade={{ duration: 160 }} /><span class="info"><span>{h.site === "openverse.org" ? h.title : h.site || "web"}</span>{#if h.w}<span>{h.w}×{h.h}</span>{/if}</span>{/if}
               </button>
             {/each}
           {/if}
@@ -187,7 +188,6 @@
   .find svg { flex: none; width: 15px; height: 15px; fill: none; stroke: var(--ink-faint); stroke-width: 1.6; stroke-linecap: round; }
   .find input { flex: 1; min-width: 0; border: 0; background: none; box-shadow: none; padding: 4px 0; font-size: 14px; }
   .note { margin: 0; font-size: 13px; color: var(--ink-soft); }
-  .note a { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; }
   /* The grid lies free inside the scroller: a grid that is the scroller itself squeezes its rows into its own height. */
   .scroll { flex: 1; min-height: 0; overflow-y: auto; margin-left: -6px; padding: 4px 0 10px 6px; }
   .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 16px 14px; }
@@ -216,7 +216,6 @@
     .find { flex: 1 1 100%; min-width: 0; }
     .grid { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; }
     .grid.wide { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
-    .note a { display: inline-block; padding: 12px 0; margin: -12px 0; }
     footer { justify-content: center; }
     footer span, footer:not(:has(.btn)) { display: none; }
   }

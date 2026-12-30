@@ -5,13 +5,17 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
   import { goto } from "$app/navigation";
+  import { tidy } from "$lib/shell/new.svelte";
   import { page } from "$app/state";
   import { tick, untrack } from "svelte";
   import { AREAS } from "$lib/nav";
   import { isOff } from "$lib/prefs-logic";
+  import { onPhone } from "$lib/phone";
   import { prefs, setPref } from "$lib/prefs.svelte";
   import { afterSwap } from "$lib/motion";
   import { takeFocus } from "$lib/run";
+  import { Sure } from "$lib/sure.svelte";
+  import { offerBack } from "$lib/undo.svelte";
   import Switch from "$lib/settings/Switch.svelte";
   import { atOnce } from "$lib/ui/glides";
   import Skeleton from "$lib/ui/Skeleton.svelte";
@@ -22,10 +26,11 @@
   import EventPopover, { type Cal, type Draft } from "./EventPopover.svelte";
   import Gate from "./Gate.svelte";
   import { cardOn, home } from "./home.svelte";
-  import { calsOf, colorId, dueWords, inOrder, linesOf, lineWords, months, type Kind, type Words } from "./kinds";
+  import { calsOf, colorId, kindName, dueWords, inOrder, linesOf, lineWords, months, type Kind, type Words } from "./kinds";
   import Periods from "./Periods.svelte";
   import type { Quiet } from "./quiet";
   import { newDraft, toDraft, type CalendarStore, type Ev } from "./store.svelte";
+  import { thereAt } from "./there";
   import Swatches from "./Swatches.svelte";
   import "./bar.css";
 
@@ -56,22 +61,32 @@
 
   // ---- The kinds and their lines ----
 
-  const events = $derived(Map.groupBy(beside.every, (e) => cal.kindOf(e) ?? e.calendar_id));
+  const events = $derived.by(() => {
+    const by = Map.groupBy(beside.every, (e) => cal.kindOf(e) ?? e.calendar_id);
+    // Work that stands in the main calendar is in both lists: what was put into a calendar is always in the list of it.
+    for (const k of ["work", "lessons"] as const) for (const e of by.get(k) ?? []) by.set(e.calendar_id, [...(by.get(e.calendar_id) ?? []), e]);
+    return by;
+  });
   const lines = (of: Ev[] | undefined): Row[] => linesOf((of ?? []).filter((e) => e.calendar_id !== "papers"), clock)
-    .map((l) => ({ ...l, tone: cal.tint(l.ev), go: (el) => open(l.ev, el) }));
+    .map((l) => ({ ...l, more: [l.more, l.ev.all_day ? "" : thereAt(l.ev.zone, l.from)].filter(Boolean).join(" · "), tone: cal.tint(l.ev), go: (el) => open(l.ev, el) }));
   const stretch = (q: Quiet<Ev>, go: Row["go"]): Row => ({ ...lineWords(q.from, q.to, true, clock), key: q.key, name: q.name, from: q.from, now: q.from <= clock, tone: q.tone, long: true, go });
   const shut = (href: string) => isOff(AREAS, prefs.hidden, href);
   const fresh = (href: string) => () => void goto(`${href}?new=${Date.now()}`);
 
-  /** Work and lessons: a calendar with such a name, else the events that say so. */
-  function own(k: "work" | "lessons", name: string, title: string, hours: [number, number], add: string, none: string): Part {
+  /** Work and lessons: a calendar with such a name, and the events of the main one that say so. `title`: the name of what is added without one.
+   *  With no such calendar the first thing that is added makes it, so it stands here whatever its name is. */
+  function own(k: "work" | "lessons", plain: string, title: string, hours: [number, number], add: string, none: string): Part {
+    const name = kindName(k, cal.coloured, plain);
     const cals = calsOf(k, cal.coloured), all = cals.filter((c) => !c.primary).map((c) => c.id), rows = lines(events.get(k));
     const off = beside.off(k) || (!!all.length && all.length === cals.length && all.every((id) => prefs.calOff.includes(id)));
     return {
       id: k, name, rows, none, on: !off, cals,
       dot: cals.length ? { id: cals[0].id, name, color: cals[0].color } : dot(k, name, rows[0]?.tone ?? cal.newCal()?.color ?? "var(--accent)"),
       turn: (on) => { setKind(k, on); if (on && all.length) setCals(all, true); },
-      add: [add, (el) => create(cals.find((c) => c.writable), { title: cals.length ? "" : title, repeat: "week" }, el, hours)],
+      add: [add, (el) => {
+        const make = home.own && !cals.length ? { id: `new:${k}`, name, color: prefs.calColors[colorId(k)] ?? freeColor(cal.coloured.map((c) => c.color)), primary: false, writable: true } : null;
+        create(make ?? cals.find((c) => c.writable), { named: title, title: make || cals.length ? "" : title, repeat: k === "lessons" ? "week" : "" }, el, hours, make);
+      }],
     };
   }
   const parts = $derived.by((): Part[] => {
@@ -83,14 +98,14 @@
         rows: all.map((q) => stretch(q, (el) => period(q, el))), none: "No period in the next year.", add: ["Add period", (el) => period(null, el)],
       });
     }
-    if (!shut("/plan/travel")) out.push({
+    if (!shut("/travel")) out.push({
       id: "travel", name: "Travel", dot: dot("travel", "Travel", "var(--ring-6)"), on: !beside.off("travel"), turn: (on) => setKind("travel", on),
-      rows: beside.allQuiet.filter((q) => q.trip && q.to > clock).map((q) => stretch(q, () => void goto(`/plan/travel?trip=${encodeURIComponent(q.trip!)}`))),
-      none: "No trip in the next year.", add: ["Add trip", fresh("/plan/travel")], page: ["/plan/travel", "Open Travel"],
+      rows: beside.allQuiet.filter((q) => q.trip && q.to > clock).map((q) => stretch(q, () => void goto(`/travel?trip=${encodeURIComponent(q.trip!)}`))),
+      none: "No trip in the next year.", add: ["Add trip", fresh("/travel")], page: ["/travel", "Open Travel"],
     });
     if (!gate) out.push(
-      own("work", "Work", "Work", [9 * 60, 17 * 60], "Add work", "Events called Work or Shift stand here, or a calendar called Work."),
-      own("lessons", "Lessons", "Lecture", [10 * 60, 11 * 60], "Add lesson", "Events called lecture, seminar or lesson stand here, or a calendar called Uni."),
+      own("work", "Work", "Work", [9 * 60, 17 * 60], "Add work", "No work in the next year."),
+      own("lessons", "Lessons", "Lecture", [10 * 60, 11 * 60], "Add lesson", "No lesson in the next year."),
     );
     if (!shut("/plan")) {
       const due = [...beside.allDue].flatMap(([d, all]) => all.filter((t) => !t.it.done).map((t) => ({ d, t })));
@@ -112,7 +127,7 @@
     const taken = new Set((["work", "lessons"] as const).flatMap((k) => calsOf(k, cal.coloured).map((c) => c.id)));
     if (!gate) for (const c of cal.coloured) if (!taken.has(c.id) && !/^birthdays$/i.test(c.name)) out.push({
       id: c.id, name: c.name, dot: c, on: c.primary ? null : !prefs.calOff.includes(c.id), turn: (on) => setCals([c.id], on), cals: [c],
-      rows: lines(events.get(c.id)), none: "Nothing more in the next year.", add: ["Add event", (el) => create(c.writable ? c : undefined, {}, el)],
+      rows: lines(events.get(c.id)), none: "Nothing more in the next year.", add: ["Add event", (el) => create(c.writable ? c : undefined, { named: "" }, el)],
     });
     return out;
   });
@@ -120,7 +135,10 @@
   let list = $state<HTMLElement>();
   let only = $state(""); // the kind whose lines show, "" for all
   const one = $derived(parts.find((c) => c.id === only));
-  const rows = $derived(inOrder((one ? [one] : parts).flatMap((c) => c.rows.map((r) => ({ ...r, key: `${c.id} ${r.key}`, kind: c.name, off: c.on === false })))));
+  const of = (c: Part) => c.rows.map((r) => ({ ...r, key: `${c.id} ${r.key}`, same: r.key, kind: c.name, off: c.on === false }));
+  /** In All a line stands once, under the first kind that has it. */
+  const once = <R extends { same: string }>(all: R[]) => { const seen = new Set<string>(); return all.filter((r) => !seen.has(r.same) && seen.add(r.same)); };
+  const rows = $derived(inOrder(one ? of(one) : once(parts.flatMap(of))));
   const MANY = 40;
   let long = $state(false); // all lines, however many
   const groups = $derived(months(long || rows.length <= MANY + 1 ? rows : rows.slice(0, MANY), clock));
@@ -151,6 +169,15 @@
     if (err) cal.say(err); // the word he typed stays in the field
     else if (only && !one) only = partOf(c.id); // "Uni" that is now "Club" is no longer the kind Lessons
   }
+  const sure = new Sure(); // asks twice before it goes
+  /** With all its events into the bin. The bar brings it back. */
+  async function drop(c: Cal) {
+    let kept = "";
+    const err = await cal.change(async () => { kept = await invoke<string>("calendar_remove", { id: c.id }); });
+    if (err) return cal.say(err);
+    if (!one) only = "";
+    offerBack("Deleted", c.name, async () => { const no = await cal.change(() => invoke("bin_restore", { kept })); if (no) throw no; });
+  }
   let adding = $state(false), fresher = $state(""), busy = $state(false);
   async function add(e: SubmitEvent) {
     e.preventDefault();
@@ -169,6 +196,7 @@
   // ---- An event is changed right here ----
 
   const POP = 340;
+  let make = $state.raw<Cal | null>(null); // the calendar that the open card makes when it is saved
   let root = $state<HTMLElement>(), spot = $state.raw<{ by: HTMLElement; left: number; top: number }>();
   function put(d: Draft, el: HTMLElement) {
     const r = el.getBoundingClientRect(), box = root!.getBoundingClientRect();
@@ -182,19 +210,28 @@
   }
   function open(ev: Ev, el: HTMLElement) {
     if (cal.openPerson(ev, el) || ev.id.startsWith("tmp-")) return;
+    make = null;
     put(toDraft(ev), el);
   }
-  function create(to: { id: string } | undefined, more: Partial<Draft>, el: HTMLElement, hours?: [number, number]) {
+  function create(to: { id: string } | undefined, more: Partial<Draft>, el: HTMLElement, hours?: [number, number], fresh: Cal | null = null) {
     const c = to ?? cal.newCal();
     if (!c) return cal.cantNew();
     const now = minutesInDay(clock, midnight(clock)), day = hours && hours[0] < now ? addDays(midnight(clock), 1) : midnight(clock);
     const [s, e] = hours ?? nextFree(timedOn(cal.events, day), now);
+    make = fresh;
     put({ ...newDraft(c.id, day, s, e), ...more }, el);
   }
-  async function keep(d: Draft) {
-    draft = null;
-    const old = !!d.id, ok = await cal.save(d);
-    if (ok) cal.say(`${old ? "Saved" : "Added"}: ${mark(d.title).name || "No name"}, ${fmtDate(d.date, { weekday: "long", day: "numeric", month: "long" })}.`);
+  async function keep(d: Draft, gone = false) {
+    if (!gone) draft = null;
+    if (make && d.calendar_id === make.id) {
+      const { name, color } = make;
+      let id = "";
+      const err = await cal.change(async () => { id = (await invoke<Cal>("calendar_add", { name, color })).id; });
+      if (err) { cal.say(err); return false; }
+      d = { ...d, calendar_id: id };
+    }
+    const old = !!d.id, ok = await cal.save(d), where = cal.coloured.find((c) => c.id === d.calendar_id)?.name;
+    if (ok) cal.say(`${old ? "Saved" : where ? `Added to ${where}` : "Added"}: ${mark(d.title).name || "No name"}, ${fmtDate(d.date, { weekday: "long", day: "numeric", month: "long" })}.`);
     return ok;
   }
 
@@ -204,7 +241,7 @@
     const who = page.url.searchParams.get("person");
     if (who === null && page.url.hash !== "#birthdays") return;
     lead = { who };
-    goto(page.url.pathname, { replaceState: true, keepFocus: true, noScroll: true });
+    tidy();
   });
   $effect(() => {
     if (!lead || cal.phase === "loading") return; // the lines are there then
@@ -228,6 +265,10 @@
   <input class="calname" value={c.name} aria-label="Name of the calendar {c.name}" maxlength="80" autocomplete="off" onchange={(e) => rename(c, e.currentTarget)} onkeydown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); if (e.key === "Escape") { e.currentTarget.value = c.name; e.currentTarget.blur(); } }} />
 {/snippet}
 
+{#snippet del(c: Cal)}
+  {#if home.own && !c.primary}<button class="gone" class:ask={sure.key === c.id} aria-label={sure.key === c.id ? `Confirm: delete ${c.name} and its events` : `Delete the calendar ${c.name}`} onclick={() => sure.hit(c.id, () => drop(c))} onblur={() => sure.key === c.id && (sure.key = "")}>{sure.key === c.id ? "Delete it and its events?" : "Delete"}</button>{/if}
+{/snippet}
+
 <div class="details" bind:this={root}>
   {#if cardOn()}<Gate why={gate ? cal.phase : cal.offline ? "offline" : ""} cals={cal.all} />{/if}
   <div class="kinds nobar" role="group" aria-label="What the list shows">
@@ -244,8 +285,8 @@
       {:else}<button onclick={() => (adding = true)}>+ New calendar</button>{/if}
     {/if}
   </div>
-  <section class="card" bind:this={list} id={only === "birthdays" ? only : undefined} data-tell="All that comes, by date; press a line to change it.">
-    <header>
+  <section class="card" bind:this={list} id={only === "birthdays" ? only : undefined}>
+    {#if one || !onPhone()}<header>
       {#if one}
         {#if several(one).length < 2}<Swatches c={one.dot} />{/if}
         <h2>{#if lone(one)}{@render named(lone(one)!)}{:else}{one.name}{/if}</h2>
@@ -253,16 +294,17 @@
         <span class="said">{[about(one), one.cals?.length === 1 && !one.cals[0].writable && "read only"].filter(Boolean).join(", ")}</span>
         <span class="acts">
           {#if one.page}<a href={one.page[0]}>{one.page[1]}</a>{/if}
+          {#if lone(one)}{@render del(lone(one)!)}{/if}
           <button class="add" onclick={(e) => one.add[1](e.currentTarget)}>+ {one.add[0]}</button>
         </span>
       {:else}
-        <p>Press a kind to add to it, change it or take it out of the calendar.</p>
+        <div class="acts wheel"><span>Scroll to the next day, week or month</span><Switch label="Scroll through the Calendar" on={prefs.calScroll} onchange={(on) => void setPref("calScroll", on).catch((e) => cal.say(String(e)))} /></div>
       {/if}
-    </header>
+    </header>{/if}
     {#if one && several(one).length}
       <ul class="cals">
         {#each several(one) as c (c.id)}
-          <li><Swatches {c} />{@render named(c)}{#if !c.primary}<Switch label="Show {c.name}" on={!prefs.calOff.includes(c.id)} onchange={(on) => setCals([c.id], on)} />{/if}</li>
+          <li><Swatches {c} />{@render named(c)}{#if !c.primary}<Switch label="Show {c.name}" on={!prefs.calOff.includes(c.id)} onchange={(on) => setCals([c.id], on)} />{/if}{@render del(c)}</li>
         {/each}
       </ul>
     {/if}
@@ -289,7 +331,7 @@
     <div class="pop-at" style:left="{s.left - 12}px" style:width="{POP + 24}px">
       <EventPopover
         bind:draft={() => draft!, (d) => (draft = d)}
-        calendars={cal.coloured}
+        calendars={make ? [...cal.coloured, make] : cal.coloured}
         readOnly={!!draft?.id && !cal.coloured.find((c) => c.id === draft!.calendar_id)?.writable}
         top={s.top}
         by={() => s.by}
@@ -305,7 +347,7 @@
 
 <style>
   .details { position: relative; }
-  .kinds { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+  .kinds { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px; }
   .kinds button, .acts > *, .more {
     display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 14px; border-radius: 999px; white-space: nowrap;
     font-size: 14px; font-weight: 600; color: var(--ink-soft); text-decoration: none; transition: transform 160ms var(--ease-out), background-color 150ms var(--ease-out);
@@ -314,23 +356,30 @@
   .kinds [aria-pressed="true"] { background: var(--soft); color: var(--ink); }
   i { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--cal); }
   .kinds .out i { background: none; box-shadow: inset 0 0 0 2px var(--cal); } /* a ring: not in the calendar */
-  .card { padding: 10px 14px 14px; }
-  header { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px; }
+  .card { padding: 14px 14px 16px; }
+  header { display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 14px; margin-bottom: 20px; }
   header :global(.sw) { margin: 0 -4px 0 -7px; }
   h2 { margin: 0 8px 0 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 17px; font-weight: 700; }
   h2:has(.calname) { overflow: visible; } /* a name to type over cuts itself, and its field is 8px wider than the title */
-  header p, .said, .none { margin: 0; font-size: 13px; color: var(--ink-soft); }
+  .said, .none { margin: 0; font-size: 13px; color: var(--ink-soft); }
   /* A name that can be typed over looks like a name until the mouse or the keyboard is on it. */
   .calname { field-sizing: content; min-width: 60px; max-width: min(360px, 100% + 8px); margin-left: -8px; padding: 4px 8px; border: 0; border-radius: 10px; background: none; font: inherit; color: inherit; text-overflow: ellipsis; }
   .calname:hover, .calname:focus, .calname.box { background: var(--field); }
   .fresh { display: flex; gap: 6px; }
   .calname.box { field-sizing: fixed; width: 200px; margin: 0; padding: 0 14px; border-radius: 999px; font-size: 14px; }
   .calname::placeholder { color: var(--ink-soft); }
-  .cals { padding: 0 14px 6px; font-size: 14.5px; font-weight: 600; }
+  .cals { padding: 0 14px 14px; font-size: 14.5px; font-weight: 600; }
   .cals li { display: flex; align-items: center; gap: 12px; min-height: 40px; }
   .cals :global(.sw) { margin-left: -7px; }
   .acts { display: flex; align-items: center; gap: 4px; margin-left: auto; }
+  .wheel { gap: 12px; min-width: 0; }
+  .wheel > * { padding: 0; }
+  .wheel > span { flex: 0 1 auto; min-width: 0; white-space: normal; }
+  .gone { color: var(--ink-faint); white-space: nowrap; }
+  .gone.ask { color: var(--accent); font-weight: 600; }
+  .cals .gone { font-size: 13.5px; padding: 4px 10px; border-radius: 999px; }
   .add { background: var(--hover); color: var(--ink); }
+  header + h3, h3:first-child { margin-top: 0; } /* the head has left its room already */
   h3 { margin: 18px 14px 4px; font-size: 13px; font-weight: 600; color: var(--ink-soft); }
   ul { list-style: none; margin: 0; padding: 0; }
   /* One line of the list: its day, a dot in its colour, what it is, whose it is, how far off it is. Only what is on now has a fill. */
@@ -363,7 +412,7 @@
     .kinds button { flex: none; }
     .kinds button, .acts > *, .more { min-height: 44px; }
     .card { padding: 8px 6px 10px; }
-    header { flex-wrap: wrap; padding: 0 10px; margin-bottom: 8px; }
+    header { flex-wrap: wrap; gap: 8px; padding: 0 10px; margin-bottom: 14px; }
     .line { grid-template-columns: 66px 10px minmax(0, 1fr) auto; gap: 0 10px; min-height: 44px; padding: 10px; }
     .what:has(+ .kind) { grid-column: 3 / -1; } /* then the last two stand under the name */
     .kind { grid-column: 3; }

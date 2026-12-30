@@ -1,4 +1,4 @@
-//! The groups of the Projects page, one Markdown file each, like goals:
+//! The groups of the Projects page, one Markdown file each:
 //!   projects\<Title>.md   `# Title`, `Area:`, `Colour: Teal`, `Due:`, `## Steps` with `- [ ] step (2026-12-22)`. Older files also
 //!                         have `Status:`, `Budget: 3350`, `Spent: 618`. `- [ ] Exam: Final` and `- [ ] Due: Essay` are tasks with a kind.
 //!   work\<Name>.md        what the old Work page wrote: `Type: Course`, `Details: Online`, then tasks. Still read. Its first change moves
@@ -144,6 +144,8 @@ pub(crate) fn moved_to(old: &Path) -> Option<PathBuf> {
 /// that a page holds still fits, and a copy of the old file stays beside the new one. Returns the file as it is called now.
 /// The copy comes first and the move is one step of Windows, so a stop half way leaves the old file where it was.
 pub(crate) fn settle(dir: &Path, file: &str) -> R<String> {
+    // A tick on the phone can have waited since the file was a goal.
+    if file.starts_with("goals/") { return crate::goals::now_at(dir, file).ok_or("That list is gone. Reload.".into()); }
     if !file.starts_with("work/") { return Ok(file.into()); }
     let from = list_path(dir, file)?;
     let stem = from.file_stem().unwrap_or_default().to_string_lossy().to_string();
@@ -169,10 +171,18 @@ pub(crate) fn settle(dir: &Path, file: &str) -> R<String> {
     let mut last = String::new();
     for i in 0..4 {
         if i > 0 { std::thread::sleep(Duration::from_millis(250)); } // OneDrive can hold the file a moment.
-        match fs::rename(&from, &to) { Ok(()) => return Ok(format!("projects/{name}.md")), Err(e) => last = e.to_string() }
+        match crate::notes::claim(&from, &to) { Ok(()) => return Ok(format!("projects/{name}.md")), Err(e) => last = e.to_string() }
     }
     let _ = fs::remove_file(&copy);
     Err(format!("Could not move {}: {last}", from.display()))
+}
+
+/// A name in this folder that no file has, put away or not. An old Work file will want its own name here one day.
+pub(crate) fn free_name(dir: &Path, folder: &str, stem: &str) -> String {
+    let taken = |n: &str| [folder, &format!("{folder}/archive"), "work"].iter().any(|f| dir.join(f).join(format!("{n}.md")).exists());
+    let (mut name, mut n) = (stem.to_string(), 1);
+    while taken(&name) { n += 1; name = format!("{stem} {n}"); }
+    name
 }
 
 /// A file of this page as it is called now, an old Work file moved first.
@@ -192,7 +202,7 @@ pub fn put_item(text: &str, new: &str, above: Option<&(usize, String)>, plain: b
     Ok(v.join("\n") + "\n")
 }
 
-/// Moves one task inside its list or to another: a project, a goal or todo.md. The new place is written first: a stop half way
+/// Moves one task inside its list or to another: a project or todo.md. The new place is written first: a stop half way
 /// leaves a task twice, never gone.
 pub fn move_in(dir: &Path, from: &str, line: usize, raw: &str, to: &str, above: Option<(usize, String)>) -> R<()> {
     let main = |f: &str| f == "todo.md";
@@ -230,10 +240,7 @@ pub fn create_in(dir: &Path, folder: &str, title: &str, fields: &[(String, Strin
         let v = check_field(&k, v)?;
         if !v.is_empty() { head += &format!("{}: {v}\n", cap(&k)); }
     }
-    // An old Work file will want its own name here one day.
-    let taken = |n: &str| [folder.to_string(), format!("{folder}/archive"), "work".into()].iter().any(|f| dir.join(f).join(format!("{n}.md")).exists());
-    let (mut name, mut n) = (stem.clone(), 1);
-    while taken(&name) { n += 1; name = format!("{stem} {n}"); }
+    let name = free_name(dir, folder, &stem);
     write_atomic(&dir.join(folder).join(format!("{name}.md")), &format!("# {title}\n\n{head}\n## {heading}\n\n"))?;
     Ok(format!("{folder}/{name}.md"))
 }
@@ -247,12 +254,15 @@ pub fn archive_in(dir: &Path, file: &str) -> R<String> {
     let mut to = to_dir.join(format!("{stem}.md"));
     let mut n = 1;
     while to.exists() { n += 1; to = to_dir.join(format!("{stem} {n}.md")); }
-    fs::rename(&from, &to).map_err(|e| format!("Could not move {}: {e}", from.display()))?;
+    crate::notes::claim(&from, &to).map_err(|e| format!("Could not move {}: {e}", from.display()))?;
     Ok(format!("projects/archive/{}", to.file_name().unwrap_or_default().to_string_lossy()))
 }
 
 #[tauri::command(async)]
-pub fn proj_list(folder: String, archived: bool) -> R<Vec<Entry>> { read_in(&root(), &folder, archived) }
+pub fn proj_list(folder: String, archived: bool) -> R<Vec<Entry>> {
+    if folder == "projects" && !archived { crate::goals::move_in(&root()); } // what the start could not move, or OneDrive brought since
+    read_in(&root(), &folder, archived)
+}
 
 #[tauri::command(async)]
 pub fn proj_create(folder: String, title: String, fields: Vec<(String, String)>) -> R<String> {
@@ -495,11 +505,11 @@ mod tests {
     }
 
     #[test]
-    fn a_task_moves_between_the_main_list_a_goal_and_a_project() {
+    fn a_task_moves_between_the_main_list_and_projects() {
         let d = tmp("main");
-        for f in ["projects", "goals"] { fs::create_dir_all(d.join(f)).unwrap(); }
+        fs::create_dir_all(d.join("projects")).unwrap();
         fs::write(d.join("projects/Hall.md"), "# Hall\n\n## Steps\n\n- [x] paint (2026-12-24)\n").unwrap();
-        fs::write(d.join("goals/Run.md"), "# Run\n\nArea: Health\n\n## Steps\n\n- [ ] shoes\n").unwrap();
+        fs::write(d.join("projects/Run.md"), "# Run\n\nArea: Health\n\n## Steps\n\n- [ ] shoes\n").unwrap();
         let text = |f: &str| fs::read_to_string(d.join(f)).unwrap();
         // The main list has no file yet: it starts as the first to-do would start it.
         move_in(&d, "projects/Hall.md", 4, "- [x] paint (2026-12-24)", "todo.md", None).unwrap();
@@ -507,12 +517,12 @@ mod tests {
         assert_eq!(text("projects/Hall.md"), "# Hall\n\n## Steps\n\n");
         // A line without a box is a to-do in todo.md only, so it gets one on its way out.
         fs::write(d.join("todo.md"), "- call mum\n- [ ] post\n").unwrap();
-        move_in(&d, "todo.md", 0, "- call mum", "goals/Run.md", Some((6, "- [ ] shoes".into()))).unwrap();
-        assert_eq!(text("goals/Run.md"), "# Run\n\nArea: Health\n\n## Steps\n\n- [ ] call mum\n- [ ] shoes\n");
+        move_in(&d, "todo.md", 0, "- call mum", "projects/Run.md", Some((6, "- [ ] shoes".into()))).unwrap();
+        assert_eq!(text("projects/Run.md"), "# Run\n\nArea: Health\n\n## Steps\n\n- [ ] call mum\n- [ ] shoes\n");
         assert_eq!(text("todo.md"), "- [ ] post\n");
-        move_in(&d, "goals/Run.md", 7, "- [ ] shoes", "projects/Hall.md", None).unwrap();
+        move_in(&d, "projects/Run.md", 7, "- [ ] shoes", "projects/Hall.md", None).unwrap();
         assert_eq!(text("projects/Hall.md"), "# Hall\n\n## Steps\n\n- [ ] shoes\n");
-        assert!(move_in(&d, "todo.md", 0, "- [ ] post", "goals/Gone.md", None).is_err());
+        assert!(move_in(&d, "todo.md", 0, "- [ ] post", "projects/Gone.md", None).is_err());
         assert_eq!(text("todo.md"), "- [ ] post\n");
         let _ = fs::remove_dir_all(&d);
     }
@@ -522,7 +532,7 @@ mod tests {
     fn a_task_that_cannot_move_is_neither_lost_nor_doubled() {
         use std::os::windows::fs::OpenOptionsExt;
         let d = tmp("held");
-        for f in ["projects", "goals"] { fs::create_dir_all(d.join(f)).unwrap(); }
+        fs::create_dir_all(d.join("projects")).unwrap();
         let (main, hall) = ("- [ ] post\n- [ ] call mum\n", "# Hall\n\n## Steps\n\n- [ ] paint\n");
         let fresh = || { fs::write(d.join("todo.md"), main).unwrap(); fs::write(d.join("projects/Hall.md"), hall).unwrap(); };
         let both = || (fs::read_to_string(d.join("todo.md")).unwrap(), fs::read_to_string(d.join("projects/Hall.md")).unwrap());
@@ -563,7 +573,19 @@ mod tests {
         assert!(move_in(&d, "projects/Hall.md", 4, "- [ ] paint", "todo.md", None).is_err());
         drop(held);
         assert!(!d.join("todo.md").exists() && fs::read_to_string(d.join("projects/Hall.md")).unwrap() == hall);
-        assert_eq!(fs::read_dir(&d).unwrap().count() + fs::read_dir(d.join("projects")).unwrap().count(), 3, "no half file stays");
+        assert_eq!(fs::read_dir(&d).unwrap().count() + fs::read_dir(d.join("projects")).unwrap().count(), 2, "no half file stays");
         let _ = fs::remove_dir_all(&d);
     }
+}
+
+/// For fuzz.rs: what this module does with the text of a file.
+#[cfg(test)]
+pub(crate) fn shake(g: &mut crate::fuzz::Gen, t: &str) {
+    let (w, d) = (g.word(), g.day());
+    let (n, raw) = g.line(t);
+    g.run("parse_entry", || drop(parse_entry("projects/a.md", t)));
+    g.run("deadline", || drop(deadline(t).map(String::from)));
+    for k in KEYS { let v = if k == "due" { d.clone() } else { w.clone() }; g.edit("set_field", t, 1, || set_field(t, k, &v)); }
+    g.edit("set_title", t, 1, || set_title(t, &w));
+    g.edit("put_item", t, 0, || put_item(t, "- [ ] new", Some(&(n, raw.clone())), true));
 }

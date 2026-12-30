@@ -25,8 +25,8 @@ class Store {
   async #look() {
     if (!document.hidden) {
       try {
-        const was = this.now.stamp;
-        this.now = await invoke<Going>("channels_now");
+        const was = this.now.stamp, now = await invoke<Going>("channels_now");
+        if (JSON.stringify(now) !== JSON.stringify(this.now)) this.now = now; // the same answer draws nothing again
         if (!this.view || this.now.stamp !== was) await Promise.all([this.load(), prog.load()]);
       } catch { if (!this.view) await this.load(); } // the next look tells; only a list that never came is a problem to show
     }

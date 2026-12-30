@@ -149,10 +149,10 @@ fn a_change_from_another_site_is_refused() {
 #[test]
 fn a_command_off_the_list_never_runs() {
     let r = rig();
-    for cmd in ["term_apps", "term_open", "term_write", "term_size", "term_end", "make_open", "private_unlock", "task_admin_approve", "settings_open", "settings_startup", "code_run", "games_launch", "link_pair", "link_set", "backup_now", "home_folder", "home_folder_set", "home_folder_pick", "nothing_at_all", "../read_day", ""] {
+    for cmd in ["term_apps", "term_open", "term_write", "term_size", "term_end", "make_open", "private_unlock", "task_admin_approve", "settings_open", "code_run", "games_launch", "link_pair", "link_set", "backup_now", "home_folder", "home_folder_set", "home_folder_pick", "nothing_at_all", "../read_day", ""] {
         assert_eq!(r.post(&format!("/api/{cmd}"), "{\"args\":{}}", "").0, 403, "{cmd}");
     }
-    for key in ["updates_auto", "playtime", "capture", "pill_says", "jarvis_model", "jarvis_mic", "backup_dir", "home_dir", "dictation_commands", "dictation_claude", "jarvis_claude", "foryou_claude", "updates_claude", "jarvis_calendar", "jarvis_picture", "jarvis_memory", "jarvis_now", "jarvis_plan", "shopping_claude", "dictation_live", "pill", "autocorrect", ""] {
+    for key in ["updates_auto", "playtime", "capture", "pill_says", "jarvis_model", "jarvis_voice", "jarvis_mic", "backup_dir", "home_dir", "dictation_commands", "dictation_claude", "jarvis_claude", "foryou_claude", "updates_claude", "position", "jarvis_calendar", "jarvis_picture", "jarvis_memory", "jarvis_now", "jarvis_plan", "shopping_claude", "dictation_live", "pill", "autocorrect", ""] {
         assert_eq!(r.post("/api/settings_set", &json!({ "args": { "key": key, "value": true } }).to_string(), "").0, 403, "{key}");
     }
     assert_eq!(r.ran(), 0);
@@ -200,6 +200,7 @@ fn files_come_only_from_what_the_window_may_load() {
 fn a_photo_that_waits_for_a_look_is_no_public_file() {
     let d = std::env::temp_dir().join(format!("life-os-waits-{}", std::process::id()));
     let put = |f: &str| { let p = d.join(f); std::fs::create_dir_all(p.parent().unwrap()).unwrap(); std::fs::write(&p, "x").unwrap(); crate::link::routes::public_file(&p.to_string_lossy()) };
+    assert!(put("life os/_Documents/0123456789abcdef.file").is_none() && put("Life OS/_DOCUMENTS/_gone/a.card").is_none());
     assert!(put("Photos/2024/a.jpg").is_some() && put("Life OS Desktop review/2024/2024-08/a.jpg").is_none() && put("life os desktop REVIEW/_trash/2026-12-25/a.jpg").is_none());
     std::fs::remove_dir_all(d).unwrap();
 }
@@ -246,7 +247,7 @@ fn too_much_is_turned_away() {
     let h = r.host();
     let head = |path: &str, len: usize| format!("POST {path} HTTP/1.1\r\nHost: {h}\r\nOrigin: http://{h}\r\nX-LifeOS: 1\r\nCookie: __Host-lifeos={}\r\nContent-Length: {len}\r\nConnection: close\r\n\r\n", r.token);
     assert_eq!(raw(r.server.port, &head("/api/money_all", 2 << 20)).0, 413);
-    assert_eq!(raw(r.server.port, &head("/api/vision_add_photo", 13 << 20)).0, 413);
+    assert_eq!(raw(r.server.port, &head("/api/shopping_photo_add", 13 << 20)).0, 413);
     assert_eq!(raw(r.server.port, &head("/api/code_run", 1 << 20)).0, 403, "off the list, so its body is not read");
     let long = format!("X-Once: {}\r\n", "k".repeat(65));
     assert_eq!(r.post("/api/plan_item_add", "{\"args\":{}}", &long).0, 400);
@@ -405,6 +406,14 @@ fn the_bin_shows_and_gives_back_only_what_life_os_put_there() {
 }
 
 #[test]
+fn an_album_comes_back_with_its_own_lines_only() {
+    let r = rig();
+    let back = |key: &str, food: &str| { r.ran.lock().unwrap().clear(); r.post("/api/shopping_album_back", &json!({ "args": { "away": { "name": "Tech", "to": "", "moved": [], "key": key, "groceries": food } } }).to_string(), ""); r.ran.lock().unwrap().iter().any(|c| c == "shopping_album_back") };
+    assert!(!back("d/run.ps1", "") && !back("d/s.jpg", "") && !back("d/groceries.lines.json", "d/task.ps1"));
+    assert!(back("d/groceries.lines.json", "") && back("d/groceries.lines.json", "d/a.jpg"));
+}
+
+#[test]
 fn the_last_dictated_words_stay_on_the_laptop() {
     let all = rig().post("/api/dict_words", "{\"args\":{}}", "").1;
     assert!(all.contains("fixes") && !all.contains("what he said") && !all.contains("words.md"), "{all}");
@@ -454,7 +463,7 @@ fn a_device_that_is_not_paired_cannot_take_every_place() {
 fn only_a_few_big_bodies_are_on_their_way_at_once() {
     let r = rig();
     let h = r.host();
-    let head = format!("POST /api/vision_add_photo HTTP/1.1\r\nHost: {h}\r\nOrigin: http://{h}\r\nX-LifeOS: 1\r\nCookie: __Host-lifeos={}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", r.token, 8 << 20);
+    let head = format!("POST /api/shopping_photo_add HTTP/1.1\r\nHost: {h}\r\nOrigin: http://{h}\r\nX-LifeOS: 1\r\nCookie: __Host-lifeos={}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", r.token, 8 << 20);
     let slow: Vec<_> = (0..BIG).map(|_| { let mut c = TcpStream::connect(("127.0.0.1", r.server.port)).unwrap(); std::io::Write::write_all(&mut c, head.as_bytes()).unwrap(); c }).collect();
     std::thread::sleep(Duration::from_millis(400));
     assert_eq!(raw(r.server.port, &head).0, 503);
@@ -462,7 +471,7 @@ fn only_a_few_big_bodies_are_on_their_way_at_once() {
     drop(slow);
     std::thread::sleep(Duration::from_millis(400));
     let body = json!({ "args": { "data": "A".repeat(2 << 20) } }).to_string();
-    assert_eq!(r.post("/api/vision_add_photo", &body, "").0, 200);
+    assert_eq!(r.post("/api/shopping_photo_add", &body, "").0, 200);
 }
 
 #[test]

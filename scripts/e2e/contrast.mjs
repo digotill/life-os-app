@@ -1,6 +1,6 @@
 // Text contrast on every page of the vite dev mock, in light and dark, on each background asked for. Lists text under 3:1.
 //   npx vite dev --port 1501, a browser with --remote-debugging-port=9500 --headless, then:
-//   node scripts/e2e/contrast.mjs 1501 [--edge 9500] [--min 3] [--palette cobalt] [--bg plain,dry-earth] [--kind liquid] [--only /settings] [--click "Continue "] [--width 390]
+//   node scripts/e2e/contrast.mjs 1501 [--edge 9500] [--min 3] [--palette cobalt] [--bg plain,scratched-panel] [--kind liquid] [--only /settings] [--click "Continue "] [--width 390]
 // --click presses the first button whose label starts with that, so what opens on the page is read: a series, the player, the reader.
 // It reads the real pixels: one picture with the text made clear, then each text's colour against the pixels behind it.
 import fs from "node:fs";
@@ -92,7 +92,7 @@ async function run(scheme, background) {
   return { name: `${scheme}, ${background}`, seen, bad: [...new Set(bad)] };
 }
 const all = [];
-for (const b of opt("bg", "plain,dry-earth").split(",")) for (const s of ["light", "dark"]) all.push(await run(s, b)); // one after the other: a wallpaper needs the drawing to itself
+for (const b of opt("bg", "plain,scratched-panel").split(",")) for (const s of ["light", "dark"]) all.push(await run(s, b)); // one after the other: a wallpaper needs the drawing to itself
 for (const r of all) console.log(`\n${r.name}: ${r.bad.length} under ${min}:1 of ${r.seen} texts on ${routes.length} pages\n${r.bad.map((b) => "  " + b).join("\n")}`);
 ws.close();
 process.exitCode = all.some((r) => r.bad.length) ? 1 : 0;

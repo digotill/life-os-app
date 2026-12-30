@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { catchUp, fileName, GONE, lines, neat, numbered, siteOf, take, waiting } from "../src/lib/mind/jarvis-logic.ts";
+import { catchUp, comings, fileName, GONE, headOf, lines, neat, numbered, siteOf, take, waiting, wordsOf } from "../src/lib/mind/jarvis-logic.ts";
 
 test("an answer becomes lines, never HTML", () => {
   const l = lines("## Gifts\n\n- **Mum**: a scarf\n- see [Gift ideas](notes/Gift%20ideas.md)\n---\n<img src=x>");
@@ -44,7 +44,8 @@ test("a word keeps its number while more is written", () => {
   assert.deepEqual(of(""), [[], 0, []]);
 });
 
-test("a card shows words, not marks", () => assert.equal(neat("## Other\n- [ ] oat milk\n- [x] tea"), "Other\noat milk\ntea"));
+test("a card that asked says what was done", () => assert.deepEqual(["asks", "done", "undone"].map((s) => headOf("Change Soup?", s)), ["Change Soup?", "Changed Soup", "Change Soup"]));
+test("a card shows words, not marks", () => assert.equal(neat("## Other\n- [ ] oat milk\n- [x] tea\n- 1 onion [Produce]"), "Other\noat milk\ntea\n1 onion"));
 
 test("a file by its name", () => assert.equal(fileName("notes/Gift ideas.md"), "Gift ideas"));
 
@@ -78,4 +79,18 @@ test("a slow answer says for how long, and what helps", () => {
   assert.equal(waiting("", 14, 0, true), "Writes");
   assert.match(waiting("Thinks", 60, 50, true), /50 s: wait, or press Stop/);
   assert.match(waiting("Thinks", 3, 3, false), /No internet/);
+});
+
+test("the words of an answer come in one after the other, also when they come fast", () => {
+  const all = [];
+  for (let k = 0; k < 40; k++) all.push(...comings(k * 90, all.at(-1), 9)); // 100 words a second
+  assert.ok(all.every((t, i) => !i || t >= all[i - 1]));
+  assert.ok(all.at(-1) <= 39 * 90 + 330.001);
+  assert.deepEqual(comings(500, 100, 2), [524, 548]);
+  assert.deepEqual(comings(500, 100, 0), []);
+});
+
+test("a copied answer is its words, without the marks around them", () => {
+  assert.equal(wordsOf("## Plan\n**Milk** and `x`\n\n- see [the site](https://a.org/b)\n- https://a.org\n```\na  b\n\n**c**\n```"), "Plan\nMilk and x\n- see the site (https://a.org/b)\n- https://a.org\na  b\n\n**c**");
+  assert.equal(wordsOf(""), "");
 });

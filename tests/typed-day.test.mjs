@@ -45,3 +45,19 @@ test("a day picked by hand wins", () => {
   assert.equal(typedDay("call mum 18:00", wed, [], "", "2027-01-04").date, "2027-01-04", "a time alone is on the day of the page");
   assert.equal(typedDay("call mum friday", wed, [], "", "2027-01-04").date, "2026-12-25");
 });
+
+test("a short day beside a time, a date as the files write it and days ahead are read, and nobody guesses today for the rest", () => {
+  for (const t of ["flight fri 14:30", "flight 14:30 fri", "fri 14:30 flight", "flight next fri at 2:30pm", "flight 2026-12-25 14:30", "flight 14:30 (2026-12-25)", "flight 25.12.2026 14:30", "flight in 2 days 14:30"])
+    assert.deepEqual(read(t), ["flight 14:30", "2026-12-25"], t);
+  assert.deepEqual(read("rent in a week 9am"), ["rent 09:00", "2026-12-30"]);
+  for (const t of ["fri call mum 18:00", "gym every fri 18:00", "call mum next week 18:00", "call mum on the 1st 18:00", "good fri 18:00 mass"]) assert.equal(read(t)[1], "", t);
+  for (const t of ["buy sun cream 18:00", "call mum 18:00 sat nav"]) assert.equal(read(t)[1], "2026-12-23", t);
+  for (const t of ["buy sun cream", "ski mon ami", "done in 2 days", "friday!"]) assert.deepEqual(read(t), [t, ""]);
+  assert.deepEqual(read("flight fri 14:30", ["fri"]), ["flight fri 14:30", ""], "taken back it is only a word");
+});
+
+test("no mark is left over where the day stood", () => {
+  assert.deepEqual(read("tomorrow: call mum"), ["call mum", "2026-12-24"]);
+  assert.deepEqual(read("call mum tomorrow!"), ["call mum!", "2026-12-24"]);
+  assert.deepEqual(read("call mum tomorrow, then dad"), ["call mum, then dad", "2026-12-24"]);
+});

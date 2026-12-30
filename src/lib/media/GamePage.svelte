@@ -23,7 +23,7 @@
 <Two>
   <GameCaps name={g.name} />
   {#snippet side()}
-    <section class="card" data-tell="The time you played it, and what is known of it." aria-label="Played">
+    <section class="card" aria-label="Played">
       <h2 class="media-h">Played</h2>
       {#if t}
         <p class="all"><span class="serif-i">{shortHours(t.total)}</span> in all</p>
@@ -31,7 +31,7 @@
       {:else}<p class="none">{counted ? "Not played yet." : away || prefs.playtime ? "No time yet." : "The time is not counted yet. Switch it on in Time played."}</p>{/if}
       <Facts list={[["Shop", launcher(g.source) || (g.source === "folder" && "Own folder")], ["Last played", t && lastDay(t.last)], ["On this PC", !!g.size && bytes(g.size)]]} />
     </section>
-    <section class="card" data-tell="Your stars; the first one puts it into your scores." aria-label="Your score">{#key g.name}<Score kind="played" title={g.name} />{/key}</section>
+    <section class="card" aria-label="Your rating">{#key g.name}<Score kind="played" title={g.name} />{/key}</section>
     {#if !away}<button class="not" aria-label="{g.name} is not a game" onclick={ondrop}>Not a game</button>{/if}
   {/snippet}
 </Two>

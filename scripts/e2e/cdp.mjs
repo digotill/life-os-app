@@ -76,9 +76,10 @@ window.T = {
     const named = () => { const top = T.modal(); if (top) try { return T.find(sel, text, n, top); } catch {} return T.find(sel, text, n); };
     const get = () => { const e = typeof sel !== "string" ? sel : text === undefined ? T.all(sel)[0] : named(); if (!e) throw new Error("no " + sel); return e; };
     let e = await T.until(get, typeof sel === "string" && text !== undefined ? 4000 : 0);
-    const real = typeof e2eMouse === "function";
-    let at = await T.until(async () => { // what still comes or moves gets its time
+    const real = typeof e2eMouse === "function", off = Date.now() + 1500;
+    const reach = () => T.until(async () => { // what still comes or moves gets its time
       if (!e.isConnected) e = get();
+      if (e.disabled && Date.now() < off) throw new Error(T.who(e) + " is off"); // a write before it still runs: a hand waits until it lights up
       if (T.over(e)) { // further down, or it shows once the mouse is there
         e.scrollIntoView({ block: "center", behavior: "instant" });
         const m = real && T.middle(e);
@@ -92,12 +93,14 @@ window.T = {
       if (!m || !document.elementFromPoint(m.x, m.y)?.closest(".undo")) throw why;
       return T.until(() => { if (T.over(e)) throw why; return T.middle(e); }, 15000);
     });
+    let at = await reach();
     for (let i = 0; real && i < 20; i++) { // a hand aims at what stands still, or the button goes from under the press
       await T.sleep(30);
       const now = T.middle(e);
       if (!now || Math.hypot(now.x - at.x, now.y - at.y) < 0.5) break;
       at = now;
     }
+    if (real && T.over(e)) at = await reach(); // it moved under something meanwhile, such as the line with Undo
     const name = T.label(e);
     if (!real) e.click(); else { await T.move(at.x, at.y); await T.down(); await T.sleep(20); await T.up(); }
     return name;
@@ -210,6 +213,8 @@ window.T = {
   },
   // ---- Moves, picture by picture. A move is over before a check could look at it afterwards.
   /** What is seen of it, 0 to 1: its own opacity and that of all it stands in. */
+  /** How much of a view is seen. Over a wallpaper each glass part of it fades by itself (look/veil.ts), and the view around them stays at 1. */
+  seenAt(e) { const glass = ".card, .stat, .pane"; return document.documentElement.dataset.bg !== "pic" || e.matches(glass) || !e.querySelector(glass) || e.parentElement?.closest(".card, .stat, .pane, .float") ? T.solid(e) : Math.max(0, ...[...e.children].map((c) => T.seenAt(c))); },
   solid(e) { let o = 1; for (let p = e; p; p = p.parentElement) { const s = getComputedStyle(p); if (s.visibility === "hidden" || s.display === "none") return 0; o *= +s.opacity; } return o; },
   /** The longest time without a picture since this film began, in ms. */
   hole: 0,
@@ -235,7 +240,7 @@ window.T = {
     /** What stands side by side in one box is one view, when it is over 160 px high. */
     const views = (list) => {
       const by = new Map();
-      for (const e of list) { const b = T.box(e), v = by.get(e.parentElement); if (b.width && b.height) by.set(e.parentElement, v ? { ...v, l: Math.min(v.l, b.left), t: Math.min(v.t, b.top), r: Math.max(v.r, b.right), b: Math.max(v.b, b.bottom), o: Math.max(v.o, T.solid(e)) } : { e, l: b.left, t: b.top, r: b.right, b: b.bottom, o: T.solid(e) }); }
+      for (const e of list) { const b = T.box(e), v = by.get(e.parentElement); if (b.width && b.height) by.set(e.parentElement, v ? { ...v, l: Math.min(v.l, b.left), t: Math.min(v.t, b.top), r: Math.max(v.r, b.right), b: Math.max(v.b, b.bottom), o: Math.max(v.o, T.seenAt(e)) } : { e, l: b.left, t: b.top, r: b.right, b: b.bottom, o: T.seenAt(e) }); }
       return [...by.values()].filter((v) => v.b - v.t > 160);
     };
     const seen = T.frames(() => {

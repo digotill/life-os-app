@@ -93,15 +93,25 @@ fn hits(v: &Value, wide: bool) -> R<Vec<Hit>> {
 fn search(words: &str, wide: bool) -> Option<R<Vec<Hit>>> { Some(ask(&key()?, words, "100").and_then(|v| hits(&v, wide))) }
 /// For the picker: the words as they stand in its field. Its error is the line that says why there are not more.
 pub(super) fn words_of(words: &str, _: &str, wide: bool) -> R<Vec<Hit>> { search(words, wide).unwrap_or_else(|| Err(NO_KEY.into())) }
-/// A wide picture of a game that nothing else has. It comes without a question, so its title must have the exact name.
-pub(super) fn game(name: &str) -> Option<R<Option<Hit>>> { Some(search(&format!("{name} video game wallpaper"), true)?.map(|h| titled(h, name).into_iter().next())) }
-/// The large ones whose title has the whole name, word for word, and speaks of a game or a wallpaper.
-fn titled(hits: Vec<Hit>, name: &str) -> Vec<Hit> {
+/// What the search is asked for, and the words of which one must stand in the title of a picture. A film often has a plain word for a name
+/// ("Heat wallpaper"), so its picture must speak of a film.
+fn about(kind: &str) -> (&'static str, &'static [&'static str]) {
+    match kind {
+        "movie" => ("movie", &["movie", "film"]),
+        "show" | "series" => ("tv series", &["series", "show", "tv", "season"]),
+        "anime" => ("anime", &["anime"]),
+        _ => ("video game", &["game", "games", "gameplay", "wallpaper", "wallpapers", "screenshot"]),
+    }
+}
+/// A wide picture of a title that nothing else has. It comes without a question, so its title must have the exact name.
+pub(super) fn wide(name: &str, kind: &str) -> Option<R<Option<Hit>>> { Some(search(&format!("{name} {} wallpaper", about(kind).0), true)?.map(|h| titled(h, name, about(kind).1).into_iter().next())) }
+/// The large ones whose title has the whole name, word for word, and one of the words `of`.
+fn titled(hits: Vec<Hit>, name: &str, of: &[&str]) -> Vec<Hit> {
     let words = |s: &str| s.split(|c: char| !c.is_alphanumeric()).map(norm).filter(|w| !w.is_empty()).collect::<Vec<_>>();
     let want = words(name);
     hits.into_iter().filter(|h| {
         let t = words(&h.title);
-        h.w >= 1280 && !want.is_empty() && t.windows(want.len()).any(|w| w == want) && t.iter().any(|w| ["game", "games", "gameplay", "wallpaper", "wallpapers", "screenshot"].contains(&w.as_str()))
+        h.w >= 1280 && !want.is_empty() && t.windows(want.len()).any(|w| w == want) && t.iter().any(|w| of.contains(&w.as_str()))
     }).map(|h| Hit { sure: true, ..h }).collect()
 }
 
@@ -151,8 +161,10 @@ mod tests {
     #[test]
     fn a_title_must_have_the_whole_name_and_be_of_a_game() {
         let hit = |title: &str, w: u32| Hit { title: title.into(), w, h: w * 9 / 16, ..Hit::default() };
-        let got = titled(vec![hit("Tiny Blocks HD wallpaper", 1920), hit("Tiny Blockstone wallpaper", 1920), hit("How to stack tiny blocks", 1920), hit("Tiny Blocks gameplay", 640), hit("Best of TINY-BLOCKS: the game", 1280)], "Tiny Blocks");
+        let got = titled(vec![hit("Tiny Blocks HD wallpaper", 1920), hit("Tiny Blockstone wallpaper", 1920), hit("How to stack tiny blocks", 1920), hit("Tiny Blocks gameplay", 640), hit("Best of TINY-BLOCKS: the game", 1280)], "Tiny Blocks", about("game").1);
         assert_eq!(got.iter().map(|h| h.title.as_str()).collect::<Vec<_>>(), ["Tiny Blocks HD wallpaper", "Best of TINY-BLOCKS: the game"]);
         assert!(got.iter().all(|h| h.sure));
+        let film = titled(vec![hit("Heat wallpaper", 1920), hit("Heat movie wallpaper", 1920), hit("Heatwave movie", 1920)], "Heat", about("movie").1);
+        assert_eq!(film.iter().map(|h| h.title.as_str()).collect::<Vec<_>>(), ["Heat movie wallpaper"]);
     }
 }

@@ -93,8 +93,9 @@ export function merge3(base: string, mine: string, theirs: string): { text: stri
     if (holds(T, M)) return t;
     // One long line, changed at two places: put together by words.
     const fine = B.trim() ? weave(words(B), words(M), words(T), () => undefined) : undefined;
-    const spot = (x: string) => changes(words(B), words(x)).map((c) => c[0] + ":" + c[1]);
-    if (fine && !spot(M).some((c) => spot(T).includes(c))) return [fine.join("")];
+    // Two changes with no word between them would run together: "tea" and "milk" are never "teamilk".
+    const at = changes(words(B), words(T));
+    if (fine && !changes(words(B), words(M)).some((a) => at.some((b) => a[0] <= b[1] && b[0] <= a[1]))) return [fine.join("")];
     both = true;
     return [...t, ...m];
   })!;

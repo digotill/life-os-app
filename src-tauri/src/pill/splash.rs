@@ -1,5 +1,5 @@
-//! How a level leaves: the pill closes like water. Its two ends run together to a drop, and the drop splashes. A change
-//! in the middle of it brings the full pill back from where it is. `docs/pill.html` has the same steps and numbers.
+//! How the pill leaves: it folds into itself like water. Its two ends run together to a drop, faster and faster, and the
+//! drop splashes. Something new in the middle of it brings the full pill back from where it is. `docs/pill.html` has the same steps and numbers.
 //! All places are counted from the middle of the pill, to the right and down, in DIPs. Times are in seconds.
 
 use super::liquid::sine;
@@ -9,30 +9,35 @@ use super::spring::{self, Spring};
 pub const H: f32 = 36.0;
 pub const SIZE: f32 = 10.0;
 /// One end is there after `LEAD`, the other when the drop splashes, and at `END` all is gone.
-const LEAD: f32 = 0.26;
-const SPLASH: f32 = 0.36;
-const END: f32 = 0.91;
-/// The words are gone after this. The height starts a little later than the width.
-const WORDS: f32 = 0.14;
-const SINK: f32 = 0.05;
+const LEAD: f32 = 0.24;
+const SPLASH: f32 = 0.3;
+const END: f32 = 0.78;
+/// The words are gone after this. The ends come in by this power of the time, the height by the other: it goes last.
+const WORDS: f32 = 0.12;
+const FOLD: f32 = 2.2;
+const SINK: i32 = 3;
 /// The drop itself is gone this long into the splash, and runs flat by so much at each side.
-const GONE: f32 = 0.12;
-const FLAT: f32 = 11.0;
-/// The drop forms this far from the middle, on the side the level went to.
+const GONE: f32 = 0.1;
+const FLAT: f32 = 9.0;
+/// The drop forms this far from the middle, on the side the level went to. Words have no side.
 const MEET: f32 = 24.0;
-/// How hard the droplets are pulled down, how the air slows them, and how long the ring runs.
-const FALL: f32 = 700.0;
-const SLOW: f32 = 3.0;
-const RING: f32 = 0.42;
-/// How fast each droplet leaves (right, down), how big it starts, and how long it lives. For a level that went up; mirrored after one that went down.
-const BEADS: [[f32; 4]; 10] = [[-175.0, -95.0, 2.2, 0.42], [-120.0, -175.0, 3.4, 0.52], [-85.0, -110.0, 1.8, 0.4], [-52.0, -205.0, 2.6, 0.55], [-18.0, -150.0, 4.2, 0.48], [14.0, -212.0, 2.0, 0.55], [46.0, -165.0, 4.6, 0.52], [84.0, -120.0, 2.2, 0.42], [118.0, -190.0, 3.0, 0.55], [168.0, -100.0, 3.2, 0.45]];
+/// How hard the droplets are pulled down, how the air slows them, and how long each takes to swell out of the drop.
+const FALL: f32 = 1300.0;
+const SLOW: f32 = 3.5;
+const BORN: f32 = 0.03;
+/// The splash after words, against the one after a level.
+const SMALL: f32 = 0.8;
+/// How long a ring runs, and how much later the second one starts.
+const RING: f32 = 0.36;
+const NEXT: f32 = 0.09;
+/// How fast each droplet leaves (right, down), how big it is, how long it lives, and how long after the splash it leaves. For a level that went up; mirrored after one that went down.
+const BEADS: [[f32; 5]; 12] = [[-200.0, -95.0, 1.3, 0.25, 0.0], [-155.0, -170.0, 2.4, 0.33, 0.0], [-115.0, -235.0, 1.5, 0.39, 0.01], [-80.0, -155.0, 3.2, 0.31, 0.0], [-45.0, -262.0, 1.9, 0.42, 0.015], [-10.0, -280.0, 3.9, 0.44, 0.03], [8.0, -180.0, 1.4, 0.32, 0.07], [40.0, -240.0, 2.7, 0.4, 0.01], [78.0, -172.0, 4.0, 0.33, 0.0], [112.0, -252.0, 1.4, 0.41, 0.015], [148.0, -145.0, 2.1, 0.3, 0.0], [194.0, -105.0, 1.6, 0.26, 0.0]];
 /// The droplets are gone this soon when the pill comes back.
 const AWAY: f32 = 0.08;
 /// How hard a press against the wall pushes the end of the pill, and how far it gives.
 const PUSH: f32 = 220.0;
 const FAR: f32 = 4.0;
 
-fn cubic(t: f32) -> f32 { if t < 0.5 { 4.0 * t.powi(3) } else { 1.0 - (2.0 - 2.0 * t).powi(3) / 2.0 } }
 fn part(t: f32) -> f32 { t.clamp(0.0, 1.0) }
 
 /// The pill as it is drawn: its two ends, its height, and how much of the words and of the glass shows.
@@ -49,11 +54,11 @@ impl Shape {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Bead { pub x: f32, pub y: f32, /** Half its length, along `turn`. */ pub long: f32, /** Half its thickness. */ pub size: f32, pub turn: f32, pub shows: f32 }
 
-/// The ring that runs out from where the drop fell: its middle and half its width.
+/// A ring that runs out from where the drop fell: its middle, half its width, and its line.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub struct Ring { pub x: f32, pub wide: f32, pub shows: f32 }
+pub struct Ring { pub x: f32, pub wide: f32, pub shows: f32, pub thick: f32 }
 
-/// The pill on its way out, from the shape it had.
+/// The pill on its way out, from the shape it had. `toward` is 1 or -1 after a level, and 0 when it folds to its middle.
 #[derive(Clone, Copy)]
 struct Close { from: Shape, toward: f32, t: f32 }
 
@@ -62,33 +67,41 @@ impl Close {
 
     fn shape(&self) -> Shape {
         let (f, t) = (self.from, self.t);
-        let (lead, trail) = (cubic(part(t / LEAD)), cubic(part(t / SPLASH)));
+        let trail = part(t / SPLASH).powf(FOLD);
+        let lead = if self.toward == 0.0 { trail } else { part(t / LEAD).powf(FOLD) };
         let (pl, pr) = if self.toward > 0.0 { (lead, trail) } else { (trail, lead) };
         let hit = part((t - SPLASH) / GONE);
         let flat = 1.0 - (1.0 - hit).powi(2);
         Shape {
             l: f.l + (self.meet() - SIZE / 2.0 - f.l) * pl - FLAT * flat,
             r: f.r + (self.meet() + SIZE / 2.0 - f.r) * pr + FLAT * flat,
-            h: f.h + (SIZE - f.h) * sine(part((t - SINK) / (SPLASH - SINK))) - 0.7 * SIZE * flat,
+            h: f.h + (SIZE - f.h) * part(t / SPLASH).powi(SINK) - 0.7 * SIZE * flat,
             words: f.words * (1.0 - sine(part(t / WORDS))),
             body: f.body * (1.0 - hit),
         }
     }
 
+    /// How strong the splash is.
+    fn force(&self) -> f32 { if self.toward == 0.0 { SMALL } else { 1.0 } }
+
     fn beads(&self) -> impl Iterator<Item = Bead> + use<> {
-        let (meet, toward, t) = (self.meet(), self.toward, self.t - SPLASH);
-        BEADS.into_iter().filter(move |b| t > 0.0 && t < b[3]).map(move |[vx, vy, size, life]| {
+        let (meet, force, since) = (self.meet(), self.force(), self.t - SPLASH);
+        let side = if self.toward < 0.0 { -force } else { force };
+        BEADS.into_iter().map(move |[vx, vy, size, life, wait]| (side * vx, force * vy, force * size, life, since - wait)).filter(|b| b.4 > 0.0 && b.4 < b.3).map(move |(vx, vy, size, life, t)| {
             let slow = (-SLOW * t).exp();
             // Its speed now: it lies along it, and is longer the faster it goes.
-            let (x, y) = (toward * vx * slow, vy + FALL * t);
-            let (now, long) = (size * (1.0 - 0.45 * t / life), 1.0 + (x.hypot(y) / 420.0).min(0.5));
-            Bead { x: meet + toward * vx * (1.0 - slow) / SLOW, y: vy * t + FALL * t * t / 2.0, long: now * long, size: now / long.sqrt(), turn: y.atan2(x), shows: 1.0 - (t / life).powi(3) }
+            let (x, y) = (vx * slow, vy + FALL * t);
+            let long = 1.0 + (x.hypot(y) / 400.0).min(0.7);
+            // It swells out of the drop and dries to nothing, so none of them ends at once.
+            let now = size * (0.4 + 0.6 * t / BORN).min(1.0) * (1.0 - (t / life).powi(3));
+            Bead { x: meet + vx * (1.0 - slow) / SLOW, y: vy * t + FALL * t * t / 2.0, long: now * long, size: now / long.sqrt(), turn: y.atan2(x), shows: (3.0 * (1.0 - t / life)).min(1.0) }
         })
     }
 
-    fn ring(&self) -> Option<Ring> {
-        let k = (self.t - SPLASH) / RING;
-        (k > 0.0 && k < 1.0).then(|| Ring { x: self.meet(), wide: 6.0 + 38.0 * (1.0 - (1.0 - k).powi(3)), shows: 0.55 * (1.0 - k).powf(1.5) })
+    fn rings(&self) -> impl Iterator<Item = Ring> + use<> {
+        let (x, force, since) = (self.meet(), self.force(), self.t - SPLASH);
+        [(0.0, 1.0), (NEXT, 0.6)].into_iter().map(move |(wait, part)| ((since - wait) / RING, part * force)).filter(|r| r.0 > 0.0 && r.0 < 1.0)
+            .map(move |(k, part)| Ring { x, wide: 5.0 + 36.0 * part * (1.0 - (1.0 - k).powi(3)), shows: 0.6 * part * (1.0 - k).powf(1.5), thick: 0.5 + 1.3 * (1.0 - k) })
     }
 }
 
@@ -120,7 +133,7 @@ impl Shell {
     /// The level stands at 0 or 100% and the key was pressed again: that end of the pill gives a little.
     pub fn bump(&mut self, way: f32) { let p = &mut self.push[usize::from(way > 0.0)]; p.v = (p.v + PUSH).min(PUSH); }
 
-    /// The level leaves. `toward` is where it went last: the drop forms on that side.
+    /// The pill leaves. `toward` is where the level went last: the drop forms on that side. 0 folds it to its middle.
     pub fn leave(&mut self, w: f32, toward: f32) {
         self.close = Some(Close { from: self.shape(w), toward, t: 0.0 });
         self.back = None;
@@ -147,7 +160,10 @@ impl Shell {
     /// How much of the splash shows: it dries at once when the pill comes back.
     fn wet(&self) -> f32 { self.back.as_ref().map_or(1.0, |b| part(1.0 - b.t / AWAY)) }
 
-    pub fn ring(&self) -> Option<Ring> { self.close.as_ref()?.ring().map(|r| Ring { shows: r.shows * self.wet(), ..r }) }
+    pub fn rings(&self) -> impl Iterator<Item = Ring> {
+        let more = self.wet();
+        self.close.iter().flat_map(|c| c.rings()).map(move |r| Ring { shows: r.shows * more, ..r })
+    }
 
     pub fn beads(&self) -> impl Iterator<Item = Bead> {
         let more = self.wet();
@@ -197,6 +213,13 @@ mod tests {
         let drop = closing(1.0, SPLASH).shape(W);
         assert!((drop.l - (MEET - 5.0)).abs() < 0.2 && (drop.r - (MEET + 5.0)).abs() < 0.2 && drop.tall() < 0.01 && drop.body > 0.9, "{drop:?}");
         assert_eq!(closing(1.0, 0.15).shape(W).words, 0.0);
+        // Words fold to their middle, and splash less.
+        for ms in [100, 200, 300, 350] {
+            let now = closing(0.0, ms as f32 / 1000.0).shape(W);
+            assert!((now.l + now.r).abs() < 0.01, "{now:?}");
+        }
+        let high = |toward| closing(toward, SPLASH + 0.15).beads().map(|b| b.y).fold(0.0, f32::min);
+        assert!(high(0.0) < -10.0 && high(0.0) > high(1.0), "{} {}", high(0.0), high(1.0));
         // The left end leads after a level that went up, the right end after one that went down.
         let (up, down) = (closing(1.0, 0.15).shape(W), closing(-1.0, 0.15).shape(W));
         assert!(up.l + W / 2.0 > W / 2.0 - up.r + 10.0 && (up.l + down.r).abs() < 0.01 && (up.r + down.l).abs() < 0.01, "{up:?} {down:?}");
@@ -204,9 +227,8 @@ mod tests {
 
     #[test]
     fn no_droplet_is_cut_off_at_the_edge_of_the_window() {
-        for toward in [1.0, -1.0] {
-            // The widest level is far narrower than this.
-            for w in [W, 240.0] {
+        for toward in [1.0, -1.0, 0.0] {
+            for w in [W, 240.0, 420.0] {
                 let (mut s, mut seen) = (Shell::default(), 0);
                 s.leave(w, toward);
                 while !s.gone() {

@@ -6,8 +6,8 @@ use std::io::Read;
 use std::path::Path;
 use std::fs;
 
-/// The longer side of what the finder gets. A face at the back of a group has some 40 pixels then.
-const SIDE: u32 = 1600;
+/// The longer side of what the finder gets. A face at the back of a group has some 80 pixels then.
+const SIDE: u32 = 3200;
 /// The side of a face on the page.
 const CUT: usize = 256;
 
@@ -36,18 +36,7 @@ fn wic(p: &Path, side: u32) -> windows::core::Result<Pic> {
 }
 
 /// As it was held: the number says how, as in every photo (cut.rs).
-fn turn(p: Pic, n: u16) -> Pic {
-    if n < 2 { return p; }
-    let (w, h) = if n > 4 { (p.h, p.w) } else { (p.w, p.h) };
-    let mut b = Vec::with_capacity(w * h * 3);
-    for y in 0..h {
-        for x in 0..w {
-            let (i, j) = match n { 2 => (p.w - 1 - x, y), 3 => (p.w - 1 - x, p.h - 1 - y), 4 => (x, p.h - 1 - y), 5 => (y, x), 6 => (y, p.h - 1 - x), 7 => (p.w - 1 - y, p.h - 1 - x), _ => (p.w - 1 - y, x) };
-            b.extend_from_slice(&p.b[(j * p.w + i) * 3..][..3]);
-        }
-    }
-    Pic { b, w, h }
-}
+fn turn(p: Pic, n: u16) -> Pic { let (b, w, h) = crate::cut::upright(p.b, (p.w, p.h), n); Pic { b, w, h } }
 
 pub fn file(p: &Path) -> Option<Pic> {
     let mut head = vec![];
@@ -61,7 +50,8 @@ pub fn open(c: &Clip, thumbs: &Path, half: &Path) -> Option<Pic> {
     let small = || file(&thumbs.join(format!("{}.jpg", c.key)));
     if c.cloud { return small(); }
     let p = Path::new(&c.path);
-    if !p.is_file() { return None; }
+    let md = fs::metadata(p).ok().filter(fs::Metadata::is_file)?;
+    if crate::library::cloud_only(&md) { return small(); } // the list is hours old: OneDrive may have freed the room since, and reading it would download it
     if let Some(p) = file(p) { return Some(p); }
     let made = crate::photos::make_preview(p, half, true, true).ok().and_then(|()| file(half));
     let _ = fs::remove_file(half);

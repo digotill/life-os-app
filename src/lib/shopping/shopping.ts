@@ -1,12 +1,12 @@
 // The shopping albums: shopping.md, read and written by shopping.rs. `line` and `raw` let a write find a line again.
 import { invoke } from "@tauri-apps/api/core";
 import type { Shopping } from "./shop-logic";
+import type { Found } from "$lib/mind/online.svelte";
 import { Told } from "./told";
 
 export type Typed = { name?: string; price?: string; link?: string; photo?: string; why?: string; kind?: string };
 /** `again`: it was on the list already, and this is where. */
 export type Put = { line: number; raw: string; name: string; album: string; again: boolean };
-export type Got = { now: string; piece: string; photo: string };
 /** What a taken away album needs to come back. */
 export type Away = { key: string; groceries: string; to: string; moved: string[]; name: string };
 type At = { line: number; raw: string };
@@ -20,9 +20,10 @@ export const moveThing = ({ line, raw }: At, to: string, above?: At) => invoke<v
 export const removeThing = ({ line, raw }: At, groceries: { aisle: string; text: string }[] | null = null) => invoke<string>("shopping_remove", { line, raw, groceries });
 /** Reads the page of its link and fills in what is still empty. */
 export const readLink = ({ line, raw }: At) => invoke<string>("shopping_read_link", { line, raw });
-export const gotIt = ({ line, raw }: At, kind: string) => invoke<Got>("shopping_got", { line, raw, kind });
-export const ungot = (line: number, was: string, got: Got) => invoke<void>("shopping_ungot", { line, was, got });
+export const gotIt = ({ line, raw }: At) => invoke<string>("shopping_got", { line, raw });
 export const letGo = ({ line, raw }: At) => invoke<string>("shopping_let_go", { line, raw });
+/** One that was bought or let go is wanted again. */
+export const wantAgain = ({ line, raw }: At) => invoke<string>("shopping_again", { line, raw });
 /** Undo of a change of one line: `now` reads `was` again. */
 export const backTo = (line: number, now: string, was: string) => invoke<void>("shopping_back", { line, now, was });
 export const addAlbum = (name: string) => invoke<string>("shopping_album_add", { name });
@@ -43,4 +44,7 @@ export const regrets = new Told<Regret>(), nexts = new Told<Next>();
 export const facts = ({ line, raw }: At) => invoke<string[]>("shopping_facts", { line, raw });
 export const regret = ({ line, raw }: At) => invoke<Regret>("shopping_regret", { line, raw });
 export const regretWith = ({ line, raw }: At, picture: string) => invoke<Regret>("shopping_regret_picture", { line, raw, picture });
+/** One option that Claude found, the best first. */
+export type Option = { name: string; price: string; shop: string; state: string; why: string; but: string; link: string };
+export const findFor = (id: string, album: string, wish: string) => invoke<Found<Option>>("shopping_find", { id, album, wish });
 export const whatNext = () => invoke<Next>("shopping_next");

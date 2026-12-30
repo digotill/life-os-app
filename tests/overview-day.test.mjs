@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { did, leftFrom, moved, movedTimes, noteTick, piece, visit } from "../src/lib/overview/day-logic.ts";
+import { did, leftFrom, moved, movedTimes, noteTick, stillOpen, visit } from "../src/lib/overview/day-logic.ts";
 
 const T = (text, done = false, date = null) => ({ text, done, date });
 const D = "2026-12-23";
@@ -45,9 +45,9 @@ test("what was done today, each thing once", () => {
   assert.deepEqual(did({ ...o, ticked: { date: "2026-12-22", texts: ["Yesterday"] } }).includes("Yesterday"), false);
 });
 
-test("one piece of the board a day, the same all day", () => {
-  const b = ["a", "b", "c"];
-  assert.equal(piece(b, D), piece(b, D));
-  assert.equal(new Set(["2026-12-23", "2026-12-24", "2026-12-25"].map((d) => piece(b, d))).size, 3);
-  assert.equal(piece([], D), undefined);
+test("still open: each thing once, a tick a moment ago stays in its place", () => {
+  const t = (text, date, done = false) => ({ text, date, done, key: text });
+  const o = { today: "2026-12-28", top: [{ text: "Call Mum", done: false }, { text: "Run", done: true }], tasks: [t("call mum", "2026-12-28"), t("Post", "2026-12-28"), t("Old", "2026-12-20"), t("Someday", null)], habits: ["Stretch", "Read"], ticked: ["read"], keep: [] };
+  assert.deepEqual(stillOpen(o).map((x) => x.kind + " " + x.text), ["top Call Mum", "todo Post", "habit Stretch"]);
+  assert.deepEqual(stillOpen({ ...o, keep: ["Read"] }).map((x) => x.text), ["Call Mum", "Post", "Stretch", "Read"]);
 });

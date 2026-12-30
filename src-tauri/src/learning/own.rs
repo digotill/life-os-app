@@ -283,7 +283,8 @@ fn find(dir: &Path, id: &str) -> R<(PathBuf, String, File)> {
 }
 
 fn head(course: &str, n: usize, p: &Part) -> Head {
-    Head { key: format!("{course}#{}", p.id), id: (n + 1).to_string(), title: p.words.title.clone(), en: p.words.title.clone(), video: p.words.video.clone(), tasks: p.words.asks.len() }
+    Head { key: format!("{course}#{}", p.id), id: (n + 1).to_string(), title: p.words.title.clone(), en: p.words.title.clone(), video: p.words.video.clone(), tasks: p.words.asks.len(),
+        words: p.words.text.split_whitespace().count() + p.words.asks.iter().map(|a| a.q.split_whitespace().count() + a.answer.split_whitespace().count()).sum::<usize>(), code: 0 }
 }
 
 /// The three old sections keep their ids, whoever types them. Any other name is a section of its own.
@@ -299,7 +300,7 @@ pub(super) fn lesson_in(dir: &Path, key: &str) -> Option<R<Lesson>> {
     let (course, id) = key.split_once('#').filter(|(c, _)| c.starts_with("my_"))?;
     Some(find(dir, course).and_then(|(_, _, f)| {
         let n = f.parts.iter().position(|x| x.id == id).ok_or(GONE)?;
-        Ok(Lesson { head: head(&f.id, n, &f.parts[n]), body: vec![], tasks: vec![], problems: vec![], own: Some(Own { words: f.parts[n].words.clone(), mtime: f.at }) })
+        Ok(Lesson { head: head(&f.id, n, &f.parts[n]), body: vec![], tasks: vec![], problems: vec![], sources: vec![], own: Some(Own { words: f.parts[n].words.clone(), mtime: f.at }) })
     }))
 }
 
@@ -504,4 +505,21 @@ mod tests {
         save_lesson_in(&d, "my_x_2#", &w("M", "", &[]), None, 1).unwrap();
         assert!(fs::read_to_string(d.join("B.md")).unwrap().starts_with("# B\n\nId: my_x_2\n\n## M\nId: 1\n"));
     }
+}
+
+/// For fuzz.rs: what this module does with the text of a file.
+#[cfg(test)]
+pub(super) fn shake(g: &mut crate::fuzz::Gen, t: &str) {
+    let (w, x) = (g.word(), g.word());
+    let Some(f) = g.run("own parse", || parse(t, "a")) else { return };
+    let k = g.below(f.parts.len());
+    let id = f.parts.get(k).map_or("n1".to_string(), |p| p.id.clone());
+    let words = Words { title: w.clone(), video: x.clone(), text: format!("{w}\n## {x}\n### Question"), asks: vec![Ask { q: x.clone(), answer: w.clone() }] };
+    let new = g.run("own save", || save_in(t, "a", &id, &words)).unwrap_or_default();
+    if parse(&new, "a").parts.iter().find(|p| p.id == id).map(|p| &p.words) != Some(&clean(&words)) { g.bad.push(format!("a saved lesson reads as another one: {words:?}")); }
+    g.edit("own move", t, 3, || move_in(t, "a", &id, 1));
+    g.run("own remove", || drop(remove_in(t, "a", &id)));
+    g.edit("own set", t, 3, || set_in(t, "a", Some(&w), Some(&x)));
+    g.run("own back", || drop(back_in(t, usize::MAX, &["## A".into(), x.clone()])));
+    g.run("own key_at", || drop(key_at(t, "a", &w)));
 }

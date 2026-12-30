@@ -1,33 +1,45 @@
-<!-- What lies in Downloads from Google and in the old Camera Roll: one line with one button, in Photos and on top of the review. It says how far the reading is,
-     and what stops it. Nothing to say: no line. -->
+<!-- New photos on their way into Photos: from Google's files in Downloads, from the phone's Camera Roll, and what waited on the page Review.
+     One line with one button. It says how far it is, and what stops it. Nothing to say: no line. -->
 <script lang="ts">
+  import { prefs, setPref } from "$lib/prefs.svelte";
   import { bytes } from "./lib-logic";
-  import { brokenSays, cloudSays, goingSays, rollSays, zipsSays } from "./review-logic";
-  import { review, start, stop } from "./review.svelte";
+  import { brokenSays, cloudSays, goingSays, movingSays, rollSays, waitSays, zipsSays } from "./review-logic";
+  import { add, review, start, stop } from "./review.svelte";
 
   const s = $derived(review.now);
-  /** All of it is in the cloud: that is said here once, later only on the page Review. */
-  const cloud = $derived(!!s && !!s.cloud && !s.roll && s.roll_new);
+  const busy = $derived(!!s && (s.going || s.moving));
+  /** Photos of the phone lie there, and nobody said yet that they come in by themselves. Asked once: AddMenu has the switch too. */
+  let said = $state(localStorage.getItem("lifeos.photos.phone") === "no");
+  const phone = $derived(!!s?.roll && !prefs.phonePhotos && !said);
+  const no = () => { said = true; localStorage.setItem("lifeos.photos.phone", "no"); };
+  async function yes() { try { await setPref("phonePhotos", true); await start(); } catch (e) { review.problem = String(e); } }
   const broken = $derived(brokenSays(s?.broken ?? []));
+  const more = $derived(!!s?.zips);
+  const far = $derived(!s ? 0 : s.moving ? (s.to_move ? s.moved / s.to_move : 0) : s.all ? s.done / s.all : 0);
 </script>
 
-{#if s && (s.going || s.why || s.zips || s.roll || cloud || broken || review.problem)}
-  <div class="ready" data-tell="Photos from Google or the old Camera Roll, ready to look at.">
+{#if s && (busy || s.why || more || s.waiting || phone || broken || review.problem)}
+  <div class="ready">
     <div class="txt">
       {#if review.problem}<p role="alert">{review.problem}</p>
+      {:else if s.moving}<p role="status">{movingSays(s)} You can go on with other things.</p>
       {:else if s.going}<p role="status">{goingSays(s)}</p>
       {:else if s.why}<p role="alert">{s.why}</p>
       {:else}
-        {#if s.zips}<p><b>{zipsSays(s)}</b> {bytes(s.bytes)}. The photos wait on this computer until you keep them.</p>{/if}
-        {#if s.roll}<p><b>{rollSays(s)}</b> What is in Photos or in the bin already is left out. The originals stay where they are.</p>{/if}
-        {#if cloud || (s.roll && s.cloud)}<p class="soft">{cloudSays(s)}</p>{/if}
+        {#if s.waiting}<p><b>{waitSays(s.waiting)}</b> Each goes into the month it was taken in.</p>{/if}
+        {#if s.stayed}<p class="soft" role="alert">Some stayed. {s.stayed}.</p>{/if}
+        {#if s.zips}<p><b>{zipsSays(s)}</b> {bytes(s.bytes)}. What you have already is left out.</p>{/if}
+        {#if phone}<p><b>{rollSays(s)}</b> Let them in, and new ones come by themselves. What you have or deleted stays out. {cloudSays(s)}</p>{/if}
       {/if}
       {#if broken}<p class="soft">{broken}</p>{/if}
       <!-- A bar of its own, so that nothing but its scale moves. -->
-      {#if s.going}<span class="far" role="progressbar" aria-label="How far it is" aria-valuemin="0" aria-valuemax="100" aria-valuenow={s.all ? Math.floor((s.done * 100) / s.all) : 0}><i style:transform="scaleX({s.all ? s.done / s.all : 0})"></i></span>{/if}
+      {#if busy}<span class="far" role="progressbar" aria-label="How far it is" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.floor(far * 100)}><i style:transform="scaleX({far})"></i></span>{/if}
     </div>
-    {#if s.going}<button class="btn sm" onclick={stop}>Stop</button>
-    {:else if s.why || s.zips || s.roll || review.problem}<button class="btn pri sm" onclick={start}>{s.why || review.problem ? "Go on" : `Get ${s.zips + s.roll === 1 ? "it" : "them"} ready`}</button>{/if}
+    {#if busy}<button class="btn sm" onclick={stop}>Stop</button>
+    {:else if s.why || more || (review.problem && !s.waiting)}<button class="btn pri sm" onclick={start}>{s.why || review.problem ? "Go on" : `Add ${s.zips === 1 ? "it" : "them"} to Photos`}</button>
+    {:else if s.waiting}<button class="btn pri sm" onclick={add}>Add {s.waiting === 1 ? "it" : "them"} to Photos</button>
+    {:else if phone}<button class="btn sm" onclick={no}>No</button><button class="btn pri sm" onclick={yes}>Let them in</button>
+    {/if}
   </div>
 {/if}
 

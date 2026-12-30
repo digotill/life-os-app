@@ -103,6 +103,27 @@ impl Picture {
         out
     }
 
+    /// The same picture, no higher than `most`: each new pixel is the mean of those it covers. None when it is that small already.
+    pub fn within(&self, most: u32) -> Option<Picture> {
+        if most == 0 || self.h <= most { return None; }
+        let (w, h) = (((u64::from(self.w) * u64::from(most) + u64::from(self.h) / 2) / u64::from(self.h)).max(1) as u32, most);
+        // Which old pixels each new one covers, and how much of each, of 256.
+        let cover = |old: u32, new: u32| -> Vec<Vec<(usize, u32)>> {
+            let step = f64::from(old) / f64::from(new);
+            (0..new).map(|i| { let (a, b) = (f64::from(i) * step, (f64::from(i + 1) * step).min(f64::from(old))); (a as u32..(b.ceil() as u32).min(old)).map(|p| (p as usize, ((b.min(f64::from(p + 1)) - a.max(f64::from(p))) / (b - a) * 256.0).round() as u32)).collect() }).collect()
+        };
+        let (across, down, row) = (cover(self.w, w), cover(self.h, h), self.w as usize * 3);
+        let mut bgr = Vec::with_capacity((w * h * 3) as usize);
+        let mut line = vec![0u32; row];
+        for d in &down {
+            line.fill(0);
+            for &(y, n) in d { for (l, &p) in line.iter_mut().zip(&self.bgr[y * row..(y + 1) * row]) { *l += u32::from(p) * n; } }
+            for a in &across { for c in 0..3 { let s: u32 = a.iter().map(|&(x, n)| (line[x * 3 + c] >> 4) * n).sum(); bgr.push(((s + (1 << 11)) >> 12).min(255) as u8); } }
+        }
+        Some(Picture { bgr, w, h, left: self.left, top: self.top })
+    }
+
+    /// As a PNG, or as a JPEG when the name says so.
     pub fn save(&self, png: &Path) -> Result<(), String> { let _com = Com::new(); unsafe { save(png, &self.bgr, self.w, self.h) } }
 }
 
@@ -236,7 +257,7 @@ unsafe fn save(path: &Path, bgr: &[u8], w: u32, h: u32) -> Result<(), String> {
         let factory: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).map_err(err)?;
         let stream = factory.CreateStream().map_err(err)?;
         stream.InitializeFromFilename(PCWSTR(wide.as_ptr()), GENERIC_WRITE.0).map_err(err)?;
-        let encoder = factory.CreateEncoder(&GUID_ContainerFormatPng, std::ptr::null()).map_err(err)?;
+        let encoder = factory.CreateEncoder(if path.extension().is_some_and(|e| e == "jpg") { &GUID_ContainerFormatJpeg } else { &GUID_ContainerFormatPng }, std::ptr::null()).map_err(err)?;
         encoder.Initialize(&stream, WICBitmapEncoderNoCache).map_err(err)?;
         let mut frame = None;
         encoder.CreateNewFrame(&mut frame, std::ptr::null_mut()).map_err(err)?;
@@ -266,6 +287,16 @@ mod tests {
         assert_eq!((&d[..4], &d[4..8], &d[14..16]), (&[40, 0, 0, 0][..], &[2, 0, 0, 0][..], &[24, 0][..]));
         assert_eq!(&d[40..48], &[4, 4, 4, 5, 5, 5, 0, 0], "the bottom row first");
         assert_eq!(p.part(7, 7, 2, 2).bgr.len(), 0);
+    }
+
+    #[test]
+    fn a_smaller_picture_is_the_mean_of_the_large_one() {
+        let p = Picture { bgr: [0u8, 100, 200, 100, 50, 50, 250, 250].iter().flat_map(|n| [*n; 3]).collect(), w: 4, h: 2, left: 7, top: 8 };
+        assert!(p.within(0).is_none() && p.within(2).is_none(), "it is that small already");
+        let s = p.within(1).unwrap();
+        assert_eq!((s.w, s.h, s.left, s.top, &s.bgr[..]), (2, 1, 7, 8, &[50, 50, 50, 200, 200, 200][..]));
+        let white = Picture { bgr: vec![255; 2880 * 1800 * 3 / 100], w: 288, h: 180, left: 0, top: 0 }.within(108).unwrap();
+        assert!((white.w, white.h) == (173, 108) && white.bgr.iter().all(|b| *b >= 254));
     }
 
     #[test]

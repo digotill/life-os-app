@@ -1,8 +1,10 @@
 // The texts of the app that save themselves, each with how it is read, written and put together (put.ts).
+import { invoke } from "@tauri-apps/api/core";
 import { journalRead, journalSave, notesList, notesMtime, notesSave, resetRead, resetSave } from "$lib/mind/mind";
 import { people, savePlan, trips } from "$lib/life/life";
 import { lesson, saveLesson, type Words } from "$lib/life/learning";
 import { saveNote } from "$lib/people/api";
+import { dumps, saveDump } from "./dump";
 import { merge1, merge3 } from "./merge";
 import type { Kind } from "./put";
 
@@ -24,7 +26,8 @@ export type NoteText = { title: string; body: string; pinned: boolean };
 export const noteText: Kind<NoteText> = {
   name: "note",
   read: async (id) => { const n = (await notesList()).find((x) => x.file === id); return n && { v: { title: n.title, body: n.body, pinned: n.pinned }, mtime: n.mtime }; },
-  write: async (id, v, since) => { const file = await notesSave(id, v.title, v.body, v.pinned, id ? since : undefined); return { id: file, mtime: await notesMtime(file) }; },
+  // Without its time the note is saved all the same: told otherwise, the next save would make a second one.
+  write: async (id, v, since) => { const file = await notesSave(id, v.title, v.body, v.pinned, id ? since : undefined); return { id: file, mtime: await notesMtime(file).catch(() => 0) }; },
   merge(base, mine, theirs) {
     const m = texts(["body"], base, mine, theirs);
     const title = line(mine.title) === base.title ? theirs.title : merge1(base.title, mine.title, theirs.title); // two new names: both stay
@@ -58,6 +61,16 @@ export const weekText: Kind<WeekText> = {
   merge: (base, mine, theirs) => texts(["wins", "hard", "next"], base, mine, theirs),
   peek: async (id) => (await resetRead(id)).mtime,
   clean: (v) => ({ wins: trim(v.wins), hard: trim(v.hard), next: trim(v.next) }),
+};
+
+export type DumpText = { body: string };
+export const dumpText: Kind<DumpText> = {
+  name: "dump",
+  read: async (id) => { const d = (await dumps()).find((x) => x.file === id); return d && { v: { body: d.body }, mtime: d.mtime }; },
+  write: async (id, v, since) => { const p = await saveDump(id, v.body, id ? since : undefined); return { id: p.file, mtime: p.mtime }; },
+  merge: (base, mine, theirs) => texts(["body"], base, mine, theirs),
+  clean: (v) => ({ body: trim(v.body) }),
+  blank: (v) => !v.body,
 };
 
 export type PlanText = { plan: string };
@@ -98,4 +111,15 @@ export const personText: Kind<PersonText> = {
   write: async (id, v, since) => ({ id, mtime: await saveNote(id, v.note, since) }),
   merge: (base, mine, theirs) => texts(["note"], base, mine, theirs),
   clean: (v) => ({ note: trim(v.note) }),
+};
+
+/** A memory file, one that he writes for Jarvis (brain/memory.rs). It is made with its name, so an empty id never comes here. */
+export type MemoryText = { text: string };
+export const memoryText: Kind<MemoryText> = {
+  name: "memory",
+  read: async (id) => { try { const m = await invoke<{ text: string; mtime: number }>("memory_read", { name: id }); return { v: { text: m.text }, mtime: m.mtime }; } catch (e) { if (/is gone/.test(String(e))) return; throw e; } },
+  write: async (id, v, since) => ({ id, mtime: await invoke<number>("memory_save", { name: id, text: v.text, since }) }),
+  merge: (base, mine, theirs) => texts(["text"], base, mine, theirs),
+  peek: async (id) => (await invoke<{ mtime: number }>("memory_read", { name: id })).mtime,
+  clean: (v) => ({ text: v.text.replace(/\r\n?/g, "\n").trimEnd() }),
 };

@@ -1,217 +1,163 @@
-<!-- Updates: one small newspaper for the day, and then it ends. The engine makes it each morning, this page only reads it.
-     A part with nothing in it is not here. A part still being made has its place at once. -->
+<!-- Updates: a card for each topic, the first one large, and the weather. On a card stands the biggest story he did not read. A press opens it over the
+     page, and Next leads through the topic, then into the next one. The engine makes the page (src-tauri/src/updates), this only reads it. -->
 <script lang="ts">
-  import { tick, untrack } from "svelte";
-  import { url } from "$lib/media/library";
+  import { afterNavigate, goto } from "$app/navigation";
+  import { page as address } from "$app/state";
+  import { fade } from "svelte/transition";
   import HeadArt from "$lib/art/HeadArt.svelte";
   import KeyLink from "$lib/ui/KeyLink.svelte";
-  import Later from "$lib/ui/Later.svelte";
   import Problem from "$lib/ui/Problem.svelte";
   import { prefs } from "$lib/prefs.svelte";
-  import { up, canMake, coming, openLink, showNext, tryAgain, watch } from "$lib/updates/updates.svelte";
-  import { blank, longDay, missing, newsOf, oldName, quiet, readLine, stateOf, storiesOf, topicState, trim, type PartId } from "$lib/updates/logic";
+  import { here, shows } from "$lib/shell/keep.svelte";
+  import { up, canMake, coming, lessOf, openLink, openStory, showNext, tryAgain, watch } from "$lib/updates/updates.svelte";
+  import { blank, groups, lead, leftIn, longDay, missing, opens, stands, topicState, trim } from "$lib/updates/logic";
+  import type { Group } from "$lib/updates/logic";
   import { partsOf, topic } from "$lib/updates/topics";
-  import { calm, glide, main } from "$lib/updates/move";
-  import { WARN } from "$lib/updates/icons";
-  import AiBar from "$lib/updates/AiBar.svelte";
-  import Bars from "$lib/updates/Bars.svelte";
-  import Good from "$lib/updates/Good.svelte";
-  import Night from "$lib/updates/Night.svelte";
-  import One from "$lib/updates/One.svelte";
-  import OutCard from "$lib/updates/OutCard.svelte";
-  import Part from "$lib/updates/Part.svelte";
+  import { calm } from "$lib/updates/move";
+  import Look from "$lib/updates/Look.svelte";
+  import Open from "$lib/updates/Open.svelte";
+  import Finds from "$lib/updates/Finds.svelte";
+  import Rows from "$lib/updates/Rows.svelte";
+  import { findsOf } from "$lib/updates/logic";
+  import { linesOf } from "$lib/updates/logic";
+  import Sky from "$lib/updates/Sky.svelte";
   import Story from "$lib/updates/Story.svelte";
   import Topics from "$lib/updates/Topics.svelte";
   import Weather from "$lib/updates/Weather.svelte";
-  import type { Edition } from "$lib/updates/types";
 
-  const KINDS = { model: "New model", tool: "New tool", news: "News", make: "To make" };
+  let open = $state<"" | "sky" | "topics" | { id: string }>("");
+  let town = $state(false); // the weather opens with the field for a city
+  $effect(() => watch(() => !!open));
 
-  $effect(() => watch(() => (main()?.scrollTop ?? 0) > 60 || Object.values(up.open).some(Boolean)));
+  let now = $state(new Date());
+  $effect(() => { const t = setInterval(() => (now = new Date()), 60_000); return () => clearInterval(t); });
 
-  const first: Edition = { ...blank(up.day), waiting: prefs.topics.includes("news") ? ["one", "world"] : prefs.topics.slice(0, 1) }; // for the moment before the file is read
   const none = $derived(up.page === null && up.late); // no page was ever made, and none comes
-  const nothing = $derived(!prefs.topics.length); // every topic is off: there is only the weather
-  const e = $derived(trim(up.page ?? (up.page === null ? blank(up.day, prefs.topics, prefs.newsCountries) : first), up.less, prefs.newsCountries));
+  const on = $derived(prefs.topics.length > 0);
+  const e = $derived(trim(up.page ?? blank(up.day, prefs.topics, prefs.newsCountries), up.less, prefs.newsCountries));
+  const every = $derived(groups(e, prefs.topics, prefs.newsCountries));
+  const all = $derived(every.flatMap((g) => g.picks.map((p) => ({ p, g }))));
+  const soon = $derived(coming()), mine = $derived(partsOf(prefs.topics, prefs.newsCountries));
   const old = $derived(!!up.page && up.page.date < up.day);
-  const soon = $derived(coming()); // turned on a moment ago
-  const at = (id: PartId) => stateOf(e, id) || (soon.includes(id) ? "wait" : "");
-  const mine = $derived(partsOf(prefs.topics, prefs.newsCountries));
-  const lists = $derived(newsOf(prefs.newsCountries));
-  const making = $derived((e.waiting.some((p) => mine.includes(p)) || soon.length > 0) && !!up.page);
-  const gone = $derived(missing(e, prefs.newsCountries));
+  const making = $derived(on && !none && !old && (up.page == null || e.waiting.some((p) => mine.includes(p)) || soon.length > 0));
+  /** A topic has its card when it has a story, or while it is being made. */
+  const cards = $derived(every.filter((g) => g.picks.length || (making && (g.id === "news" ? e.waiting.some((p) => p === "one" || p === "world") : topicState(e, g.id, soon.includes(g.id)) === "wait"))));
+  const big = $derived(cards[0]), small = $derived(cards.slice(1));
+  /** Four beside each other, or three when four would leave one alone in the last row. */
+  const across = $derived(small.length > 4 && small.length % 4 === 1 && small.length % 3 !== 1 ? 3 : Math.min(4, small.length));
+  const says = $derived(stands({ on, page: up.page, day: up.day, now, late: up.late, making, all: all.length > 0 && all.every(({ p }) => up.read.includes(p.s.id) || !opens(p.s)) }));
+  const gone = $derived(!making && !old && cards.length < every.length ? missing(e, prefs.newsCountries) : "");
 
-  // New data changes heights: what stands lower glides to its new place.
-  let lost = $state(""); // a picture whose file is gone leaves its words, not a broken frame
-  let root = $state<HTMLElement>();
-  let choosing = $state(false); // the card of the topics is open: it stays under the hand while parts come and go above it
-  $effect.pre(() => {
-    void up.page; void up.weather; void prefs.topics; void prefs.newsCountries;
-    const done = untrack(() => {
-      if (!root) return;
-      const card = choosing ? root.querySelector<HTMLElement>("[data-part=topics]") : null, was = card?.getBoundingClientRect().top ?? 0;
-      const move = glide([...root.querySelectorAll<HTMLElement>("[data-part]")]);
-      return () => { if (card) main()?.scrollBy({ top: card.getBoundingClientRect().top - was, behavior: "instant" }); move(); };
-    });
-    if (done) tick().then(done);
-  });
-  const next = async () => { showNext(); await tick(); main()?.scrollTo({ top: 0, behavior: calm() ? "auto" : "smooth" }); };
+  const finds = $derived(findsOf(e, prefs.topics));
+  const lines = $derived(linesOf(e, prefs.feeds));
+
+  const at = $derived(typeof open === "object" ? all.findIndex(({ p }) => typeof open === "object" && p.s.id === open.id) : -1);
+  const story = $derived(all[at]);
+  function look(id: string) { openStory(id); open = { id }; }
+  function shut() {
+    open = ""; town = false; showNext();
+    if (address.url.hash) goto(address.url.pathname, { replaceState: true, keepFocus: true, noScroll: true }); // or a restart opens it again
+  }
+  function step(by: number) {
+    const next = all.slice(by > 0 ? at + 1 : 0, by > 0 ? undefined : at).filter(({ p }) => opens(p.s)).at(by > 0 ? 0 : -1);
+    if (next) look(next.p.s.id); else if (by > 0) shut();
+  }
+  const after = $derived(all.slice(at + 1).find(({ p }) => opens(p.s)));
+  function less() { const t = story.p.s.topic; shut(); lessOf(t); }
+
+  // A link to /updates#town opens the field for the city.
+  const mainPage = here();
+  function toTown() { if (address.url.hash === "#town" && shows(mainPage)) { town = canMake(); open = "sky"; } }
+  afterNavigate(toTown);
 </script>
 
-{#snippet nextButton()}<button class="btn pri" onclick={next}>Show today's page</button>{/snippet}
+<svelte:window onhashchange={toTown} />
 
-{#snippet weather()}<Part id="weather" name="Weather" tell="The weather now and in the next hours; pick a city."><Weather wait={!none && (at("weather") === "wait" || making)} /></Part>{/snippet}
-
-{#snippet news()}
-  {@const some = lists.some(([id]) => at(id) === "full")}
-  {#if lists.some(([id]) => at(id))}<Part id="news" name="News" tell="The biggest news, home first; press for more." busy={lists.some(([id]) => at(id) === "wait")}>
-    <div class={some ? "pane bare" : ""}>{#each lists as [id, name], i (id)}
-      {#if at(id) === "full"}<ul class:next={lists.slice(0, i).some(([b]) => at(b))}>{#each storiesOf(e, id) as s (s.id)}<Story {s} over={name} />{/each}</ul>{:else if at(id)}<Bars id="up.{id}" lines={2} h={210} />{/if}
-    {/each}</div>
-  </Part>{/if}
-{/snippet}
-
-{#snippet ai()}
-  {#if at("ai")}<Part id="ai" name="AI" accent="news" tell="New AI models and tools, and if they fit your PC." busy={at("ai") === "wait"}>
-    {#if at("ai") === "full"}<ul class="pane bare">{#each e.ai as a (a.id)}<Story s={a} over={KINDS[a.kind] ?? "News"} side={a.sizeGb || a.cloud || a.fits !== undefined ? bar : undefined} />{#snippet bar()}<AiBar {a} />{/snippet}{/each}</ul>{:else}<Bars id="up.ai" lines={5} h={440} />{/if}
-  </Part>{/if}
-{/snippet}
-
-{#snippet out()}
-  {#if at("out")}<Part id="out" name="New for" accent="you" tell="Big games that are out and big sales." busy={at("out") === "wait"}>
-    {#if at("out") === "full"}<div class="outs pane bare">{#each e.out as o (o.id)}<OutCard {o} />{/each}</div>{:else}<Bars id="up.out" lines={3} h={174} />{/if}
-  </Part>{/if}
-{/snippet}
-
-{#snippet good()}
-  {#if at("good")}<Part id="good" name="Good to" accent="know" tell="Small things worth knowing, like the exchange rate." busy={at("good") === "wait"}>
-    {#if at("good") === "full"}<Good lines={e.good} />{:else}<Bars id="up.good" lines={4} h={206} />{/if}
-  </Part>{/if}
-{/snippet}
-
-{#snippet picture()}
-  {#if at("picture")}<Part id="picture" name="Picture of" accent="the day" tell="One good photo for each day." middle busy={at("picture") === "wait"}>
-    {#if e.picture}
-      <figure>
-        {#if lost !== e.picture.file}<img src={url(e.picture.file)} alt={e.picture.line} draggable="false" loading="lazy" decoding="async" onerror={() => (lost = e.picture!.file)} />{/if}
-        <figcaption><p>{e.picture.line}</p><span>{e.picture.credit}</span>{#if e.picture.url}<button class="btn sm" onclick={() => openLink(e.picture!.url)}>More about it</button>{/if}</figcaption>
-      </figure>
-    {:else}<div class="pic"></div>{/if}
-  </Part>{/if}
-{/snippet}
-
-{#snippet own(id: string, name: string)}
-  {@const state = topicState(e, id, soon.includes(id))}
-  {#if state}<Part {id} {name} tell="The biggest news about this, two stories at most." busy={state === "wait"}>
-    {#if state === "full"}<ul class="pane bare">{#each e.topics!.find((t) => t.id === id)!.stories as s (s.id)}<Story {s} />{/each}</ul>
-    {:else if state === "quiet"}<p class="quiet">{quiet(id)}</p>{:else}<Bars id="up.{id}" lines={2} h={76} />{/if}
-  </Part>{/if}
-{/snippet}
-
-<div class="paper" bind:this={root} data-fold>
-  <header class="page-head" data-part="head">
+<div class="paper">
+  <header class="page-head">
     <div>
       <h1 class="page-title">{longDay(e.date)}</h1>
-      <p class="page-sub" aria-live="polite">
-        {#if nothing}No topic is on. Choose some in the card below.
-        {:else if none}There is no page yet. It comes when there is internet.
-        {:else if up.page === null}Your first page is being made. It takes a few minutes.
-        {:else if old && up.next}This is the page from {oldName(e.date, new Date())}. Today's is ready.
-        {:else if old && up.late}This is the page from {oldName(e.date, new Date())}. Today's comes when there is internet.
-        {:else if old}This is the page from {oldName(e.date, new Date())}. Today's is being made.
-        {:else if making && up.late}Read what is here. The rest comes when there is internet.
-        {:else if making}Being made now. Read what is here, the rest comes by itself.
-        {:else if up.page}{readLine(e)}{:else}&nbsp;{/if}
-      </p>
+      <p class="page-sub" aria-live="polite">{says}</p>
     </div>
-    {#if up.next}{@render nextButton()}{/if}
+    <div class="acts">
+      {#if (none || gone || (e.claude && !making && !old)) && canMake() && !up.asked}<button class="btn" onclick={tryAgain}>Ask again</button>{/if}
+      <button class="btn" aria-haspopup="dialog" onclick={() => (open = "topics")}>Topics</button>
+    </div>
     <HeadArt name="empty/updates" />
   </header>
-  {#if e.claude && !making && !old}<div class="alone"><p>{e.claude} The news here are the headlines of their sources.</p><KeyLink problem={e.claude} /></div>{/if}
+  {#if gone}<div class="alone" role="status"><p>{gone}</p></div>{/if} <!-- a long list of topics beside the title pushed it down -->
+  {#if e.claude && !making && !old}<div class="alone"><p>{e.claude} These are the headlines of their sources.</p><KeyLink problem={e.claude} /></div>{/if}
   <Problem text={up.problem} />
 
-  {#if none && !nothing}
-    <div class="end" data-part="none"><h2>Nothing to read yet</h2>{#if canMake()}<button class="btn" onclick={tryAgain}>Try again</button>{/if}</div>
-    {@render weather()}
-    <Topics bind:open={choosing} />
-    <i hidden data-tell="The news of the day will stand here."></i>
-  {:else}
-    {#if e.warning}
-      <div class="warning" data-part="warning" data-tell="A warning about the weather where you are." role="note">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d={WARN} /></svg>
-        <p><b>{e.warning.line}</b> <span>{e.warning.from}</span></p>
-        {#if e.warning.url}<button class="btn sm" onclick={() => openLink(e.warning!.url)}>What to do</button>{/if}
+  {#snippet card(g: Group, large = false)}
+    {@const p = lead(g, up.read)}
+    {#if p}{#key p.s.id}<div class="fill-in" in:fade={{ duration: calm() ? 0 : 240 }}><Story {p} name={g.name} left={leftIn(g, up.read)} big={large} onopen={() => look(p.s.id)} /></div>{/key}
+    {:else}<div class="skel hold" aria-hidden="true"></div>{/if}
+  {/snippet}
+  <div class="first">
+    <div class="top" class:only={!small.length}>
+      <div class="hero">
+        {#if big}{@render card(big, true)}
+        {:else if making && up.page !== undefined || up.page === undefined && on}<div class="skel hold" aria-hidden="true"></div>
+        {:else}<div class="card empty"><h2>{on ? "Nothing to read yet" : "No topic is on"}</h2>{#if !on}<button class="btn pri" onclick={() => (open = "topics")}>Choose topics</button>{/if}</div>{/if}
+      </div>
+      <Sky warning={e.warning} {now} onopen={() => (open = "sky")} />
+    </div>
+    {#if small.length}
+      <div class="four" style:--n={across} style:--rows={Math.ceil(small.length / across)} aria-busy={making}>
+        {#each small as g (g.id)}<div class="one" data-group={g.id}>{@render card(g)}</div>{/each}
       </div>
     {/if}
-
-    {#if at("one") && prefs.topics.includes("news")}<div data-part="one" data-tell="The biggest news of the day; press it for more.">{#key e.one?.id}<One s={e.one} {old} />{/key}</div>{/if}
-
-    {@render weather()}
-
-    {#snippet part(id: string)}
-      {#if id === "news"}{@render news()}{:else if id === "ai"}{@render ai()}{:else if id === "out"}{@render out()}{:else if id === "good"}{@render good()}{:else if id === "picture"}{@render picture()}
-      {:else}{@render own(id, topic(id)!.name)}{/if}
-    {/snippet}
-    <!-- What lies below the window is built after the page has come in. -->
-    {#each prefs.topics as id, i (id)}{#if i}<Later>{@render part(id)}</Later>{:else}{@render part(id)}{/if}{/each}
-
-    <Later>
-    {#if e.night}<Part id="night" name="Last night's" accent="question" tell="What you asked last night, with its answer."><Night n={e.night} /></Part>{/if}
-
-    <Topics bind:open={choosing} coming={[...new Set([...e.waiting, ...soon])].filter((p) => (topic(p)?.own && prefs.topics.includes(p)) || (prefs.topics.includes("news") && prefs.newsCountries.some((c) => c === p)))} />
-
-    {#if up.page && !nothing}
-      <footer class="end" data-part="end">
-        {#if making}<h2>More is coming</h2><p>Some parts are still being made.</p>
-        {:else if old}<h2>That was {oldName(e.date, new Date())}</h2><p>{up.next ? "Today's page is ready." : up.late ? "Today's page comes when there is internet." : "Today's page is being made."}</p>
-        {:else}<h2>You are up to date</h2><p>The next page comes tomorrow morning.</p>{/if}
-        {#if (gone || e.claude) && !making && !old}{#if gone}<p>{gone}</p>{/if}{#if canMake()}{#if up.asked}<p>Asked again. What answers comes by itself.</p>{:else}<button class="btn sm" onclick={tryAgain}>Ask again</button>{/if}{/if}{/if}
-        {#if up.next}{@render nextButton()}{:else}<a class="btn" href="/">Back to Overview</a>{/if}
-      </footer>
-    {/if}
-    </Later>
-  {/if}
+  </div>
+  {#if finds.length}<Finds {finds} />{/if}
+  {#if lines.length}<Rows feeds={lines} {now} />{/if}
 </div>
 
+{#if open === "sky"}
+  <Look label="Weather" onclose={shut}>
+    {#if e.warning}<div class="warning"><p><b>{e.warning.line}</b> {e.warning.from}</p>{#if e.warning.url}<button class="btn sm" onclick={() => openLink(e.warning!.url)}>What to do</button>{/if}</div>{/if}
+    <Weather wait={making} {town} />
+  </Look>
+{:else if open === "topics"}
+  <Look label="Topics" onclose={shut}>
+    <h2>What do you want to hear about?</h2>
+    <Topics coming={[...new Set([...e.waiting, ...soon])].filter((p) => (topic(p)?.own && prefs.topics.includes(p)) || (prefs.topics.includes("news") && prefs.newsCountries.some((c) => c === p)))} />
+  </Look>
+{:else if story}
+  <Open p={story.p} name={story.g.name} place={story.g.picks.length > 1 ? `${story.g.picks.indexOf(story.p) + 1} of ${story.g.picks.length}` : ""} next={!after ? "" : after.g === story.g ? "Next" : `Next: ${after.g.name}`} onstep={step} onclose={shut} onless={story.p.s.topic === story.g.name ? undefined : less} />
+{/if}
+
 <style>
-  .paper { container: updates / inline-size; max-width: 1180px; margin: 0 auto; }
-  .paper > :global([data-part]) { margin-bottom: 52px; }
-  @container updates (max-width: 860px) { .paper > :global([data-part]) { margin-bottom: 44px; } }
-  .paper > .page-head { margin-bottom: 26px; }
-  .alone { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: -6px 0 22px; font-size: 15.5px; color: var(--ink-soft); }
+  .paper { container: paper / inline-size; }
+  /* as high as the window: every topic is in sight. With more than four the small ones have rows of their own, and the page scrolls. */
+  .first { display: flex; flex-direction: column; min-height: max(500px, calc(100dvh - var(--top) - var(--bottom) - 112px)); }
+  .one { flex: 1 1 calc(100% / var(--n) - 18px); min-width: 0; min-height: 200px; }
+  .alone { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin: -6px 0 16px; font-size: 15.5px; color: var(--ink-soft); }
   .alone p { margin: 0; }
-  .warning { display: flex; align-items: center; gap: 14px; padding: 0 4px; }
-  .paper > .warning { margin-bottom: 22px; }
-  .warning svg { flex: none; width: 24px; height: 24px; fill: none; stroke: var(--warn); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-  .warning p { flex: 1; min-width: 0; margin: 0; font-size: 16px; line-height: 1.4; overflow-wrap: anywhere; }
-  .warning span { color: var(--ink-soft); font-size: 14px; }
-  ul { margin: -14px 0 0; padding: 0; }
-  ul.next { margin-top: 0; border-top: 1px solid var(--card-line); }
-  :global(html[data-bg="pic"]) .pane.bare > ul { margin: 0; }
-  .quiet { margin: 3px 0 0; font-size: 15.5px; color: var(--ink-soft); }
-  .outs { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(236px, 100%), 1fr)); gap: 24px; }
-  figure { display: grid; justify-items: center; margin: 0; }
-  figure img { display: block; max-width: 100%; max-height: 76vh; border-radius: 22px; } /* in the middle, in its own shape, never cut */
-  .pic { width: 100%; aspect-ratio: 16 / 9; max-height: 460px; margin-bottom: 64px; border-radius: 22px; background: color-mix(in oklab, var(--ink) 7%, transparent); }
-  figcaption { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 4px 14px; max-width: 760px; margin-top: 12px; text-align: center; overflow-wrap: anywhere; }
-  figcaption p { flex: 1 0 100%; margin: 0; font-size: 17px; }
-  figcaption span { min-width: 0; font-size: 13.5px; color: var(--ink-soft); }
-  .end { display: grid; justify-items: center; gap: 8px; padding: 18px 0 30px; text-align: center; }
-  .end h2 { margin: 10px 0 0; font-family: var(--serif); font-size-adjust: none; font-weight: 400; font-size: 38px; line-height: 1.1; }
-  .end p { margin: 0; font-size: 15.5px; color: var(--ink-soft); }
-  .end > .btn { margin-top: 14px; }
+  .top { flex: 1.7 1 330px; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr) clamp(240px, 25%, 330px); gap: 18px; }
+  .four { flex: 1 1 calc(var(--rows) * 200px); min-height: 0; margin-top: 18px; display: flex; flex-wrap: wrap; gap: 18px; } /* the last row fills the width */
+  .hero, .fill-in { min-width: 0; min-height: 0; height: 100%; }
+  .hold { height: 100%; border-radius: 22px; }
+  .empty { height: 100%; display: grid; place-content: center; justify-items: center; gap: 14px; border-radius: 26px; text-align: center; }
+  .empty h2 { margin: 0; font-family: var(--serif); font-size-adjust: none; font-weight: 400; font-size: 42px; line-height: 1.1; }
+  .warning { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin: 0 48px 20px 0; }
+  .warning p { margin: 0; font-size: 16px; line-height: 1.4; color: var(--ink-soft); overflow-wrap: anywhere; }
+  .warning b { color: var(--ink); }
+  .warning .btn { flex: none; }
+  @container paper (max-width: 860px) { /* half a window: two and two */
+    .top { flex-grow: 1.25; min-height: 250px; }
+    .first { min-height: 560px; }
+    .four { flex-grow: 1; min-height: 240px; gap: 14px; }
+    .one { flex-basis: calc(50% - 14px); min-height: 150px; }
+  }
   @media (max-width: 720px) {
-    .paper > :global([data-part]) { margin-bottom: 34px; }
-    .paper > .page-head { margin-bottom: 14px; }
-    .paper > .warning { align-items: flex-start; margin-bottom: 16px; flex-wrap: wrap; gap: 6px 12px; }
-    .warning p { flex-basis: calc(100% - 40px); }
-    .warning .btn { margin-left: 36px; }
-    ul { margin-top: -8px; }
-    ul.next { margin-top: 0; }
-    figure img, .pic { border-radius: 16px; }
-    .pic { aspect-ratio: 4 / 3; }
-    .end { padding: 6px 0 10px; }
-    .end h2 { font-size: 29px; }
-    .paper > .end { margin-bottom: 0; }
+    .first { min-height: 0; }
+    .top { display: grid; grid-template: 330px auto / minmax(0, 1fr); flex: none; gap: 12px; }
+    .top.only { grid-template-rows: auto auto; }
+    .four { flex: none; gap: 12px; margin-top: 12px; }
+    .one { flex: 1 0 100%; height: 190px; }
+    .empty { min-height: 200px; }
+    .empty h2 { font-size: 30px; }
+    .warning { flex-wrap: wrap; }
   }
 </style>

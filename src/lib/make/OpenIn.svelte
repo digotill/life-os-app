@@ -1,5 +1,5 @@
-<!-- For bigger work: Claude or OpenCode opens with a folder you chose under Set up and the words of the box typed in (make/open.rs).
-     It is there only when Windows knows one of the two. Nothing is sent by itself. -->
+<!-- For bigger work: Claude or OpenCode opens with a folder you chose in Jarvis, Settings and the words of the box typed in (make/open.rs).
+     It is there only when Windows knows one of the two and, under an empty chat, once a folder was chosen. Nothing is sent by itself. -->
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
   import Select from "$lib/ui/Select.svelte";
@@ -28,8 +28,8 @@
   }
 </script>
 
-{#if apps?.claude || apps?.opencode}
-  <div class="open pane bare words" data-tell="Bigger work goes on in Claude or OpenCode, in your folder.">
+{#if (apps?.claude || apps?.opencode) && (at || tool)}
+  <div class="open pane bare words">
     <span>{tool ? "Go on with a copy in" : "Bigger work? Open it in"}</span>
     {#if at}
       {#if apps.claude}<button class="btn sm" disabled={going} onclick={() => open("claude", "Claude")}>Claude</button>{/if}
@@ -37,7 +37,7 @@
       {#if prefs.makeFolders.length > 1}<Select class="sm" label="Folder" value={at} options={prefs.makeFolders.map((f) => ({ value: f, label: twice ? f : short(f) }))} onchange={(f) => { folder = f; localStorage.setItem(WHERE, f); }} />
       {:else}<span class="where">folder {short(at)}</span>{/if}
     {:else}
-      <span class="where">{apps.claude && apps.opencode ? "Claude or OpenCode." : apps.claude ? "Claude." : "OpenCode."}</span> <a class="btn sm" href="/jarvis#s-make">Choose a folder first</a>
+      <span class="where">{apps.claude && apps.opencode ? "Claude or OpenCode." : apps.claude ? "Claude." : "OpenCode."}</span> <a class="btn sm" href="/jarvis/settings#s-make">Choose a folder first</a>
     {/if}
     {#if problem}<p class="problem" role="alert">{problem}</p>{:else if said}<p role="status">{said}</p>{/if}
   </div>

@@ -28,7 +28,7 @@ export function moveLook(from: string, to: string, thumb: string) {
   if (from in looked) look(to, looked[from] === 1, !guess.has(from));
 }
 
-/** Calls `load` after a key pressed while the page shows has saved a file: Settings > Capture says when. Returns a stop function. */
+/** Calls `load` after a key pressed while the page shows has saved a file: PC > Settings > Capture says when. Returns a stop function. */
 export function onCapture(load: () => unknown) {
   let seen: number | undefined;
   const t = setInterval(() => document.hidden || invoke<number>("capture_last").then((at) => { if (seen !== undefined && at !== seen) load(); seen = at; }, () => {}), 2000);

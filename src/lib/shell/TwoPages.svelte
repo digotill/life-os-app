@@ -8,12 +8,14 @@
   import PicMenu, { type Menu } from "$lib/media/PicMenu.svelte";
   import { countUp } from "$lib/count";
   import { phone } from "$lib/phone";
+  import { onSaved } from "$lib/run";
   import { titleOf } from "$lib/nav";
-  import { tutorial } from "$lib/tutorial/tutorial.svelte";
   import { boxOf, covered, spotOf } from "./half-place";
   import { hiddenActs, hideAct } from "./hide";
+  import { makeOne, menuActs } from "$lib/own/acts";
   import { across, keyed, limits, type Side } from "./split-logic";
   import { split } from "./split.svelte";
+  import { undo } from "$lib/undo.svelte";
   import { whole } from "./whole.svelte";
   import "./split.css";
 
@@ -24,9 +26,9 @@
 
   beforeNavigate(split.takes);
 
-  // The room for the pages, and whether two of them have it. A page behind the PIN, the tutorial and the phone keep the window for one.
+  // The room for the pages, and whether two of them have it. A page behind the PIN and the phone keep the window for one.
   $effect(() => {
-    const el = document.querySelector(".stage")?.parentElement, may = desk && !phone.current && !tutorial.on, bar = side, buttons = corner;
+    const el = document.querySelector(".stage")?.parentElement, may = desk && !phone.current, bar = side, buttons = corner;
     whole.on; // without the menu there is more room
     if (!el) return;
     const read = () => split.measure(bar ? parseFloat(getComputedStyle(el).getPropertyValue("--side")) || 0 : 0, el.offsetWidth, el.offsetHeight, bar, may, buttons);
@@ -35,6 +37,9 @@
     return () => ro.disconnect();
   });
   $effect(() => { page.url; if (split.at) split.look(); });
+  $effect(() => (split.on ? onSaved(split.saved) : undefined));
+  let told = undo.n;
+  $effect(() => { if (told !== undo.n) { told = undo.n; split.saved(); } }); // what offers Undo changed something too, such as a wrong face or a game that is not for him
   $effect(() => { if (!split.on) return; const second = document.querySelector<HTMLElement>("[data-half='2'] > main"); return second ? countUp(second, () => split.at?.url.pathname ?? "") : undefined; });
 
   // ---- A press or the focus in a half makes it the active one, before anything else hears of it.
@@ -101,13 +106,13 @@
     if (phone.current || !on?.closest?.(".chrome") || (!a && on.closest("a, button, input, .float, .clock-at"))) return;
     e.preventDefault();
     const key = !e.clientX && !e.clientY, r = (a ?? on).getBoundingClientRect(), at = { x: key ? r.left + 12 : e.clientX, y: key ? r.top + 12 : e.clientY };
-    const back = hiddenActs(), all = { ...at, label: "Hidden pages", head: [back.length ? "Hidden pages" : "No page is hidden", ...(back.length ? [] : ["Right click a name to hide it."])], acts: back };
-    if (!a) return void (menu = all);
-    const name = (a.querySelector(".n") ? a.textContent!.replace(a.querySelector(".n")!.textContent!, "") : a.textContent ?? "").trim(), hide = hideAct(a.dataset.area ?? a.pathname, name);
+    const back = hiddenActs(), all = { ...at, label: "Hidden pages", head: ["Hidden pages"], acts: back };
+    if (!a) return void (menu = { ...at, label: "The menu", acts: [{ label: "New section", run: () => makeOne() }, ...back] });
+    const name = (a.textContent ?? "").trim(), hide = hideAct(a.dataset.area ?? a.pathname, name);
     const beside = !desk ? [] : split.can
-      ? [{ label: "Open beside", run: () => split.open(a.href) }, { label: "Open on the left", run: () => split.open(a.href, "left") }, { label: "Open on the right", run: () => split.open(a.href, "right") }]
+      ? [{ label: "Open on the left", run: () => split.open(a.href, "left") }, { label: "Open on the right", run: () => split.open(a.href, "right") }]
       : [{ label: "The window is too small for two pages", run: () => {} }];
-    const acts = [...beside, ...(hide ? [hide] : []), ...(back.length ? [{ label: "Hidden pages", run: () => (menu = all) }] : [])]; // so the menu key gets there too
+    const acts = [...beside, ...(hide ? [hide] : []), ...menuActs(a.dataset.area ?? a.pathname), ...(back.length ? [{ label: "Hidden pages", run: () => (menu = all) }] : [])]; // so the menu key gets there too
     if (acts.length) menu = { ...at, label: name, acts };
   }
 

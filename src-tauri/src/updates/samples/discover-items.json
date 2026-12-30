@@ -1,0 +1,336 @@
+{
+ "response": {
+  "store_items": [
+   {
+    "success": 1,
+    "type": 0,
+    "appid": 1,
+    "name": "Copper Cart™: Remade — Gold",
+    "tags": [
+     {
+      "tagid": 19
+     },
+     {
+      "tagid": 21
+     }
+    ],
+    "content_descriptorids": [],
+    "assets": {
+     "asset_url_format": "steam/apps/1/${FILENAME}?t=1",
+     "main_capsule": "capsule_616x353.jpg",
+     "library_capsule_2x": "library_600x900_2x.jpg",
+     "library_hero_2x": "library_hero_2x.jpg"
+    },
+    "screenshots": {
+     "all_ages_screenshots": [
+      {
+       "filename": "steam/apps/1/ss_a.jpg?t=1"
+      }
+     ]
+    },
+    "trailers": {
+     "highlights": [
+      {
+       "all_ages": true,
+       "adaptive_trailers": [
+        {
+         "encoding": "hls_h264",
+         "cdn_path": "1/hls.m3u8"
+        }
+       ],
+       "microtrailer": [
+        {
+         "type": "video/webm",
+         "filename": "1/micro.webm"
+        }
+       ]
+      }
+     ]
+    },
+    "basic_info": {
+     "short_description": "Push a cart over a mountain.",
+     "developers": [
+      {
+       "name": "Sample Works"
+      }
+     ]
+    },
+    "release": {
+     "steam_release_date": 1700000000
+    },
+    "platforms": {
+     "steamos_linux": true,
+     "steam_deck_compat_category": 3
+    },
+    "reviews": {
+     "summary_filtered": {
+      "percent_positive": 96,
+      "review_count": 12345
+     }
+    },
+    "categories": {
+     "supported_player_categoryids": [
+      2,
+      28,
+      62
+     ]
+    },
+    "best_purchase_option": {
+     "formatted_final_price": "£5.99",
+     "formatted_original_price": "£11.99",
+     "discount_pct": 50,
+     "active_discounts": [
+      {
+       "discount_end_date": 1798900000
+      }
+     ]
+    }
+   },
+   {
+    "success": 1,
+    "type": 0,
+    "appid": 2,
+    "name": "Moss Kingdom 2",
+    "tags": [
+     {
+      "tagid": 19
+     },
+     {
+      "tagid": 21
+     }
+    ],
+    "content_descriptorids": [],
+    "assets": {
+     "asset_url_format": "steam/apps/2/${FILENAME}?t=1",
+     "main_capsule": "capsule_616x353.jpg",
+     "library_capsule_2x": "library_600x900_2x.jpg",
+     "library_hero_2x": "library_hero_2x.jpg"
+    },
+    "screenshots": {
+     "all_ages_screenshots": [
+      {
+       "filename": "steam/apps/2/ss_a.jpg?t=1"
+      }
+     ]
+    },
+    "trailers": {
+     "highlights": [
+      {
+       "all_ages": true,
+       "adaptive_trailers": [
+        {
+         "encoding": "hls_h264",
+         "cdn_path": "2/hls.m3u8"
+        }
+       ],
+       "microtrailer": [
+        {
+         "type": "video/webm",
+         "filename": "2/micro.webm"
+        }
+       ]
+      }
+     ]
+    },
+    "basic_info": {
+     "short_description": "Push a cart over a mountain.",
+     "developers": [
+      {
+       "name": "Sample Works"
+      }
+     ]
+    },
+    "release": {
+     "steam_release_date": 1805000000,
+     "coming_soon_display": "date_month",
+     "is_coming_soon": true
+    },
+    "platforms": {
+     "steamos_linux": true,
+     "steam_deck_compat_category": 3
+    },
+    "reviews": {},
+    "categories": {
+     "supported_player_categoryids": [
+      2,
+      28,
+      62
+     ]
+    },
+    "is_coming_soon": true
+   },
+   {
+    "success": 1,
+    "type": 0,
+    "appid": 3,
+    "name": "Not For All",
+    "tags": [
+     {
+      "tagid": 19
+     },
+     {
+      "tagid": 21
+     }
+    ],
+    "content_descriptorids": [
+     3
+    ],
+    "assets": {
+     "asset_url_format": "steam/apps/3/${FILENAME}?t=1",
+     "main_capsule": "capsule_616x353.jpg",
+     "library_capsule_2x": "library_600x900_2x.jpg",
+     "library_hero_2x": "library_hero_2x.jpg"
+    },
+    "screenshots": {
+     "all_ages_screenshots": [
+      {
+       "filename": "steam/apps/3/ss_a.jpg?t=1"
+      }
+     ]
+    },
+    "trailers": {
+     "highlights": [
+      {
+       "all_ages": true,
+       "adaptive_trailers": [
+        {
+         "encoding": "hls_h264",
+         "cdn_path": "3/hls.m3u8"
+        }
+       ],
+       "microtrailer": [
+        {
+         "type": "video/webm",
+         "filename": "3/micro.webm"
+        }
+       ]
+      }
+     ]
+    },
+    "basic_info": {
+     "short_description": "Push a cart over a mountain.",
+     "developers": [
+      {
+       "name": "Sample Works"
+      }
+     ]
+    },
+    "release": {
+     "steam_release_date": 1700000000
+    },
+    "platforms": {
+     "steamos_linux": true,
+     "steam_deck_compat_category": 3
+    },
+    "reviews": {
+     "summary_filtered": {
+      "percent_positive": 96,
+      "review_count": 12345
+     }
+    },
+    "categories": {
+     "supported_player_categoryids": [
+      2,
+      28,
+      62
+     ]
+    },
+    "best_purchase_option": {
+     "formatted_final_price": "£5.99",
+     "formatted_original_price": "£11.99",
+     "discount_pct": 50,
+     "active_discounts": [
+      {
+       "discount_end_date": 1798900000
+      }
+     ]
+    }
+   },
+   {
+    "success": 1,
+    "type": 1,
+    "appid": 4,
+    "name": "Sample Pack",
+    "tags": [
+     {
+      "tagid": 19
+     },
+     {
+      "tagid": 21
+     }
+    ],
+    "content_descriptorids": [],
+    "assets": {
+     "asset_url_format": "steam/apps/4/${FILENAME}?t=1",
+     "main_capsule": "capsule_616x353.jpg",
+     "library_capsule_2x": "library_600x900_2x.jpg",
+     "library_hero_2x": "library_hero_2x.jpg"
+    },
+    "screenshots": {
+     "all_ages_screenshots": [
+      {
+       "filename": "steam/apps/4/ss_a.jpg?t=1"
+      }
+     ]
+    },
+    "trailers": {
+     "highlights": [
+      {
+       "all_ages": true,
+       "adaptive_trailers": [
+        {
+         "encoding": "hls_h264",
+         "cdn_path": "4/hls.m3u8"
+        }
+       ],
+       "microtrailer": [
+        {
+         "type": "video/webm",
+         "filename": "4/micro.webm"
+        }
+       ]
+      }
+     ]
+    },
+    "basic_info": {
+     "short_description": "Push a cart over a mountain.",
+     "developers": [
+      {
+       "name": "Sample Works"
+      }
+     ]
+    },
+    "release": {
+     "steam_release_date": 1700000000
+    },
+    "platforms": {
+     "steamos_linux": true,
+     "steam_deck_compat_category": 3
+    },
+    "reviews": {
+     "summary_filtered": {
+      "percent_positive": 96,
+      "review_count": 12345
+     }
+    },
+    "categories": {
+     "supported_player_categoryids": [
+      2,
+      28,
+      62
+     ]
+    },
+    "best_purchase_option": {
+     "formatted_final_price": "£5.99",
+     "formatted_original_price": "£11.99",
+     "discount_pct": 50,
+     "active_discounts": [
+      {
+       "discount_end_date": 1798900000
+      }
+     ]
+    }
+   }
+  ]
+ }
+}

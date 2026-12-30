@@ -1,20 +1,18 @@
 <!-- The weather where the user is, and in the cities they added. A press on a city shows it in the big place.
-     The first city is his town, for the whole app. A link to /updates#town opens the field for it. -->
+     The first city is his town, for the whole app. `town`: it opens with the field for it. -->
 <script lang="ts">
-  import { tick } from "svelte";
+  import { onMount, tick } from "svelte";
   import { fade } from "svelte/transition";
-  import { afterNavigate } from "$app/navigation";
-  import { page } from "$app/state";
-  import { here, shows } from "$lib/shell/keep.svelte";
   import { up, canMake, setCities, cityAway, cityFirst } from "./updates.svelte";
-  import { canBeHere, clockOf, daysLine, hoursLeft, nowDegrees, oldSky, sameCity, skyOf, timeIn } from "./logic";
+  import { canBeHere, clockOf, daysLeft, daysLine, hoursLeft, nowDegrees, oldSky, sameCity, skyOf, timeIn, todayIn } from "./logic";
   import { SKY } from "./icons";
   import { calm } from "./move";
   import type { CityWeather } from "./types";
   import Bars from "./Bars.svelte";
   import Chart from "./Chart.svelte";
+  import Days from "./Days.svelte";
 
-  let { wait }: { wait: boolean } = $props();
+  let { wait, town = false }: { wait: boolean; town?: boolean } = $props();
   let now = $state(new Date());
   $effect(() => { const t = setInterval(() => { const n = new Date(); if (n.getMinutes() !== now.getMinutes()) now = n; }, 2000); return () => clearInterval(t); });
 
@@ -23,6 +21,7 @@
   let pick = $state("");
   const at = $derived(Math.max(0, names.findIndex((n) => sameCity(n, pick))));
   const w = $derived(list[at]?.w);
+  const days = $derived(w ? daysLeft(w, now) : []);
   const hours = $derived(w ? hoursLeft(w, now) : []);
   /** What a city says in words: the sentence, then the numbers. */
   const words = (w: CityWeather) => {
@@ -34,13 +33,7 @@
   let adding = $state(false), text = $state(""), bad = $state(""), busy = $state(false);
   let field = $state<HTMLInputElement>(), plus = $state<HTMLButtonElement>();
   async function start() { adding = true; bad = ""; await tick(); field?.focus(); }
-  const mainPage = here();
-  let card = $state<HTMLElement>();
-  function toTown() {
-    if (page.url.hash !== "#town" || !shows(mainPage) || !canMake()) return;
-    start().then(() => card?.scrollIntoView({ block: "nearest", behavior: "instant" }));
-  }
-  afterNavigate(toTown);
+  onMount(() => { if (town && canMake()) start(); });
   async function stop() { adding = false; text = bad = ""; await tick(); plus?.focus(); }
   async function add(e: Event) {
     e.preventDefault();
@@ -55,7 +48,7 @@
   }
 </script>
 
-<div class="card sky" bind:this={card} aria-busy={!w && wait}>
+<div class="sky" aria-busy={!w && wait}>
   {#if w}
     <div class="top">
       {#key w.name}
@@ -80,6 +73,7 @@
       </div>
     </div>
     {#if hours.length > 2}{#key w.name}<div class="line" in:fade={{ duration: calm() ? 0 : 180 }}><Chart {hours} zone={w.zone} /></div>{/key}{/if}
+    {#if days.length > 1}{#key w.name}<div class="next" in:fade={{ duration: calm() ? 0 : 180 }}><Days {days} today={todayIn(w.zone, now)} full /></div>{/key}{/if}
   {:else if wait || up.looking || up.weather === undefined}<Bars id="up.weather" lines={4} h={250} />
   {:else if names.length}<p class="none">No weather for {names[at]} yet. It comes with the internet.</p>
   {:else}<p class="none">{canMake() ? "Add your city, and the whole app has its weather." : "Add your city on the laptop to see its weather here."}</p>{/if}
@@ -112,12 +106,11 @@
     </div>
   {/if}
 </div>
-<svelte:window onhashchange={toTown} />
 
 {#snippet plusButton()}<button class="btn city plus" bind:this={plus} onclick={start}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6v12M6 12h12" /></svg>Add a city</button>{/snippet}
 
 <style>
-  .sky { position: relative; padding: 24px 26px 20px; }
+  .sky { position: relative; }
   .top { display: flex; align-items: flex-start; gap: 30px; }
   .big { flex: none; display: flex; align-items: center; gap: 14px; min-width: 190px; }
   .big svg { width: 58px; height: 58px; fill: none; stroke: var(--updates); stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
@@ -133,6 +126,7 @@
   .more { font-size: 15px; line-height: 1.5; color: var(--ink-soft); text-wrap: pretty; }
   .acts { position: absolute; top: 18px; right: 20px; display: flex; gap: 8px; } /* a free corner, so nothing moves when they show */
   .line { margin-top: 16px; }
+  .next { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--card-line); }
   .none { padding: 4px 0 12px; font-size: 16px; color: var(--ink-soft); }
   .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 18px; }
   .cities { display: contents; }
@@ -146,7 +140,6 @@
   .field { width: 220px; }
   .bad { flex-basis: 100%; font-size: 14px; color: var(--bad); }
   @media (max-width: 720px) {
-    .sky { padding: 16px 16px 14px; }
     .top { flex-direction: column; gap: 10px; }
     .big { gap: 10px; }
     .big svg { width: 44px; height: 44px; }

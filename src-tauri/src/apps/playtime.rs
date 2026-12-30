@@ -6,19 +6,20 @@ use super::{find, installed, mine, read as computer};
 use crate::pc::files::front_exe;
 use serde::Serialize;
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 /// (day, game) and its seconds.
-type Days = BTreeMap<(String, String), u64>;
+pub(super) type Days = BTreeMap<(String, String), u64>;
 
 #[derive(Serialize, Debug, PartialEq)]
 pub struct Played {
-    game: String,
+    pub game: String,
     /// Seconds since Monday, and in all.
-    week: u64,
-    total: u64,
+    pub week: u64,
+    pub total: u64,
     /// The last day it was played.
-    last: String,
+    pub last: String,
     /// The seconds of each day of this week, Monday first.
     days: [u64; 7],
 }
@@ -26,7 +27,7 @@ pub struct Played {
 fn file() -> std::path::PathBuf { super::home().join("playtime.txt") }
 
 /// None when one line does not read, or there is none: a crash or a wrong edit did that, and the rest must not get lost.
-fn parse(text: &str) -> Option<Days> {
+pub(super) fn parse(text: &str) -> Option<Days> {
     let mut days = Days::new();
     for l in text.lines().filter(|l| !l.trim().is_empty()) {
         let mut p = l.splitn(3, '\t');
@@ -41,8 +42,8 @@ fn parse(text: &str) -> Option<Days> {
 fn write(days: &Days) -> String { days.iter().map(|((day, game), secs)| format!("{day}\t{secs}\t{game}\n")).collect() }
 
 /// The file, or None when it is there and cannot be read: then nothing is written over it.
-fn read() -> Option<Days> {
-    match std::fs::read_to_string(file()) {
+pub(super) fn read(file: &Path) -> Option<Days> {
+    match std::fs::read_to_string(file) {
         Ok(t) if t.trim().is_empty() => Some(Days::new()), // nothing in it to lose
         Ok(t) => parse(&t),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(Days::new()),
@@ -51,18 +52,18 @@ fn read() -> Option<Days> {
 }
 
 /// A temp file, on the disk before it takes the old one's place: a crash of Windows leaves the old or the new one, whole.
-fn save(days: &Days) -> std::io::Result<()> {
+pub(super) fn save(file: &Path, days: &Days) -> std::io::Result<()> {
     use std::io::Write;
-    let tmp = file().with_extension("tmp");
+    let tmp = file.with_extension("tmp");
     let mut f = std::fs::File::create(&tmp)?;
     f.write_all(write(days).as_bytes())?;
     f.sync_all()?;
     drop(f);
-    std::fs::rename(tmp, file())
+    std::fs::rename(tmp, file)
 }
 
 /// Each game, the most played this week first, then the most played in all.
-fn list(days: &Days, monday: &str) -> Vec<Played> {
+pub(super) fn list(days: &Days, monday: &str) -> Vec<Played> {
     let date = |d: &str| d.parse::<chrono::NaiveDate>().ok();
     let first = date(monday);
     let mut games: BTreeMap<&str, Played> = BTreeMap::new();
@@ -81,7 +82,7 @@ fn list(days: &Days, monday: &str) -> Vec<Played> {
     all
 }
 
-fn monday(today: chrono::NaiveDate) -> String {
+pub(super) fn monday(today: chrono::NaiveDate) -> String {
     use chrono::Datelike;
     (today - chrono::Days::new(today.weekday().num_days_from_monday() as u64)).to_string()
 }
@@ -93,7 +94,7 @@ fn step(before: &Option<(String, Instant)>, game: &str, now: Instant) -> u64 {
 
 #[tauri::command(async)]
 pub fn playtime_list() -> Result<Vec<Played>, String> {
-    Ok(list(&read().ok_or("One line of the playtime file is damaged, so no time is counted. Mend that line, or take it out: %LOCALAPPDATA%\\LifeOSDesktop\\playtime.txt")?, &monday(chrono::Local::now().date_naive())))
+    Ok(list(&read(&file()).ok_or("One line of the playtime file is damaged, so no time is counted. Mend that line, or take it out: %LOCALAPPDATA%\\LifeOSDesktop\\playtime.txt")?, &monday(chrono::Local::now().date_naive())))
 }
 
 /// The game in front. The list of the finder can be some hours old: a new game shows itself by its folder or its engine.
@@ -111,18 +112,22 @@ pub fn start() {
         let mut before: Option<(String, Instant)> = None;
         loop {
             std::thread::sleep(Duration::from_secs(30));
-            if !super::on("playtime") || !crate::settings::page_on("/media/games") { before = None; continue; }
+            if !super::on("playtime") || !crate::settings::page_on("/games") { before = None; continue; }
             let now = Instant::now();
             let Some(game) = front() else { before = None; continue };
             let secs = step(&before, &game, now);
             before = Some((game.clone(), now));
             if secs == 0 { continue; }
-            let Some(mut days) = read() else { continue };
+            let Some(mut days) = read(&file()) else { continue };
             *days.entry((chrono::Local::now().date_naive().to_string(), game)).or_default() += secs;
-            let _ = save(&days);
+            let _ = save(&file(), &days);
         }
     });
 }
+
+/// The times of a made-up file.
+#[cfg(test)]
+pub(super) fn sample(text: &str, monday: &str) -> Vec<Played> { list(&parse(text).unwrap(), monday) }
 
 #[cfg(test)]
 mod tests {

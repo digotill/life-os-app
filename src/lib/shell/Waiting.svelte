@@ -1,4 +1,4 @@
-<!-- The scripts of small jobs that wait for your answer (tasks.rs), in the bell. Nothing runs until you say so. -->
+<!-- The scripts of small jobs that wait for your answer (tasks.rs): folded at the end of the bell. Nothing runs until you say so. -->
 <script module lang="ts">
   export type Script = { space: string; name: string; /** what it does, in the words of its first comment */ what?: string; hash: string; admin: boolean; kind: string; text: string; cut: boolean; admin_wait?: boolean };
 </script>

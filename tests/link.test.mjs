@@ -54,8 +54,6 @@ test("two workouts of one day are kept apart while the laptop is away", () => {
 test("a waiting add or tick shows in the kept answer", () => {
   const todos = patch({ cmd: "plan_item_add", args: { file: "todo.md", text: "milk", date: "" } }, { cmd: "plan_todos", args: {} }, []);
   assert.deepEqual(todos, [{ line: -1, raw: "", done: false, date: null, text: "milk" }]);
-  const goals = patch({ cmd: "plan_item_add", args: { file: "goals/Run.md", text: "shoes", date: "" } }, { cmd: "plan_goals", args: {} }, [{ file: "goals/Run.md", steps: [] }, { file: "goals/Sea.md", steps: [] }]);
-  assert.deepEqual(goals.map((g) => g.steps.map((s) => s.text)), [["shoes"], []]);
   const list = [{ file: "projects/Hall.md", items: [{ line: 4, raw: "- [ ] paint", text: "paint", done: false, date: null }] }, { file: "work/UX.md", items: [] }];
   const group = { cmd: "proj_list", args: { folder: "projects", archived: false } };
   assert.deepEqual(patch({ cmd: "plan_item_add", args: { file: "work/UX.md", text: "Exam: Final", date: "2026-12-22" } }, group, list)[1].items.map((i) => [i.text, i.date]), [["Exam: Final", "2026-12-22"]]);

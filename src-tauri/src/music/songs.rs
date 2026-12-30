@@ -13,8 +13,8 @@ pub const KINDS: &[&str] = &["mp3", "m4a", "flac", "ogg", "wav"];
 const DEEP: u8 = 6;
 /// A picture in a song over this gets a small copy: a page of them in full size is slow to draw.
 const BIG: usize = 200 << 10;
-const OTHER: &str = "Other songs";
-const MANY: &str = "Many artists";
+pub(super) const OTHER: &str = "Other songs";
+pub(super) const MANY: &str = "Many artists";
 
 /// What is kept of one file. A new size or time and it is read again.
 #[derive(Serialize, Deserialize, Default, Clone, Debug, PartialEq)]
@@ -23,9 +23,9 @@ pub struct Known { size: u64, mtime: u64, title: String, artist: String, album: 
 type Index = BTreeMap<String, Known>;
 
 #[derive(Serialize, Debug, PartialEq, Clone)]
-pub struct Song { pub path: String, pub title: String, pub artist: String }
+pub struct Song { pub path: String, pub title: String, pub artist: String, /** its own title, when the user gave it another one: playlists know it by that */ #[serde(skip_serializing_if = "String::is_empty")] pub was: String }
 #[derive(Serialize, Debug, PartialEq, Clone)]
-pub struct Album { pub id: String, pub name: String, pub by: String, pub cover: String, pub songs: Vec<Song> }
+pub struct Album { pub id: String, pub name: String, pub by: String, pub cover: String, /** its cover came from the web: the name it has among the covers */ pub web: String, pub songs: Vec<Song> }
 /// `left` songs are not read yet: the page asks again until it is 0.
 #[derive(Serialize, Debug, PartialEq, Default)]
 pub struct Shelf { pub folders: usize, /** chosen folders that are not there now */ pub gone: Vec<String>, pub albums: Vec<Album>, pub all: usize, pub left: usize }
@@ -101,14 +101,14 @@ fn shelf(all: &[Kid], index: &Index, roots: &[PathBuf], covers: &Path) -> Vec<Al
         // Without a name of its own an album is its folder, but for songs that lie loose in a chosen one.
         let album = match (&x.album, roots.iter().any(|r| r == dir)) { (a, _) if !a.is_empty() => a.clone(), (_, true) => OTHER.into(), _ => dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| OTHER.into()) };
         let key = if album == OTHER { OTHER.into() } else { format!("{}|{}", album.to_lowercase(), if x.by.is_empty() || x.album.is_empty() { text(dir).to_lowercase() } else { x.by.to_lowercase() }) };
-        let row = Row { disc: x.disc, n: if x.n > 0 { x.n } else if x.title.is_empty() { n } else { 0 }, by: x.by, cover: x.cover, song: Song { path, title: if x.title.is_empty() { name } else { x.title }, artist: x.artist } };
+        let row = Row { disc: x.disc, n: if x.n > 0 { x.n } else if x.title.is_empty() { n } else { 0 }, by: x.by, cover: x.cover, song: Song { path, title: if x.title.is_empty() { name } else { x.title }, artist: x.artist, was: String::new() } };
         groups.entry(key).or_insert_with(|| (album, vec![])).1.push(row);
     }
     let mut out: Vec<Album> = groups.into_iter().map(|(key, (name, mut rows))| {
         rows.sort_by(|a, b| (a.disc, a.n == 0, a.n).cmp(&(b.disc, b.n == 0, b.n)).then_with(|| natural(&a.song.path, &b.song.path)));
         let by = rows.iter().map(|r| r.by.clone()).find(|b| !b.is_empty()).unwrap_or_else(|| most(&rows.iter().map(|r| r.song.artist.as_str()).collect::<Vec<_>>()));
         let cover = rows.iter().find(|r| !r.cover.is_empty()).map(|r| text(&covers.join(&r.cover))).unwrap_or_default();
-        Album { id: thumb_key(&key, 0, 0), by: if name == OTHER { String::new() } else { by }, name, cover, songs: rows.into_iter().map(|r| r.song).collect() }
+        Album { id: thumb_key(&key, 0, 0), by: if name == OTHER { String::new() } else { by }, name, cover, web: String::new(), songs: rows.into_iter().map(|r| r.song).collect() }
     }).collect();
     out.sort_by(|a, b| (a.name == OTHER).cmp(&(b.name == OTHER)).then_with(|| natural(&a.name, &b.name)).then_with(|| natural(&a.by, &b.by)).then_with(|| a.id.cmp(&b.id)));
     out
@@ -119,6 +119,32 @@ fn most(artists: &[&str]) -> String {
     let named: Vec<&str> = artists.iter().copied().filter(|a| !a.is_empty()).collect();
     match named.iter().find(|a| named.iter().filter(|b| b == a).count() * 2 > named.len()) { Some(a) => a.to_string(), None if named.is_empty() => String::new(), None => MANY.into() }
 }
+
+/// The names the user gave. The song files are never changed: `- Low Tide · C:\Music\track 1.mp3`. A name may hold a dot of its own, so the
+/// path begins where a drive or a share does.
+pub fn names(t: &str) -> Vec<(String, String)> {
+    t.lines().filter_map(crate::notes::item).filter_map(|l| {
+        let (at, _) = l.match_indices(SPLIT).find(|(i, _)| { let p = l[i + SPLIT.len()..].as_bytes(); p.starts_with(br"\\") || p.starts_with(b"//") || (p.len() > 2 && p[0].is_ascii_alphabetic() && p[1] == b':' && matches!(p[2], b'\\' | b'/')) })?;
+        let (name, path) = (l[..at].trim(), l[at + SPLIT.len()..].trim());
+        (!name.is_empty()).then(|| (path.into(), name.into()))
+    }).collect()
+}
+const SPLIT: &str = " · ";
+/// The file with this name for this song, or without one when `name` is empty.
+pub fn name_it(t: &str, path: &str, name: &str) -> String {
+    let mut v: Vec<String> = t.lines().filter(|l| !names(l).iter().any(|(p, _)| super::same(p, path))).map(String::from).collect();
+    if !name.is_empty() { v.push(format!("- {name}{SPLIT}{path}")); }
+    v.join("\n") + "\n"
+}
+pub fn rename(albums: &mut [Album], names: &[(String, String)]) {
+    if names.is_empty() { return; }
+    let by: HashMap<String, &String> = names.iter().map(|(p, n)| (p.to_lowercase(), n)).collect();
+    for s in albums.iter_mut().flat_map(|a| &mut a.songs) {
+        if let Some(n) = by.get(&s.path.to_lowercase()) && **n != s.title { s.was = std::mem::replace(&mut s.title, n.to_string()); }
+    }
+}
+/// A song in one of these folders.
+pub fn is_one(path: &str, folders: &[String]) -> bool { let p = Path::new(path); is_song(p) && !path.contains(['\n', '\r']) && !p.components().any(|c| c == std::path::Component::ParentDir) && folders.iter().any(|d| p.starts_with(d)) }
 
 pub fn covers_dir() -> PathBuf { home().join("covers") }
 fn index_file() -> PathBuf { home().join("songs.json") }
@@ -177,6 +203,22 @@ mod tests {
         assert_eq!(fs::read_dir(d.join("covers")).unwrap().count(), 1, "one picture for all of them");
         assert_eq!(s.albums[1].id, look(&[m], &d.join("songs.json"), &d.join("covers"), LONG).albums[1].id, "the same album has the same name tomorrow");
         let _ = fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_song_gets_another_name_and_its_file_stays() {
+        let t = name_it("# Songs\n", r"C:\M\a · b.mp3", "Night · one");
+        assert_eq!(t, "# Songs\n- Night · one · C:\\M\\a · b.mp3\n");
+        assert_eq!(names(&t), [(r"C:\M\a · b.mp3".to_string(), "Night · one".to_string())]);
+        assert_eq!(name_it(&name_it(&t, r"c:\m\A · B.mp3", "Day"), r"\\pc\x.mp3", "Far").lines().count(), 3, "one line for each song");
+        assert_eq!(name_it(&t, r"C:\M\a · b.mp3", ""), "# Songs\n");
+        assert_eq!(names("- Night · C:/M/a.mp3\n- Day · //pc/b.mp3\n").len(), 2, "as `library::text` writes a path");
+        let song = |p: &str| Song { path: p.into(), title: "Track 1".into(), artist: String::new(), was: String::new() };
+        let mut a = [Album { id: "1".into(), name: "A".into(), by: String::new(), cover: String::new(), web: String::new(), songs: vec![song(r"C:\M\a · b.mp3"), song(r"C:\M\c.mp3")] }];
+        rename(&mut a, &names(&t));
+        assert_eq!(a[0].songs.iter().map(|s| (s.title.as_str(), s.was.as_str())).collect::<Vec<_>>(), [("Night · one", "Track 1"), ("Track 1", "")]);
+        let f = [r"C:\M".to_string()];
+        assert!(is_one(r"C:\M\c.mp3", &f) && !is_one(r"C:\N\c.mp3", &f) && !is_one(r"C:\M\c.txt", &f) && !is_one(r"C:\M\..\c.mp3", &f));
     }
 
     #[test]

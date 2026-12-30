@@ -1,11 +1,12 @@
 // The faces in his photos (src-tauri/src/faces) and what he writes about a person (life.rs). It all stays on this computer.
 import { invoke } from "@tauri-apps/api/core";
 import type { Clip } from "$lib/media/library";
-import type { FacePage, FaceState, Who } from "./people-logic";
+import type { FacePage, FaceState, Here, Who } from "./people-logic";
 
 export const faceState = () => invoke<FaceState>("faces_state");
-export const facesStart = () => invoke<void>("faces_start");
-export const facesStop = () => invoke<void>("faces_stop");
+/** One scan finds the people and the things (src-tauri/src/scan.rs). */
+export const scanStart = () => invoke<void>("scan_start");
+export const scanStop = () => invoke<void>("scan_stop");
 export const facesClear = () => invoke<void>("faces_clear");
 export const facePage = () => invoke<FacePage>("faces_page");
 export const facePhotos = (id: number) => invoke<Clip[]>("faces_photos", { id });
@@ -21,6 +22,11 @@ export const facesBack = (rev: number) => invoke<void>("faces_back", { rev });
 
 /** Everyone with a name, and the keys of the photos they are in. */
 export const facesNamed = () => invoke<(Who & { keys: string[] })[]>("faces_named");
+
+/** Who is in one photo, the largest face first, strangers too. */
+export const facesIn = (key: string) => invoke<Here[]>("faces_in", { key });
+/** One group, also one that is too small for the page. */
+export const faceWho = (id: number) => invoke<Who | null>("faces_who", { id });
 
 export const newPerson = (name: string) => invoke<string>("life_person_new", { name });
 export const setTag = (line: number, raw: string, tag: string) => invoke<string>("life_person_tag", { line, raw, tag });

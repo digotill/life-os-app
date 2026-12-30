@@ -21,25 +21,24 @@ async function run(name, js, pass) {
 const cases = [
   ["theme toggle", `__q('button[aria-label^="Use "]').click()`],
   ["search open", `__q('button.search-btn').click()`, `document.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true})); window.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}))`],
-  ["new menu", `__q('button.new').click()`, `__q('button.new').click()`],
   ["calendar week", `__q('.subs [data-sub="/calendar/week"]').click()`],
   ["calendar month", `__q('.subs [data-sub="/calendar/month"]').click()`],
   ["calendar year", `__q('.subs [data-sub="/calendar/year"]').click()`],
   ["media", `__q('a[data-area="media"]').click()`],
   ["media read", `__q('a[data-sub="/media/read"]').click()`],
-  ["media games", `__q('a[data-sub="/media/games"]').click()`],
+  ["games", `__q('a[data-area="games"]').click()`],
   ["photos", `__q('a[data-area="photos"]').click()`],
   ["photos clips", `__q('a[data-sub="/photos/clips"]').click()`],
   ["plan", `__q('a[data-area="plan"]').click()`],
-  ["notes", `__q('a[data-area="notes"]').click()`],
-  ["settings", `__q('a[href="/settings"]').click()`],
+  ["notes", `__q('a[data-sub="/notes"]').click()`],
+  ["settings", `__q('a[data-area="settings"], a[href^="/settings"]').click()`],
 ];
 for (const pass of [1, 2]) {
-  for (const [name, js, undo] of cases) { await run(name, js, pass); if (undo) { await ev(undo); await sleep(500); } }
+  for (const [name, js, undo] of cases) { try { await run(name, js, pass); } catch (e) { console.log(name, e.message.split("\n")[0]); continue; } if (undo) { await ev(undo); await sleep(500); } }
   await ev(`document.querySelector('a[data-area="calendar"]')?.click(); 0`); await sleep(800);
 }
 close();
 const names = [...new Set(out.map((o) => o.name))];
 console.log("case".padEnd(16), "gap1 task1 | gap2 task2   (ms, worst frame gap / longest task)");
-for (const n of names) { const a = out.find((o) => o.name === n && o.pass === 1), b = out.find((o) => o.name === n && o.pass === 2); console.log(n.padEnd(16), String(a.gap).padStart(4), String(a.task).padStart(5), "|", String(b.gap).padStart(4), String(b.task).padStart(5)); }
+for (const n of names) { const a = out.find((o) => o.name === n && o.pass === 1), b = out.find((o) => o.name === n && o.pass === 2); if (!a || !b) continue; console.log(n.padEnd(16), String(a.gap).padStart(4), String(a.task).padStart(5), "|", String(b.gap).padStart(4), String(b.task).padStart(5)); }
 process.exit(0);

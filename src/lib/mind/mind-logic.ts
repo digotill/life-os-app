@@ -9,9 +9,6 @@ export function pastOf(date: string, day: { text: string; grateful: string[] }) 
   return [{ date, first, words: day.text.split(/\s+/).filter(Boolean).length }];
 }
 
-/** Words written in the month of `today`, up to today. */
-export const wordsInMonth = (past: { date: string; words: number }[], today: string) =>
-  past.filter((p) => p.date.slice(0, 7) === today.slice(0, 7) && p.date <= today).reduce((a, p) => a + p.words, 0);
 
 // About today only: what is about the week stands on Sunday reset.
 export const PROMPTS = [
@@ -34,23 +31,31 @@ export const marks = (text: string, q: string) => {
 
 const PLACES: [RegExp, string, string][] = [
   [/calendar|appointment/i, "/calendar/week", "Calendar"],
-  [/grocer/i, "/shopping/?album=Groceries", "Groceries"],
+  [/grocer/i, "/wellbeing/meals", "Groceries"],
   [/food|dinner|meal/i, "/wellbeing/meals", "Meals"],
   [/money|bills?\b|spending/i, "/money", "Money"],
-  [/\b(tidy|clean)/i, "/wellbeing/cleaning", "Cleaning"],
-  [/clothes|outfit/i, "/shopping/have", "Your clothes"],
+  [/\b(tidy|clean)/i, "/wellbeing/self-care", "Self-care"],
   [/\bnotes?\b/i, "/notes", "Notes"],
   [/\binbox|to-?dos?\b/i, "/plan", "Plan"],
 ];
 /** The page where a step of the reset is done, by the words in it. Most steps have none. */
 export const placeOf = (step: string) => { const p = PLACES.find(([re]) => re.test(step)); return p && { href: p[1], name: p[2] }; };
 
+/** The step that sets the big three of the next week: they are written right there. */
+export const isBigThree = (step: string) => /\b(?:big|top) (?:three|3)\b/i.test(step);
+/** The lines of the text about the next week, three at least. Older texts may have more, and all of them show. */
+export const threeOf = (text: string) => { const l = text ? text.split("\n") : []; return [...l, "", "", ""].slice(0, Math.max(3, l.length)); };
+/** That text with line `i` written anew. */
+export const withLine = (text: string, i: number, words: string) => threeOf(text).with(i, words.replace(/\n/g, " ")).join("\n").replace(/\n+$/, "");
+
 /** When the reset of the week that ends on `sunday` is: one quiet line, never late. */
 export function resetWhen(sunday: string, today: string) {
   const n = between(today, sunday);
   if (n < 0) return "";
-  return `About 20 minutes on Sunday. ${n === 0 ? "That is today." : `The next one is ${n === 1 ? "tomorrow" : `in ${n} days`}, and you can start now.`}`;
+  return `About 20 minutes. ${n === 0 ? "It is today." : `The next one is ${n === 1 ? "tomorrow" : `in ${n} days`}, and you can start now.`}`;
 }
 
 /** The Sunday that ends the week holding `date`. */
 export const sundayOf = (date: string) => plus(monday(date), 6);
+/** The Sunday whose reset set the big three of the week holding `date`. */
+export const setOn = (date: string) => plus(monday(date), -1);

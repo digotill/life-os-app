@@ -15,7 +15,7 @@
   import { hold } from "$lib/mind/autosave";
   import { parse, ymd } from "$lib/plan-logic";
   import { attempt } from "$lib/run";
-  import { bareDay, isoDay, prettyDay } from "$lib/ui/date";
+  import { bareDay, isoDay, prettyDay, readDay } from "$lib/ui/date";
   import { dateField } from "$lib/ui/DatePop.svelte";
   import Combo from "$lib/ui/Combo.svelte";
   import { offerBack } from "$lib/undo.svelte";
@@ -45,7 +45,7 @@
   const next = $derived(p.born ? nextBirthday(p.born, ymd(new Date())) : null);
   const nextSays = $derived(!next ? "" : `${next.days > 60 ? `Next on ${fmtDate(parse(next.date), { weekday: "short", day: "numeric", month: "short" })}` : soonSays(next.days)}${next.turning ? `, turning ${next.turning}` : ""}.`);
   function pickDay(v: string) {
-    if (v && typed) noYear = bareDay(typed); // "28 Dec": the year is left out, not this one. "28 Dec 1965" says it
+    if (v && typed) noYear = bareDay(typed) && readDay(typed) === v; // "28 Dec": the year is left out, not this one. "28 Dec 1965" says it
     typed = "";
     if (v && !noYear && v > isoDay(new Date())) return void onproblem("That day is still to come. Give the year of birth.");
     const to = v && noYear ? v.slice(5) : v;
@@ -99,11 +99,11 @@
   $effect(() => { onproblem(text.problem); });
 </script>
 
-<section class="card about" data-tell="Birthday, gift ideas and a note about this person.">
+<section class="card about">
   <div class="two">
     <label>Tag<input class="field" value={tagNow} data-combo="person-tags" oninput={(e) => { tagging = true; tag = e.currentTarget.value; }} onblur={saveTag} onkeydown={(e) => { if (e.key === "Enter" && !e.isComposing) e.currentTarget.blur(); else if (e.key === "Escape" && tagging) { e.preventDefault(); tagging = false; e.currentTarget.value = p.relation; } }} placeholder="Add a tag" maxlength="60" autocomplete="off" /></label>
     {#key `${p.born} ${noYear}`}
-      <label>Birthday<input class="field" data-date use:dateField={[born, pickDay, "", noYear || p.born.length === 5 ? dayMonth : prettyDay]} oninput={(e) => (typed = e.currentTarget.value)} placeholder="Add a day" aria-label="Birthday" autocomplete="off" /></label>
+      <label>Birthday<input class="field" data-date use:dateField={[born, pickDay, "", noYear || p.born.length === 5 ? dayMonth : prettyDay]} oninput={(e) => (typed = e.currentTarget.value)} placeholder="Type 14 May 1999" aria-label="Birthday" autocomplete="off" /></label>
     {/key}
   </div>
   <Combo id="person-tags" options={tags} />
@@ -135,7 +135,7 @@
 
 <style>
   .about { display: grid; gap: 10px; padding: 18px; }
-  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .two { display: grid; gap: 10px; }
   .two label { display: grid; gap: 4px; min-width: 0; font-size: 13px; font-weight: 600; color: var(--ink-soft); }
   .field { width: 100%; min-width: 0; font-size: 14.5px; }
   .under { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; min-height: 28px; font-size: 13px; color: var(--ink-soft); }

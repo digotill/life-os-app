@@ -9,6 +9,7 @@ use crate::library::{claim, free_name, kids, mtime, natural, stem, text, thumb_k
 use crate::link::upload::{free_space, SPARE};
 use crate::notes::saving;
 use crate::photos::KINDS;
+use crate::vault::{disk, sealed, there as here};
 use chrono::{Datelike, Local, NaiveDate, NaiveDateTime, NaiveTime, TimeZone};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
@@ -57,9 +58,8 @@ fn picture_date(b: &[u8]) -> Option<(NaiveDateTime, bool)> {
     text.filter(|t| t.1).or_else(|| read(made).or_else(|| read(changed)).map(|t| (t, false))).or(text)
 }
 
-/// The date in a film: MP4 and MOV keep it in the block `moov`, at the start of the file or at its end. False: it is in world time, so
-/// where it was taken it may have been another day.
-fn film_date(f: &mut fs::File) -> Option<(NaiveDateTime, bool)> {
+/// The first `most` bytes of the block `moov`, in which MP4 and MOV say what they hold. It is at the start of the file or at its end.
+fn moov(f: &mut fs::File, most: u64) -> Option<Vec<u8>> {
     let (end, mut at) = (f.metadata().ok()?.len(), 0u64);
     while at + 8 <= end {
         let mut h = [0u8; 16];
@@ -70,19 +70,34 @@ fn film_date(f: &mut fs::File) -> Option<(NaiveDateTime, bool)> {
         if &h[4..8] == b"moov" {
             let mut b = vec![];
             f.seek(SeekFrom::Start(at)).ok()?;
-            f.take(size.min(64 << 20)).read_to_end(&mut b).ok()?;
-            // An iPhone writes the hour of the place too. The other one is in world time.
-            if let Some(i) = find(&b, b"com.apple.quicktime.creationdate") {
-                let own = b[i..].windows(19).find(|w| w[4] == b'-' && w[7] == b'-' && w[10] == b'T' && w[13] == b':' && w[..4].iter().all(u8::is_ascii_digit));
-                if let Some(t) = own.and_then(|w| stamp(std::str::from_utf8(w).ok()?)) { return Some((t, true)); }
-            }
-            let v = &b[find(&b, b"mvhd")? + 4..];
-            let secs = if *v.first()? == 1 { u64::from_be_bytes(v.get(4..12)?.try_into().ok()?) } else { u64::from(u32::from_be_bytes(v.get(4..8)?.try_into().ok()?)) };
-            return likely(Local.timestamp_opt(i64::try_from(secs).ok()?.checked_sub(2_082_844_800)?, 0).single()?.naive_local()).map(|t| (t, false)); // it counts from 1904
+            f.take(size.min(most)).read_to_end(&mut b).ok()?;
+            return Some(b);
         }
         at = at.checked_add(size)?;
     }
     None
+}
+
+/// The date in a film. False: it is in world time, so where it was taken it may have been another day.
+fn film_date(f: &mut fs::File) -> Option<(NaiveDateTime, bool)> {
+    let b = moov(f, 64 << 20)?;
+    // An iPhone writes the hour of the place too. The other one is in world time.
+    if let Some(i) = find(&b, b"com.apple.quicktime.creationdate") {
+        let own = b[i..].windows(19).find(|w| w[4] == b'-' && w[7] == b'-' && w[10] == b'T' && w[13] == b':' && w[..4].iter().all(u8::is_ascii_digit));
+        if let Some(t) = own.and_then(|w| stamp(std::str::from_utf8(w).ok()?)) { return Some((t, true)); }
+    }
+    let v = &b[find(&b, b"mvhd")? + 4..];
+    let secs = if *v.first()? == 1 { u64::from_be_bytes(v.get(4..12)?.try_into().ok()?) } else { u64::from(u32::from_be_bytes(v.get(4..8)?.try_into().ok()?)) };
+    likely(Local.timestamp_opt(i64::try_from(secs).ok()?.checked_sub(2_082_844_800)?, 0).single()?.naive_local()).map(|t| (t, false)) // it counts from 1904
+}
+
+/// How many seconds a film runs. It is said right at the start of `moov`, so little of the file is read.
+pub(crate) fn film_secs(p: &Path) -> Option<u32> {
+    let b = moov(&mut fs::File::open(p).ok()?, 4096)?;
+    let v = &b[find(&b, b"mvhd")? + 4..];
+    let four = |at: usize| Some(u32::from_be_bytes(v.get(at..at + 4)?.try_into().ok()?));
+    let (scale, long) = if *v.first()? == 1 { (four(20)?, u64::from_be_bytes(v.get(24..32)?.try_into().ok()?)) } else { (four(12)?, u64::from(four(16)?)) };
+    u32::try_from(long.checked_div(u64::from(scale))?).ok()
 }
 
 /// The day in a file name, and the time when there is one: `IMG_20240305_140709`, `2024-03-05 14.07.09`, `IMG-20240305-WA0007`,
@@ -263,8 +278,8 @@ fn halted() -> io::Error { io::Error::from(io::ErrorKind::Interrupted) }
 
 /// Whether both hold the same, byte for byte: he may wipe the card after it. `go` is asked at every piece.
 fn same_bytes(a: &Path, b: &Path, go: &dyn Fn() -> bool) -> io::Result<bool> {
-    let (mut a, mut b) = (fs::File::open(a)?, fs::File::open(b)?);
-    if a.metadata()?.len() != b.metadata()?.len() { return Ok(false); }
+    let ((mut a, n), (mut b, m)) = (crate::vault::open(a)?, crate::vault::open(b)?);
+    if n != m { return Ok(false); }
     let (mut x, mut y) = (vec![], vec![]);
     loop {
         if !go() { return Err(halted()); }
@@ -289,7 +304,7 @@ impl Wall {
             for k in kids(&m.path) {
                 // What a run that was cut off left behind. It is a copy of ours and no picture yet.
                 if stem(&k.path).starts_with(PART) && k.path.extension().is_some_and(|e| e == "part") && k.md.modified().is_ok_and(|t| t.elapsed().is_ok_and(|e| e > Duration::from_secs(3600))) { let _ = fs::remove_file(&k.path); }
-                else if takes(&k.path) { sizes.entry(k.md.len()).or_default().push(k.path); }
+                else if takes(&k.path) { sizes.entry(if crate::vault::secret(&dir) { crate::vault::len(&k.path).unwrap_or(0) } else { k.md.len() }).or_default().push(k.path); }
             }
         }
         Self { dir, sizes, names: HashMap::new() }
@@ -316,7 +331,7 @@ impl Wall {
 }
 
 /// Copies one file under its own name for the time being, then gives it its place. `go` is asked at every piece, so a long film stops too.
-fn copy(from: &Path, dir: &Path, name: &str, at: NaiveDateTime, go: &dyn Fn() -> bool) -> io::Result<PathBuf> {
+pub(crate) fn copy(from: &Path, dir: &Path, name: &str, at: NaiveDateTime, go: &dyn Fn() -> bool) -> io::Result<PathBuf> {
     static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     fs::create_dir_all(dir)?;
     let part = dir.join(format!("{PART}{}-{}.part", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
@@ -340,6 +355,16 @@ fn copy(from: &Path, dir: &Path, name: &str, at: NaiveDateTime, go: &dyn Fn() ->
         Err(io::Error::other("no free name"))
     };
     run().inspect_err(|_| { let _ = fs::remove_file(&part); })
+}
+
+/// The same into the private folder: only the locked one is ever written there (vault.rs).
+fn copy_locked(from: &Path, dir: &Path, name: &str, at: NaiveDateTime, go: &dyn Fn() -> bool) -> io::Result<PathBuf> {
+    fs::create_dir_all(dir)?;
+    let part = dir.join(format!("{PART}{}-locked.part", std::process::id()));
+    crate::vault::lock_into(from, &part, go, &|f| date_it(f, at))?;
+    for _ in 0..20 { let to = free_name(dir, name); if claim(&part, &sealed(&to)).is_ok() { return Ok(to); } }
+    let _ = fs::remove_file(&part);
+    Err(io::Error::other("no free name"))
 }
 
 /// Why a file was not added, without its name.
@@ -373,6 +398,7 @@ fn add(home: &Home, from: &[PathBuf], album: &str, secret: bool, open: &dyn Fn()
     // One as long as a file of the library is most likely there already. The folder may not be there yet, so the disk is that of one above it.
     let need: u64 = files.iter().filter_map(|f| fs::metadata(f).ok()).map(|m| m.len()).filter(|n| !wall.sizes.contains_key(n)).sum();
     room(need, root.ancestors().find_map(free_space))?;
+    let locks = secret && crate::vault::on();
     // What has one name in one folder belongs together.
     let mut sets: Vec<Vec<&PathBuf>> = vec![];
     let mut at: HashMap<(PathBuf, String), usize> = HashMap::new();
@@ -394,7 +420,7 @@ fn add(home: &Home, from: &[PathBuf], album: &str, secret: bool, open: &dyn Fn()
                 let ext = if kind(f) == JFIF { "jpg".into() } else { f.extension().unwrap_or_default().to_string_lossy().into_owned() };
                 let dir = place.as_ref().filter(|_| follows).map_or_else(|| wall.month(t.at), |p| p.0.clone());
                 let name = match &place { Some((d, n)) if *d == dir && !dir.join(format!("{n}.{ext}")).exists() => n.clone(), _ => wall.free(&dir, &stem(f)) };
-                copy(f, &dir, &format!("{name}.{ext}"), t.at, &go).map(|to| (to, Some(t)))
+                (if locks { copy_locked } else { copy })(f, &dir, &format!("{name}.{ext}"), t.at, &go).map(|to| (to, Some(t)))
             });
             match put {
                 Ok((to, new)) => {
@@ -402,7 +428,7 @@ fn add(home: &Home, from: &[PathBuf], album: &str, secret: bool, open: &dyn Fn()
                     place.get_or_insert_with(|| (to.parent().map(Path::to_path_buf).unwrap_or_default(), stem(&to)));
                     rels.push(rel(&to));
                     if let Some(t) = new {
-                        if let Ok(md) = fs::metadata(&to) { wall.sizes.entry(md.len()).or_default().push(to.clone()); }
+                        if let Some(n) = crate::vault::len(&to) { wall.sizes.entry(n).or_default().push(to.clone()); }
                         out.files.push(Put { path: text(&to), day: t.at.format("%Y-%m-%d").to_string(), sure: t.sure });
                         copies.push((to, f.clone()));
                     } else { out.same += 1; }
@@ -447,14 +473,15 @@ const LOCKED: &str = "Locked. Enter the PIN.";
 /// Takes back what press `n` added: out of the album, and the copies go. Into the bin, but a hidden one would show its name there: such
 /// a copy goes for good, and only while its original is still there with the same content.
 fn take_back(home: &Home, n: usize, bin: &dyn Fn(&[PathBuf]) -> R<usize>) -> R<()> {
+    let _hands = crate::vault::hands()?;
     let _saving = saving();
     let Some(p) = past(|p| p.get_mut(n.wrapping_sub(1)).map(std::mem::take)) else { return Err("There is nothing to undo".into()) };
     let run = || -> R<()> {
         let dir = if p.secret { home.private_albums() } else { home.albums.clone() };
         if !p.lines.is_empty() && crate::albums::file(&dir, &p.album)?.is_file() { crate::albums::take_in(&dir, &p.album, &p.lines)?; }
-        let there: Vec<&(PathBuf, PathBuf)> = p.copies.iter().filter(|(c, _)| c.is_file()).collect();
+        let there: Vec<&(PathBuf, PathBuf)> = p.copies.iter().filter(|(c, _)| here(c)).collect();
         if there.is_empty() { return Ok(()); }
-        let went = if p.secret { there.iter().filter(|(c, o)| same_bytes(c, o, &|| true).unwrap_or(false) && fs::remove_file(c).is_ok()).count() } else { bin(&there.iter().map(|x| x.0.clone()).collect::<Vec<_>>())? };
+        let went = if p.secret { there.iter().filter(|(c, o)| same_bytes(c, o, &|| true).unwrap_or(false) && fs::remove_file(disk(c)).is_ok()).count() } else { bin(&there.iter().map(|x| x.0.clone()).collect::<Vec<_>>())? };
         let left = there.len() - went;
         if left > 0 { return Err(format!("{left} of them stayed. {}", if p.secret { "The original is gone, or another program has it open" } else { "Another program has it open" })); }
         Ok(())
@@ -470,42 +497,70 @@ pub struct Dated { pub files: Vec<Option<Put>>, pub why: String }
 
 /// Gives copies of press `n` their day. Each goes to that month, keeps its hour and stays in its albums.
 fn set_day(home: &Home, n: usize, paths: &[String], day: NaiveDate) -> R<Dated> {
+    let _hands = crate::vault::hands()?;
     let _saving = saving();
-    likely(day.and_time(NaiveTime::MIN)).ok_or("Pick a day from 1970 to today")?;
     let (secret, mine) = past(|p| p.get(n.wrapping_sub(1)).map(|p| (p.secret, p.copies.iter().map(|c| c.0.clone()).collect::<Vec<_>>()))).ok_or("They are not there any more")?;
-    let (root, albums) = if secret { (home.private(), home.private_albums()) } else { (home.photos.clone(), home.albums.clone()) };
-    let dir = root.join(format!("{:04}", day.year())).join(format!("{:04}-{:02}", day.year(), day.month()));
-    let one = |p: &String| -> R<Put> {
-        let from = mine.iter().find(|m| text(m) == *p && m.is_file()).ok_or("One of them is not there any more")?;
-        let old = fs::metadata(from).map_err(|e| why(&e))?;
-        let at = day.and_time(local(old.modified()).map_or_else(noon, |t| t.time()));
-        fs::create_dir_all(&dir).map_err(|e| why(&e))?;
-        let to = if from.parent() == Some(&dir) { from.clone() } else { free_name(&dir, &from.file_name().unwrap_or_default().to_string_lossy()) };
-        if to != *from { claim(from, &to).map_err(|e| why(&e))?; }
-        // From here on it has its new place, whatever else goes wrong.
-        let (a, b) = (from.strip_prefix(&root).map(text).unwrap_or_default(), to.strip_prefix(&root).map(text).unwrap_or_default());
-        past(|all| if let Some(x) = all.get_mut(n.wrapping_sub(1)) { for c in &mut x.copies { if c.0 == *from { c.0 = to.clone(); } } for l in &mut x.lines { if *l == a { *l = b.clone(); } } });
-        if a != b { crate::albums::each_in(&albums, &|r| Some(if r == a { b.clone() } else { r.to_string() }))?; }
-        fs::OpenOptions::new().write(true).open(&to).and_then(|f| date_it(&f, at)).map_err(|e| why(&e))?;
-        // Its small picture goes along, so it is not made again.
-        if !secret && let Ok(new) = fs::metadata(&to) {
-            let (was, now) = (thumb_key(p, old.len(), mtime(&old)), thumb_key(&text(&to), new.len(), mtime(&new)));
-            for tail in [".jpg", "-full.jpg"] { let _ = fs::rename(home.thumbs.join(format!("{was}{tail}")), home.thumbs.join(format!("{now}{tail}"))); }
-        }
-        Ok(Put { path: text(&to), day: day.format("%Y-%m-%d").to_string(), sure: true })
-    };
+    days(home, secret, paths, day, &|p| mine.iter().find(|m| text(m) == *p && here(m)).cloned())
+}
+/// `mine` gives the file of a path, when it may be changed.
+fn days(home: &Home, secret: bool, paths: &[String], day: NaiveDate, mine: &dyn Fn(&String) -> Option<PathBuf>) -> R<Dated> {
+    likely(day.and_time(NaiveTime::MIN)).ok_or("Pick a day from 1970 to today")?;
     let mut out = Dated { files: vec![], why: String::new() };
-    for p in paths { out.files.push(match one(p) { Ok(x) => Some(x), Err(e) => { if out.why.is_empty() { out.why = e; } None } }); }
+    for p in paths {
+        let one = mine(p).ok_or_else(|| "One of them is not there any more".to_string()).and_then(|f| to_day(home, secret, &f, day, None));
+        out.files.push(match one { Ok(x) => Some(x), Err(e) => { if out.why.is_empty() { out.why = e; } None } });
+    }
     Ok(out)
+}
+/// `back` is the place it had before, for Undo: the folder of a photo is not always the month of its date.
+fn to_day(home: &Home, secret: bool, from: &Path, day: NaiveDate, back: Option<&Path>) -> R<Put> {
+    let (root, albums) = if secret { (home.private(), home.private_albums()) } else { (home.photos.clone(), home.albums.clone()) };
+    let dir = back.and_then(Path::parent).map_or_else(|| root.join(format!("{:04}", day.year())).join(format!("{:04}-{:02}", day.year(), day.month())), Path::to_path_buf);
+    let old = fs::metadata(disk(from)).map_err(|e| why(&e))?;
+    let at = day.and_time(local(old.modified()).map_or_else(noon, |t| t.time()));
+    fs::create_dir_all(&dir).map_err(|e| why(&e))?;
+    let sides = crate::photos::sidecars(from);
+    let to = if from.parent() == Some(&dir) { from.to_path_buf() } else { free_name(&dir, &back.unwrap_or(from).file_name().unwrap_or_default().to_string_lossy()) };
+    if to != *from {
+        let f = disk(from);
+        claim(&f, &if f != *from { sealed(&to) } else { to.clone() }).map_err(|e| why(&e))?;
+        for (p, tail) in sides { let (f, new) = (disk(&p), dir.join(format!("{}{tail}", crate::library::stem(&to)))); let _ = claim(&f, &if f != p { sealed(&new) } else { new }); }
+    }
+    // From here on it has its new place, whatever else goes wrong.
+    let (a, b) = (from.strip_prefix(&root).map(text).unwrap_or_default(), to.strip_prefix(&root).map(text).unwrap_or_default());
+    past(|all| for x in all.iter_mut().filter(|x| x.secret == secret) { for c in &mut x.copies { if c.0 == *from { c.0 = to.clone(); } } for l in &mut x.lines { if *l == a { *l = b.clone(); } } });
+    if a != b { crate::albums::each_in(&albums, &|r| Some(if r == a { b.clone() } else { r.to_string() }))?; }
+    fs::OpenOptions::new().write(true).open(disk(&to)).and_then(|f| date_it(&f, at)).map_err(|e| why(&e))?;
+    // Its small picture goes along, so it is not made again.
+    if !secret && let Ok(new) = fs::metadata(&to) {
+        let (was, now) = (thumb_key(&text(from), old.len(), mtime(&old)), thumb_key(&text(&to), new.len(), mtime(&new)));
+        for tail in [".jpg", "-full.jpg"] { let _ = fs::rename(home.thumbs.join(format!("{was}{tail}")), home.thumbs.join(format!("{now}{tail}"))); }
+        let keys = [(was, now)];
+        crate::things::rekey(&home.thumbs.with_file_name("things"), &keys);
+        let _ = crate::faces::rekey(&home.thumbs.with_file_name("faces"), &keys);
+    }
+    Ok(Put { path: text(&to), day: day.format("%Y-%m-%d").to_string(), sure: true })
+}
+/// The same for photos that are in the library. The ones that wait in Review keep theirs, as their line names a month.
+fn redate(home: &Home, paths: &[String], day: NaiveDate, back: &str) -> R<Dated> {
+    let _saving = saving();
+    if !back.is_empty() {
+        let [p] = paths else { return Err("One at a time".into()) };
+        // A path that stood in a month: Photos, the year, the month, the name, and nothing that climbs out.
+        let rel = Path::new(back).strip_prefix(&home.photos).ok().filter(|r| r.components().count() == 3 && r.components().all(|c| matches!(c, std::path::Component::Normal(n) if !n.to_string_lossy().starts_with('_')))).ok_or("It was not there before")?;
+        let f = crate::photos::in_months(&home.photos, p).filter(|f| f.extension() == rel.extension()).ok_or("It is not there any more")?;
+        return Ok(Dated { files: vec![Some(to_day(home, false, &f, day, Some(&home.photos.join(rel)))?)], why: String::new() });
+    }
+    days(home, false, paths, day, &|p| crate::photos::in_months(&home.photos, p))
 }
 
 // ---- The commands. None is on the list for the phone (link/table.rs), which sends its own photos another way ----
 
-/// The Windows picker for pictures and films; empty when you cancel.
+/// The Windows picker for pictures and films, or for whole folders; empty when you cancel.
 #[tauri::command(async)]
-pub fn photos_add_pick(window: tauri::WebviewWindow) -> R<Vec<String>> {
+pub fn photos_add_pick(window: tauri::WebviewWindow, folders: bool) -> R<Vec<String>> {
     let types: Vec<&str> = KINDS.iter().chain(&[JFIF]).chain(OTHER).copied().collect(); // one that cannot be added shows too, and is counted
-    let got = crate::picker::pick(&window, crate::picker::Pick { folders: false, many: true, title: "Choose photos to add", types: &types })?;
+    let got = crate::picker::pick(&window, crate::picker::Pick { folders, many: true, title: if folders { "Choose folders with photos" } else { "Choose photos to add" }, types: &types })?;
     Ok(got.iter().map(|p| text(p)).collect())
 }
 
@@ -548,6 +603,13 @@ pub fn photos_add_undo(undo: usize) -> R<()> {
 pub fn photos_add_date(undo: usize, paths: Vec<String>, day: String) -> R<Dated> {
     may(undo)?;
     set_day(&Home::here(), undo, &paths, NaiveDate::parse_from_str(&day, "%Y-%m-%d").map_err(|_| "That is not a day")?)
+}
+
+/// Another day for photos in the library. `files` has their new paths, in the order they came. `back` is empty, or for Undo
+/// the path that the one photo had.
+#[tauri::command(async)]
+pub fn photos_day(paths: Vec<String>, day: String, back: String) -> R<Dated> {
+    redate(&Home::here(), &paths, NaiveDate::parse_from_str(&day, "%Y-%m-%d").map_err(|_| "That is not a day")?, &back)
 }
 
 /// How wide each picture is for its height, from its small copy, so a wall of thousands is laid out right before one of them is drawn.
@@ -596,6 +658,17 @@ mod tests {
     fn film_of(secs: u32, more: &str) -> Vec<u8> {
         let mvhd = [&[0u8, 0, 0, 20][..], b"mvhd", &[0; 4], &secs.to_be_bytes(), more.as_bytes()].concat();
         [&[0u8, 0, 0, 12][..], b"ftypqt  ", &[0, 0, 0, 16], b"mdat", b"frames..", &((mvhd.len() + 8) as u32).to_be_bytes(), b"moov", &mvhd].concat()
+    }
+    #[test]
+    fn a_film_says_how_long_it_runs() {
+        let f = std::env::temp_dir().join(format!("life-os-film-secs-{}.mov", std::process::id()));
+        let film = |mvhd: &[u8]| [&[0u8, 0, 0, 16][..], b"mdat", b"frames..", &((mvhd.len() + 16) as u32).to_be_bytes(), b"moov", &((mvhd.len() + 8) as u32).to_be_bytes(), b"mvhd", mvhd].concat();
+        let (short, long) = ([&[0u8; 12][..], &600u32.to_be_bytes(), &(600u32 * 95).to_be_bytes()].concat(), [&[1u8, 0, 0, 0][..], &[0; 16], &1000u32.to_be_bytes(), &7_200_000u64.to_be_bytes()].concat());
+        for (b, want) in [(film(&short), Some(95)), (film(&long), Some(7200)), (film(&[0; 20]), None), (b"no film at all".to_vec(), None)] {
+            fs::write(&f, b).unwrap();
+            assert_eq!(film_secs(&f), want);
+        }
+        fs::remove_file(&f).unwrap();
     }
     fn at(s: &str) -> NaiveDateTime { stamp(s).unwrap() }
     fn age(p: &Path, s: &str) { date_it(&fs::OpenOptions::new().write(true).open(p).unwrap(), at(s)).unwrap(); }
@@ -706,6 +779,53 @@ mod tests {
         fs::remove_dir_all(h.photos.parent().unwrap()).unwrap();
     }
 
+    /// A panic closes the whole app, so no broken file may cause one. What can be read at all goes in as it is.
+    #[test]
+    fn broken_files_never_stop_the_others() {
+        let _one = alone();
+        let (h, cam) = home("broken");
+        let (picture, movie) = (jpeg("2024:03:05 14:07:09", 0x9003, "whole"), film_of(3_800_000_000, "whole"));
+        let mut n = 0;
+        // Each kind of file cut at every place, and with a run of wrong bytes at every place.
+        for (ext, b) in [("jpg", &picture), ("heic", &picture), ("png", &picture), ("mp4", &movie), ("mov", &movie)] {
+            for at in 0..=b.len() {
+                let mut wrong = b.clone();
+                wrong[at..(at + 4).min(b.len())].fill(0xFF);
+                for (kind, bytes) in [("cut", &b[..at]), ("wrong", &wrong[..])] { fs::write(cam.join(format!("{kind} {ext} {at}.{ext}")), bytes).unwrap(); n += 1; }
+            }
+        }
+        fs::create_dir_all(cam.join("a folder.jpg")).unwrap();
+        let got = run(&h, &[&cam], "");
+        assert_eq!(got.files.len() + got.same + got.left, n, "{} {} {} {}", got.files.len(), got.same, got.left, got.why);
+        assert!(got.files.iter().any(|f| f.sure && f.day == "2024-03-05"));
+        let list = crate::photos::scan_library(&h.photos);
+        assert_eq!(list.len(), tree(&h.photos).len());
+        for c in &list { film_secs(Path::new(&c.path)); }
+        fs::remove_dir_all(h.photos.parent().unwrap()).unwrap();
+    }
+    /// `cargo test thousands_are_added -- --ignored --nocapture`: how long many take, also the second time, when all are there.
+    #[test]
+    #[ignore]
+    fn thousands_are_added() {
+        let _one = alone();
+        let (h, cam) = home("thousands");
+        let n = std::env::var("PHOTOS").ok().and_then(|n| n.parse().ok()).unwrap_or(20_000);
+        for i in 0..n {
+            let d = cam.join(format!("{}", i / 1000));
+            if i % 1000 == 0 { fs::create_dir_all(&d).unwrap(); }
+            fs::write(d.join(format!("IMG_{:04}.jpg", i % 1000)), jpeg(&format!("{}:{:02}:05 14:07:09", 2005 + i % 20, 1 + i % 12), 0x9003, &format!("{i:08}{}", " ".repeat(i % 9973)))).unwrap(); // as good as no two photos are of one size
+        }
+        for (what, new) in [("added", n), ("added again", 0)] {
+            let began = std::time::Instant::now();
+            assert_eq!(run(&h, &[&cam], "").files.len(), new);
+            println!("{n} {what} in {:?}", began.elapsed());
+        }
+        let began = std::time::Instant::now();
+        assert_eq!(crate::photos::scan_library(&h.photos).len(), n);
+        println!("{n} listed in {:?}", began.elapsed());
+        fs::remove_dir_all(h.photos.parent().unwrap()).unwrap();
+    }
+
     #[test]
     fn photos_find_their_month_and_the_originals_stay() {
         let _one = alone();
@@ -797,6 +917,30 @@ mod tests {
         assert_eq!((got.files.len(), got.same), (1, 1), "{got:?}");
         assert_eq!(run(&h, &[&cam], "").same, 2);
         fs::remove_dir_all(h.photos.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_private_one_goes_in_locked() {
+        let _one = alone();
+        let (h, cam) = home("locked");
+        crate::vault::tests::vault_in(h.photos.parent().unwrap());
+        for n in ["ann.jpg", "bea.jpg"] { fs::write(cam.join(n), jpeg("2024:03:05 14:07:09", 0x9003, n)).unwrap(); }
+        STOP.store(false, Ordering::SeqCst);
+        let go = || add(&h, std::slice::from_ref(&cam), "Us", true, &|| true, &|_, _| {}).unwrap();
+        let got = go();
+        assert_eq!((got.files.len(), got.left, crate::vault::still_open(&h.private())), (2, 0, vec![]));
+        let ann = PathBuf::from(&got.files[0].path);
+        assert_eq!((crate::vault::read(&ann).unwrap(), fs::metadata(disk(&ann)).unwrap().modified().unwrap()), (fs::read(cam.join("ann.jpg")).unwrap(), SystemTime::from(Local.from_local_datetime(&at("2024:03:05 14:07:09")).unwrap())));
+        assert_eq!((go().same, crate::albums::list_in(&h.private_albums())[0].items.len()), (2, 2), "it knows them when they are locked");
+        // Another day, then Undo: the copies go, the originals stay.
+        let day = set_day(&h, got.undo, &[got.files[0].path.clone()], NaiveDate::from_ymd_opt(2023, 1, 2).unwrap()).unwrap();
+        assert!(day.files[0].as_ref().unwrap().path.contains("2023-01/ann") && !here(&ann) && here(Path::new(&day.files[0].as_ref().unwrap().path)));
+        take_back(&h, got.undo, &|_| panic!("a private one never goes to the bin")).unwrap();
+        assert!(crate::photos::scan_library(&h.private()).is_empty() && cam.join("ann.jpg").is_file());
+        // Stopped on the way: no half stays.
+        let asked = std::cell::Cell::new(0);
+        let cut = add(&h, std::slice::from_ref(&cam), "", true, &|| { asked.set(asked.get() + 1); asked.get() < 9 }, &|_, _| {}).unwrap();
+        assert!(cut.stopped && !tree(&h.private()).iter().any(|p| p.ends_with(".part")));
     }
 
     #[test]
@@ -893,18 +1037,47 @@ mod tests {
         assert!(!got.files[0].sure && got.files[0].day == "2025-06-07");
         let key = |p: &str| { let m = fs::metadata(p).unwrap(); h.thumbs.join(format!("{}.jpg", thumb_key(p, m.len(), mtime(&m)))) };
         fs::write(key(&got.files[0].path), "small").unwrap();
+        let faces = h.thumbs.with_file_name("faces").join("seen.jsonl");
+        fs::create_dir_all(faces.parent().unwrap()).unwrap();
+        let line = |p: &str| format!("{{\"k\":\"{}\",\"f\":[]}}\n", key(p).file_stem().unwrap().to_string_lossy());
+        fs::write(&faces, line(&got.files[0].path)).unwrap();
         let may = |y| NaiveDate::from_ymd_opt(y, 5, 6).unwrap();
         // One that this press did not add is told, and the other one goes all the same.
         let dated = set_day(&h, got.undo, &[text(&cam.join("scan.jpg")), got.files[0].path.clone()], may(1994)).unwrap();
         assert!(dated.files[0].is_none() && dated.why == "One of them is not there any more" && cam.join("scan.jpg").is_file());
         let put = [dated.files[1].clone().unwrap()];
         assert!(key(&put[0].path).is_file(), "the small picture went along");
+        assert_eq!(fs::read_to_string(&faces).unwrap(), line(&put[0].path), "and who is in it");
         assert_eq!((tree(&h.photos), put[0].day.as_str()), (vec!["1994/1994-05/scan.jpg".to_string()], "1994-05-06"));
         assert_eq!(local(fs::metadata(&put[0].path).unwrap().modified()), Some(at("1994-05-06 08:09:10")));
         assert_eq!(crate::albums::list_in(&h.albums)[0].items, ["1994/1994-05/scan.jpg"]);
         assert!(set_day(&h, got.undo, &[put[0].path.clone()], may(2990)).is_err());
         take_back(&h, got.undo, &|l| { for p in l { fs::remove_file(p).unwrap(); } Ok(l.len()) }).unwrap();
         assert!(tree(&h.photos).is_empty() && crate::albums::list_in(&h.albums)[0].items.is_empty());
+        fs::remove_dir_all(h.photos.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_photo_of_the_library_gets_another_day() {
+        let _one = alone();
+        let (h, _) = home("redate");
+        let put = |rel: &str| { let f = h.photos.join(rel); fs::create_dir_all(f.parent().unwrap()).unwrap(); fs::write(&f, plain(rel)).unwrap(); age(&f, "2025-06-07 08:09:10"); text(&f) };
+        let (mine, taken) = (put("2025/2025-06/beach.jpg"), put("1994/1994-05/beach.jpg"));
+        let shut = [put("_review/blurry/one.jpg"), put("_private/2025/2025-06/two.jpg")];
+        crate::albums::add_in(&h.albums, "By the sea", &["2025/2025-06/beach.jpg".into()]).unwrap();
+        let day = |y| NaiveDate::from_ymd_opt(y, 5, 6).unwrap();
+        let got = redate(&h, &[mine.clone(), shut[0].clone(), shut[1].clone(), text(&h.photos.join("2025/2025-06/../../_private/2025/2025-06/two.jpg"))], day(1994), "").unwrap();
+        assert!(got.files[1..].iter().all(Option::is_none) && !got.why.is_empty() && shut.iter().all(|p| Path::new(p).is_file()));
+        let new = got.files[0].clone().unwrap().path;
+        assert!(new != taken && Path::new(&new).is_file() && !Path::new(&mine).exists(), "the one that has its name there stays: {new}");
+        assert_eq!(fs::read(&taken).unwrap(), plain("1994/1994-05/beach.jpg"));
+        assert_eq!(local(fs::metadata(&new).unwrap().modified()), Some(at("1994-05-06 08:09:10")));
+        assert_eq!(crate::albums::list_in(&h.albums)[0].items, [text(Path::new(&new).strip_prefix(&h.photos).unwrap())]);
+        assert!(redate(&h, &[new.clone()], day(2990), "").is_err());
+        // Undo: the folder and the name it had, also where they do not fit the date.
+        for bad in [&shut[1], &text(&h.photos.join("2025/../../x.jpg")), &text(&h.photos.join("2025/2025-06/a.png"))] { assert!(redate(&h, &[new.clone()], day(2001), bad).is_err(), "{bad}"); }
+        assert_eq!(redate(&h, &[new], day(2001), &mine).unwrap().files[0].as_ref().unwrap().path, mine);
+        assert_eq!((crate::albums::list_in(&h.albums)[0].items[0].as_str(), local(fs::metadata(&mine).unwrap().modified())), ("2025/2025-06/beach.jpg", Some(at("2001-05-06 08:09:10"))));
         fs::remove_dir_all(h.photos.parent().unwrap()).unwrap();
     }
 
@@ -916,4 +1089,12 @@ mod tests {
         assert_eq!(shapes(&d, &["00000000000000aa".into(), "00000000000000bb".into(), "../00000000000aa".into()]), [2.0, 0.0, 0.0]);
         fs::remove_dir_all(&d).unwrap();
     }
+}
+
+/// For fuzz.rs: the day of a photo and of a film.
+#[cfg(test)]
+pub(crate) fn shake_bytes(g: &mut crate::fuzz::Gen, b: &[u8], file: &Path) {
+    g.run("picture_date", || picture_date(b));
+    fs::write(file, b).unwrap();
+    g.run("film_date", || film_date(&mut fs::File::open(file).unwrap()));
 }

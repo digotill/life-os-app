@@ -104,17 +104,16 @@ try {
   });
   await step("no Media page offers what only the laptop can do", async () => {
     const no = [];
-    for (const p of ["/media/watch", "/media/read", "/media/games", "/media/music", "/photos/clips", "/photos/screenshots", "/photos"]) { await go(p, 1800); no.push(...(await ev(`return T.all("button, input").map((b) => T.label(b) || b.placeholder || "").filter((t) => /playable|Fresh picks|Find a station|Add (movie|series|anime|manga|comic)|YouTube link|${/clips|shots/.test(p) ? "" : "^Play |"}private photos|^Hide|^Copy/.test(t))`))); }
+    for (const p of ["/media/watch", "/media/read", "/games", "/media/music", "/photos/clips", "/photos/screenshots", "/photos"]) { await go(p, 1800); no.push(...(await ev(`return T.all("button, input").map((b) => T.label(b) || b.placeholder || "").filter((t) => /playable|Show others|Find a station|Add (movie|series|anime|manga|comic)|YouTube link|${/clips|shots/.test(p) ? "" : "^Play |"}private photos|^Hide|^Copy/.test(t))`))); }
     return !no.length || no.join(", ");
   });
   await step("no other page does so either", async () => {
     const no = [], look = async (p, re) => no.push(...(await ev(`return T.all("button, input, [role=switch]").map((b) => T.label(b)).filter((t) => ${re}.test(t)).map((t) => "${p}: " + t)`)));
-    await go("/settings", 1800); await look("Settings", /^(Sign (in|out)|Open|Change folder|Back up|Check|Make it|Set up|Update|Add fix|Autocorrect|Type while|Clean up|Let Claude|Start Life OS|Show a code)/);
+    await go("/settings", 1800); await look("Settings", /^(Sign (in|out)|Open|Change folder|Back up|Check|Make it|Set up|Update|Add fix|Correct what|Type while|Clean up|Let Claude|Start Life OS|Show a code)/);
     await shot("settings-phone");
-    await go("/plan/focus"); await look("Focus", /^(Play|Pause|Volume|Lo-fi)/);
     await go("/learning", 1500); await ev(`await T.btn("Coding"); await T.sleep(400); await T.click(document.querySelector("button.course")); await T.sleep(400); await T.click(document.querySelector("button.lrow")); await T.until(() => { if (!/on the laptop/.test(document.body.innerText)) throw new Error("no code problem"); })`);
     await look("Learning", /^(Run|Ask Claude|Reset to starter)/); await shot("learning-phone");
-    if (await ev(`await T.btn(/^Waiting for you/); await T.sleep(400); return /No backup yet/.test(document.body.innerText)`)) no.push("the bell asks for a backup");
+    if (await ev(`await T.btn(/^Waiting for you/); await T.sleep(400); return /The backup does not work/.test(document.body.innerText)`)) no.push("the bell asks for a backup");
     return !no.length || no.join(", ");
   });
   await step("a web link opens in the phone's own browser, and nothing else does", () => ev(`

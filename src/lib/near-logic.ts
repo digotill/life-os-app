@@ -28,7 +28,7 @@ export function inWords(date: string, today: string): string {
 }
 
 /** Where a paper leads: Documents lists these days and can end them. */
-export const nearHref = (_: Near) => "/plan/documents";
+export const nearHref = (_: Near) => "/photos/albums/documents";
 export const nearTag = (_: Near) => "Paper";
 export const nearText = (n: Near, today: string) => `${n.name} ${n.date < today ? "ended" : "ends"}`;
 

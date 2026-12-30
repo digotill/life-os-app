@@ -11,7 +11,6 @@ export type Summary = {
   habits: number; habits_today: number; week_done: number; week_of: number; habits_left: string[];
   due: number; due_done: number;
   focus_week: number;
-  goals: number;
   deadline: { name: string; date: string; href: string } | null;
   money_left: number | null; money_set: boolean;
   jobs: number; cleaning_due: number;
@@ -55,4 +54,4 @@ export function noteFacts(f: Partial<Known>): Known {
   try { localStorage.setItem(FACTS, JSON.stringify(all)); } catch {}
   return all;
 }
-export const factsOf = (s: Summary) => ({ habits: s.habits, goals: s.goals, money_set: s.money_set, births: s.births.length });
+export const factsOf = (s: Summary) => ({ habits: s.habits, money_set: s.money_set, births: s.births.length });

@@ -2,12 +2,15 @@
 import { invoke } from "@tauri-apps/api/core";
 import { ask } from "$lib/ahead";
 import { binned, offerBack } from "$lib/undo.svelte";
+import type { Found } from "$lib/mind/online.svelte";
 import type { Item } from "$lib/plan";
 import { onlyBirthday } from "./life-logic";
 
 export type Person = { line: number; raw: string; name: string; relation: string; born: string; seen: string; gift: string; note: string; /** ideas, ticked when given */ gifts: Gift[]; /** when the file of the note changed last */ at: number };
 export type Gift = { text: string; done: boolean };
-export type Trip = { file: string; name: string; from: string; to: string; packing: Item[]; back: Item[]; plan: string; mtime: number };
+export type Trip = { file: string; name: string; from: string; to: string; packing: Item[]; back: Item[]; plan: string; mtime: number; /** the first of its towns, or "" */ place: string; places: string[]; /** what to do, in the order of the days */ steps: Step[] };
+/** One thing to do on a trip. The day and the times are "" when they are not set. */
+export type Step = { line: number; raw: string; done: boolean; day: string; start: string; end: string; title: string; place: string; why: string; tip: string; link: string };
 /** `mtime` is when its file changed last, in ms since 1970. */
 export type List = { file: string; name: string; pinned: boolean; items: Item[]; mtime?: number };
 
@@ -36,6 +39,14 @@ export const archiveTrip = (t: Trip) => invoke<string>("life_trip_archive", { fi
 /** Returns the new mtime; fails if the file changed after `since`. */
 export const savePlan = (file: string, plan: string, since: number) => invoke<number>("life_trip_plan", { file, plan, since });
 
+export const addSteps = (file: string, steps: Partial<Step>[]) => invoke<void>("life_trip_steps_add", { file, steps });
+export const setStep = (file: string, was: Step, step: Step) => invoke<void>("life_trip_step_set", { file, line: was.line, raw: was.raw, step });
+export const removeStep = (file: string, s: Step) => invoke<string>("life_check_remove", { file, line: s.line, raw: s.raw }).then(binned(s.title));
+/** One more town of the trip, or with `gone` one less. */
+export const setPlace = (file: string, place: string, gone = false) => invoke<void>("life_trip_place", { file, place, gone });
+/** What Claude would do there. `file` is the trip, or "" for a plan at home. */
+export const planWith = (id: string, a: { file: string; place: string; from: string; to: string; wish: string; ideas: boolean }) => invoke<Found<Step>>("travel_plan", { id, ...a });
+
 export const lists = () => ask<List[]>("life_lists");
 export const createList = (name: string) => invoke<string>("life_list_create", { name });
 export const renameList = (file: string, name: string) => invoke<void>("life_list_rename", { file, name });
@@ -47,6 +58,15 @@ export const clearList = (l: List, n: number) => invoke<string>("life_list_clear
 export const addBack = (file: string, things: string[]) => invoke<void>("life_trip_back", { file, things });
 /** Packing and Bring back items of a trip and items of a list share these. */
 export const addCheck = (file: string, text: string) => invoke<void>("life_check_add", { file, text });
-export const setCheck = (file: string, it: Item, done: boolean) => invoke<void>("life_check_set", { file, line: it.line, raw: it.raw, done });
+export const setCheck = (file: string, it: { line: number; raw: string }, done: boolean) => invoke<void>("life_check_set", { file, line: it.line, raw: it.raw, done });
+/** Ticks a line of a trip, or takes its tick away. It shows with the press. `run` writes one after the other, so a second quick
+    press finds the line as the first one left it. */
+export function tick(file: string, it: { line: number; raw: string; done: boolean }, run: (write: () => Promise<unknown>) => Promise<boolean>) {
+  const done = (it.done = !it.done);
+  return run(async () => {
+    await setCheck(file, it, done);
+    it.raw = it.raw.replace(/^(\s*[-*+] )(\[[ xX]\] )?/, done ? "$1[x] " : "$1[ ] ");
+  });
+}
 export const editCheck = (file: string, it: Item, text: string) => invoke<void>("life_check_edit", { file, line: it.line, raw: it.raw, text });
 export const removeCheck = (file: string, it: Item) => invoke<string>("life_check_remove", { file, line: it.line, raw: it.raw }).then(binned(it.text));

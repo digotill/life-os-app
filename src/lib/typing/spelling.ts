@@ -28,7 +28,7 @@ export function accept(phrases: string[]) {
 }
 
 type Words = { typing?: { typed: string; written: string }[]; fixes?: { written: string }[]; prioritise?: string[]; spelling?: string[] };
-/** "Your words" (Settings > Typing and dictation, dictation/own.rs): the pairs of autocorrect, and the words that are right. */
+/** The Dictionary (PC > Settings, dictation/own.rs): the pairs of autocorrect, and the words that are right. */
 export const his = { pairs: new Map<string, string>(), words: new Set<string>() };
 let read = 0;
 

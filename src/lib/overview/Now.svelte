@@ -1,4 +1,4 @@
-<!-- One thing first: what runs now, or what comes next. The rest of the day stands behind "The whole day". -->
+<!-- One thing first: what runs now, or what comes next, and from eight in the evening how tomorrow starts. The rest of the day stands behind "The whole day". -->
 <script lang="ts">
   import { goto } from "$app/navigation";
   import Art from "$lib/art/Art.svelte";
@@ -6,21 +6,24 @@
   import { keepDay } from "$lib/calendar/day";
   import { clock } from "$lib/clock.svelte";
   import { focus } from "$lib/focus.svelte";
+  import { askFocus } from "$lib/alarms/store.svelte";
   import Skeleton from "$lib/ui/Skeleton.svelte";
-  import { comingUp, countdown, left, nowNext } from "./brief";
+  import { countdown, firstCard, left } from "./brief";
   import { events, isTomorrow, shownOn, timeOf, type Ev } from "./events.svelte";
 
-  let { whole, onwhole }: { whole: boolean; onwhole?: () => void } = $props();
+  let { whole, night = false, onwhole }: { whole: boolean; /** it is evening: today is nearly over */ night?: boolean; onwhole?: () => void } = $props();
   const now = $derived(clock());
-  const coming = $derived(comingUp(events.list, +now));
-  const pick = $derived(nowNext(coming, +now));
+  const card = $derived(firstCard(events.list, +now, night && !!onwhole));
+  const next = $derived(card.next); // the events of tomorrow, null while today goes on
+  const pick = $derived(card.pick);
   const first = $derived(pick?.ev);
-  const rest = $derived(coming.filter((e) => e.id !== first?.id).slice(0, 3));
+  const rest = $derived(card.rest);
   const part = $derived(first && pick?.on ? (+now - Date.parse(first.start)) / (Date.parse(first.end) - Date.parse(first.start)) : 0);
   const head = $derived.by(() => {
     if (!first) return "";
     if (pick?.on) return `Now, until ${hhmm(new Date(first.end))}`;
     const tomorrow = isTomorrow(first, now);
+    if (next) return first.all_day ? "Tomorrow, all day" : `Tomorrow starts at ${timeOf(first, now)}`;
     if (first.all_day) return tomorrow ? "Tomorrow, all day" : "All day today";
     if (Date.parse(first.start) <= +now) return `Now, ${timeOf(first, now).toLowerCase()}`; // it runs over days
     return tomorrow ? `Tomorrow, ${timeOf(first, now)}` : `Next, at ${timeOf(first, now)}`;
@@ -32,33 +35,34 @@
 
 {#snippet clockButton()}
   {#if focus.running}<a class="go" href="/plan/focus">{minutes} min of focus left</a>
-  {:else}<button class="go" onclick={() => focus.go()} data-tell="Starts the focus timer.">Start the clock</button>{/if}
+  {:else}<button class="go" onclick={() => askFocus(() => focus.go())}>Focus {focus.minutes} min</button>{/if}
 {/snippet}
 
 {#if first}
-  <section class="card now fill" data-tell="What runs now, or the next thing and how soon it starts." data-grow="ov-next">
-    <div class="top"><span class="label">{head}</span>{#if onwhole}<button class="whole" data-stays aria-expanded={whole} onclick={onwhole}>{whole ? "Close the day" : "The whole day"}</button>{/if}</div>
+  <section class="card now fill" data-grow="ov-next">
+    <div class="top"><span class="label">{head}</span>{#if onwhole && !(next && !whole)}<button class="whole" data-stays aria-expanded={whole} onclick={onwhole}>{whole ? "Close the day" : "The whole day"}</button>{/if}</div>
     <button class="name serif-i" onclick={() => show(first)}>{first.title}</button>
     {#if pick?.on}<span class="track" aria-hidden="true"><i style:transform="scaleX({Math.min(1, part)})"></i></span>{/if}
-    <div class="foot"><span class="away">{away}</span>{@render clockButton()}</div>
+    {#if !next}<div class="foot"><span class="away">{away}</span>{@render clockButton()}</div>{/if}
     {#if rest.length}
       <ul>
         {#each rest as e (e.id)}
-          <li><button onclick={() => show(e)}><b>{isTomorrow(e, now) ? "Tomorrow, " : ""}{timeOf(e, now)}</b><span>{e.title}</span></button></li>
+          <li><button onclick={() => show(e)}><b>{!next && isTomorrow(e, now) ? "Tomorrow, " : ""}{timeOf(e, now)}</b><span>{e.title}</span></button></li>
         {/each}
       </ul>
     {/if}
   </section>
 {:else if !events.read}
-  <section class="card now fill" data-tell="What runs now, or the next thing and how soon it starts."><div class="hold"><Skeleton id="ov.now" lines={3} h={170} /></div></section>
+  <section class="card now fill"><div class="hold"><Skeleton id="ov.now" lines={3} h={170} /></div></section>
 {:else}
-  <section class="card free" data-tell="Your next event will stand here.">
+  <section class="card free">
     <Art name="empty/today" width={150} />
     <div>
       {#if events.note}<p>{#if events.note.href}<a href={events.note.href}>{events.note.text}</a>{:else}{events.note.text}{/if}</p>
-      {:else if onwhole}<p>A free day. Press New to plan something.</p>
+      {:else if next}<p>Nothing in the calendar tomorrow.</p>
+      {:else if onwhole}<p>A free day. Press Anything to plan something.</p>
       {:else}<p>Nothing planned.</p>{/if}
-      <div class="row">{@render clockButton()}{#if onwhole}<button class="whole" data-stays aria-expanded={whole} onclick={onwhole}>{whole ? "Close the day" : "The whole day"}</button>{/if}</div>
+      {#if !next || whole}<div class="row">{@render clockButton()}{#if onwhole}<button class="whole" data-stays aria-expanded={whole} onclick={onwhole}>{whole ? "Close the day" : "The whole day"}</button>{/if}</div>{/if}
     </div>
   </section>
 {/if}

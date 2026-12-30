@@ -4,7 +4,8 @@
 //!   people\<Name>.md     `# Mum`, then a free note, then `## Gift ideas` with a checklist, ticked when given. A `gift:` in the line of the
 //!                        person is the first idea; it moves into the checklist with the first change to it
 //!   trips\<Name>.md      `# Lisbon long weekend`, `From: 2027-01-06`, `To: 2027-01-09`, `## Packing` checklist, `## Plan` text,
-//!                        `## Bring back` checklist (what has to come home again)
+//!                        `## Bring back` checklist (what has to come home again), `Place: Lisbon` (the town that Claude plans for),
+//!                        `## Days` checklist: `- [ ] 2027-05-10 10:00-11:30 · Swim · at Carcavelos · why · tip: Bring water · https://...`
 //!   trips\archive\       trips put away; never read again, never deleted
 //!   lists\<Name>.md      a title, optional `Pinned: yes`, and a checklist, one file per list
 //! Every write changes only the lines it is about; hand edits elsewhere stay.
@@ -289,26 +290,80 @@ fn remove_in(od: &Path, dir: &Path, line: usize, raw: &str, day: &str, time: &st
     let why = "deleted in Life OS birthdays";
     let name = item(raw).and_then(|t| segments(t).first().map(|s| s.to_string())).ok_or("Not a list item")?;
     let before = read(&path)?;
-    edit(&path, PEOPLE_START, |t| remove_at(t, line, raw))?;
-    let mut keys = vec![crate::recycle::keep_lines(od, &path, &before, &read(&path)?, day, time, why).inspect_err(|_| { let _ = write_atomic(&path, &before); })?];
-    let shared = parse_people(&read(&path)?).iter().any(|p| same_note(&p.name, &name));
-    if let Ok(f) = note_path(dir, &name) && f.is_file() && !shared {
-        keys.push(crate::library::trash_move(od, dir, &f, day, time, why)?);
-    }
-    Ok(keys)
+    let after = remove_at(&before, line, raw)?;
+    let shared = parse_people(&after).iter().any(|p| same_note(&p.name, &name));
+    // The note goes first: when OneDrive holds it, the person stays too.
+    let note = match note_path(dir, &name) { Ok(f) if f.is_file() && !shared => Some(crate::library::trash_move(od, dir, &f, day, time, why)?), _ => None };
+    let line = write_atomic(&path, &after).and_then(|()| crate::recycle::keep_lines(od, &path, &before, &after, day, time, why).inspect_err(|_| { let _ = write_atomic(&path, &before); }));
+    let line = line.inspect_err(|_| if let Some(k) = &note { let _ = crate::recycle::restore_in(od, k, day, time); })?;
+    Ok(std::iter::once(line).chain(note).collect())
 }
 
 // ---- Trips and lists ----
 
 #[derive(Serialize, Debug, Clone, PartialEq)]
-pub struct Trip { pub file: String, pub name: String, pub from: String, pub to: String, pub packing: Vec<Item>, pub back: Vec<Item>, pub plan: String, pub mtime: u64 }
+pub struct Trip { pub file: String, pub name: String, pub from: String, pub to: String, pub packing: Vec<Item>, pub back: Vec<Item>, pub plan: String, pub mtime: u64, /** the first of `places`, or empty */ pub place: String, /** the towns of the trip */ pub places: Vec<String>, /** what to do, in the order of the days */ pub steps: Vec<Step> }
+
+/// One thing to do on a trip. `day` and the times are empty when they are not set.
+#[derive(Serialize, serde::Deserialize, Debug, Clone, PartialEq, Default)]
+#[serde(default)]
+pub struct Step { pub line: usize, pub raw: String, pub done: bool, pub day: String, pub start: String, pub end: String, pub title: String, pub place: String, pub why: String, pub tip: String, pub link: String }
+
+/// "8:00" as "08:00". Empty for what is no time.
+fn clock(s: &str) -> String { chrono::NaiveTime::parse_from_str(s.trim(), "%H:%M").map(|t| t.format("%H:%M").to_string()).unwrap_or_default() }
+
+impl Step {
+    /// Each part as the file can hold it.
+    pub(crate) fn tidy(self) -> Step {
+        let start = clock(&self.start);
+        let link = self.link.trim();
+        Step {
+            day: ymd(self.day.trim()).map(|d| d.to_string()).unwrap_or_default(), end: if start.is_empty() { String::new() } else { clock(&self.end) }, start,
+            title: clean(&self.title), place: clean(&self.place), why: clean(&self.why), tip: clean(&self.tip),
+            link: if link.starts_with("https://") && !link.contains(char::is_whitespace) && !link.contains('·') { link.into() } else { String::new() }, ..self
+        }
+    }
+    fn read(e: &crate::home::Entry) -> Option<Step> {
+        let t = todo_line(&e.text)?;
+        let mut seg = segments(&t.text).into_iter().peekable();
+        let mut s = Step { line: e.line, raw: e.raw.clone(), done: t.done, ..Step::default() };
+        // "2027-01-10 18:00-19:30" is the first part, or the start of a line that a hand wrote.
+        let first = seg.next()?;
+        let (when, mut rest) = first.split_once(' ').unwrap_or((first, ""));
+        if let Some(d) = ymd(when) {
+            s.day = d.to_string();
+            let (time, more) = rest.split_once(' ').unwrap_or((rest, ""));
+            let (a, b) = time.split_once('-').unwrap_or((time, ""));
+            if !clock(a).is_empty() { (s.start, s.end, rest) = (clock(a), clock(b), more); }
+        } else { rest = first; }
+        s.title = if rest.trim().is_empty() { seg.next().unwrap_or("").into() } else { rest.trim().into() };
+        for p in seg {
+            let slot = if let Some(x) = p.strip_prefix("at ").filter(|_| s.place.is_empty()) { s.place = x.trim().into(); continue }
+                else if let Some(x) = p.strip_prefix("tip: ").filter(|_| s.tip.is_empty()) { s.tip = x.trim().into(); continue }
+                else if p.starts_with("https://") && s.link.is_empty() { &mut s.link } else { &mut s.why };
+            if !slot.is_empty() { slot.push_str(" - "); }
+            slot.push_str(p);
+        }
+        (!s.title.is_empty()).then_some(s)
+    }
+    fn write(&self) -> R<String> {
+        let s = self.clone().tidy();
+        if s.title.is_empty() { return Err("Say what it is".into()); }
+        let when = [s.day.clone(), if s.day.is_empty() { String::new() } else if s.end.is_empty() { s.start.clone() } else { format!("{}-{}", s.start, s.end) }].join(" ");
+        let with = |mark: &str, v: &str| if v.is_empty() { String::new() } else { format!("{mark}{v}") };
+        let all = [when.trim().to_string(), s.title.clone(), with("at ", &s.place), s.why.clone(), with("tip: ", &s.tip), s.link.clone()];
+        Ok(format!("[{}] {}", if s.done { "x" } else { " " }, all.iter().filter(|x| !x.is_empty()).map(String::as_str).collect::<Vec<_>>().join(" · ")))
+    }
+}
+
+const STEPS: &str = "Days";
 
 #[derive(Serialize, Debug, Clone, PartialEq)]
 pub struct List { pub file: String, pub name: String, pub pinned: bool, pub items: Vec<Item>, pub mtime: u64 }
 
 fn check_item(e: &crate::home::Entry) -> Option<Item> {
     let t = todo_line(&e.text).filter(|t| !t.text.is_empty())?;
-    Some(Item { line: e.line, raw: e.raw.clone(), text: t.text, done: t.done, date: None })
+    Some(Item { line: e.line, raw: e.raw.clone(), text: t.text, done: t.done, date: None, treat: None })
 }
 
 fn heading_of(text: &str) -> Option<String> { text.lines().find_map(|l| l.strip_prefix("# ")).map(|t| t.trim().to_string()).filter(|t| !t.is_empty()) }
@@ -325,17 +380,22 @@ fn plan_text(text: &str) -> String {
 }
 
 pub fn parse_trip(file: &str, text: &str) -> Trip {
-    let mut t = Trip { file: file.into(), name: heading_of(text).unwrap_or_else(|| stem_of(file)), from: String::new(), to: String::new(), packing: vec![], back: vec![], plan: plan_text(text), mtime: 0 };
+    let mut t = Trip { file: file.into(), name: heading_of(text).unwrap_or_else(|| stem_of(file)), from: String::new(), to: String::new(), packing: vec![], back: vec![], plan: plan_text(text), mtime: 0, place: String::new(), places: vec![], steps: vec![] };
     for l in text.lines().take_while(|l| !l.starts_with("## ")) {
         if let Some((k, v)) = l.split_once(':') {
+            if k.trim().eq_ignore_ascii_case("place") && t.places.is_empty() { t.places = segments(v).into_iter().map(|p| p.trim().to_string()).filter(|p| !p.is_empty()).collect(); continue; }
             let d = ymd(v.trim()).map(|d| d.format("%Y-%m-%d").to_string()).unwrap_or_default();
             match k.trim().to_lowercase().as_str() { "from" if t.from.is_empty() => t.from = d, "to" if t.to.is_empty() => t.to = d, _ => {} }
         }
     }
+    t.place = t.places.first().cloned().unwrap_or_default();
     if t.to.is_empty() { t.to = t.from.clone(); }
     let all = entries(text);
     let under = |heading: &str| all.iter().filter(|e| e.section.eq_ignore_ascii_case(heading)).filter_map(check_item).collect();
     (t.packing, t.back) = (under("packing"), under("bring back"));
+    t.steps = all.iter().filter(|e| e.section.eq_ignore_ascii_case(STEPS)).filter_map(Step::read).collect();
+    // What has no day yet goes last, and what has no hour stands at the start of its day.
+    t.steps.sort_by(|a, b| (a.day.is_empty(), &a.day, &a.start).cmp(&(b.day.is_empty(), &b.day, &b.start)));
     t
 }
 
@@ -525,7 +585,7 @@ fn archive_in(dir: &Path, file: &str, trip: bool) -> R<String> {
     let stem = stem_of(file);
     let (mut name, mut n) = (stem.clone(), 1);
     while to_dir.join(format!("{name}.md")).exists() { n += 1; name = format!("{stem} {n}"); }
-    fs::rename(&from, to_dir.join(format!("{name}.md"))).map_err(|e| format!("Could not move {}: {e}", from.display()))?;
+    crate::notes::claim(&from, &to_dir.join(format!("{name}.md"))).map_err(|e| format!("Could not move {}: {e}", from.display()))?;
     Ok(format!("{}/archive/{name}.md", if trip { "trips" } else { "lists" }))
 }
 
@@ -544,7 +604,7 @@ pub fn put_back_in(dir: &Path, kept: &str, file: &str) -> R<()> {
     if !from.is_file() { return Err("It is not there any more".into()); }
     let (mut to, mut n) = (stem.clone(), 1);
     while dir.join(kind).join(format!("{to}.md")).exists() { n += 1; to = format!("{stem} {n}"); }
-    fs::rename(&from, dir.join(kind).join(format!("{to}.md"))).map_err(|e| format!("Could not move {}: {e}", from.display()))
+    crate::notes::claim(&from, &dir.join(kind).join(format!("{to}.md"))).map_err(|e| format!("Could not move {}: {e}", from.display()))
 }
 
 // ---- Commands ----
@@ -634,6 +694,41 @@ pub fn life_trip_back(file: String, things: Vec<String>) -> R<()> {
     let (p, is_trip) = md_path(&root(), &file)?;
     if !is_trip || !p.exists() { return Err("That trip is gone. Reload.".into()); }
     edit(&p, "", |t| Ok(add_back(t, &things)))
+}
+
+/// Adds things to do. One with the same day, time and name is there already.
+#[tauri::command(async)]
+pub fn life_trip_steps_add(file: String, steps: Vec<Step>) -> R<()> {
+    let _saving = crate::notes::saving();
+    change_in(&root(), &file, true, |t| add_steps(t, &steps))
+}
+pub(crate) fn add_steps(text: &str, steps: &[Step]) -> R<String> {
+    steps.iter().try_fold(text.to_string(), |t, s| {
+        let new = s.write()?;
+        let s = s.clone().tidy();
+        if parse_trip("", &t).steps.iter().any(|x| (&x.day, &x.start, x.title.to_lowercase()) == (&s.day, &s.start, s.title.to_lowercase())) { return Ok(t); }
+        Ok(add_to_section(&t, STEPS, &format!("- {new}")))
+    })
+}
+
+/// Another day, time or name for one thing. Its tick and the rest of it stay.
+#[tauri::command(async)]
+pub fn life_trip_step_set(file: String, line: usize, raw: String, step: Step) -> R<()> {
+    let _saving = crate::notes::saving();
+    change_in(&root(), &file, true, |t| replace_line(t, line, &raw, &step.write()?))
+}
+
+/// One more town of the trip, or with `gone` one less. The others stay.
+#[tauri::command(async)]
+pub fn life_trip_place(file: String, place: String, gone: Option<bool>) -> R<()> {
+    let _saving = crate::notes::saving();
+    change_in(&root(), &file, true, |t| Ok(set_place(t, &place, gone == Some(true))))
+}
+fn set_place(text: &str, place: &str, gone: bool) -> String {
+    let (place, mut all) = (clean(place), parse_trip("", text).places);
+    let at = all.iter().position(|p| p.to_lowercase() == place.to_lowercase());
+    match (at, gone) { (Some(i), true) => { all.remove(i); } (None, false) if !place.is_empty() => all.push(place), _ => return text.into() }
+    set_key(text, &["from", "to"], "Place", &all.join(" · "), |_| true)
 }
 
 #[tauri::command(async)]
@@ -893,6 +988,24 @@ mod tests {
         let _ = fs::remove_dir_all(&od);
     }
 
+    #[test]
+    fn a_person_stays_when_the_note_cannot_go() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let od = tmp("held-note");
+        let d = od.join("01_Personal/Life OS");
+        fs::create_dir_all(d.join("people")).unwrap();
+        let all = "# People\n\n- Sam · Friend\n";
+        fs::write(d.join("people.md"), all).unwrap();
+        fs::write(d.join("people/Sam.md"), "# Sam\n\nmum: Ana\n").unwrap();
+        let held = fs::OpenOptions::new().read(true).share_mode(1).open(d.join("people/Sam.md")).unwrap(); // as OneDrive does
+        assert!(remove_in(&od, &d, 2, "- Sam · Friend", "2026-12-22", "01:00").is_err());
+        assert_eq!(read(&d.join("people.md")).unwrap(), all, "he sees an error, so nothing may be gone");
+        drop(held);
+        assert!(remove_in(&od, &d, 2, "- stale", "2026-12-22", "01:00").is_err() && d.join("people/Sam.md").is_file());
+        assert_eq!(remove_in(&od, &d, 2, "- Sam · Friend", "2026-12-22", "01:01").unwrap().len(), 2);
+        let _ = fs::remove_dir_all(&od);
+    }
+
     const TRIP: &str = "# Lisbon long weekend\n\nFrom: 2027-01-06\nTo: 2027-01-09\n\n## Packing\n\n- [x] Passport\n- [ ] Charger\n\n## Plan\n\nDay 1: tram 28\n- not a pack item\n\n## Notes\n\nkeep me\n";
 
     #[test]
@@ -933,6 +1046,29 @@ mod tests {
         let ticked = set_done(&out, s.line, &s.raw, true).unwrap();
         assert!(ticked.contains("- [x] Socks\n"));
         assert_eq!(remove_at(&ticked, s.line, "- [x] Socks").unwrap(), TRIP);
+    }
+
+    #[test]
+    fn things_to_do_go_into_the_trip_and_come_back_the_same() {
+        let old = "# Lisbon\n\nFrom: 2027-05-08\nTo: 2027-05-12\n\n## Packing\n\n- [ ] Hat\n\n## Plan\n\nHotel booked\n";
+        let swim = Step { day: "2027-05-10".into(), start: "10:00".into(), end: "11:30".into(), title: "Swim".into(), place: "Carcavelos".into(), why: "Early · it is quiet then.".into(), tip: "Bring water".into(), link: "https://a.test/x".into(), ..Step::default() };
+        let t = add_steps(old, &[swim.clone(), Step { title: "Find a hat".into(), ..Step::default() }, Step { day: "2027-05-10".into(), title: "Markets".into(), ..Step::default() }]).unwrap();
+        assert!(t.contains("## Days\n\n- [ ] 2027-05-10 10:00-11:30 · Swim · at Carcavelos · Early - it is quiet then. · tip: Bring water · https://a.test/x\n- [ ] Find a hat\n"), "{t}");
+        assert_eq!(add_steps(&t, &[swim]).unwrap(), t, "twice is once");
+        let r = parse_trip("trips/Lisbon.md", &t);
+        assert_eq!(r.steps.iter().map(|s| s.title.as_str()).collect::<Vec<_>>(), ["Markets", "Swim", "Find a hat"]);
+        let s = &r.steps[1];
+        assert_eq!((s.place.as_str(), s.why.as_str(), s.tip.as_str(), s.link.as_str(), s.end.as_str()), ("Carcavelos", "Early - it is quiet then.", "Bring water", "https://a.test/x", "11:30"));
+        assert_eq!((r.plan.as_str(), r.packing.len()), ("Hotel booked", 1));
+        // a line by hand, and one with a tick
+        let r = parse_trip("", "# X\n\n## Days\n\n- [x] 2027-05-09 9:00 Breakfast\n- 2027-05-08 Museum\n");
+        assert_eq!(r.steps.iter().map(|s| (s.day.as_str(), s.start.as_str(), s.title.as_str(), s.done)).collect::<Vec<_>>(), [("2027-05-08", "", "Museum", false), ("2027-05-09", "09:00", "Breakfast", true)]);
+        let t = set_place(&t, "Lisbon", false);
+        let two = set_place(&t, "Sintra", false);
+        assert!(two.contains("Place: Lisbon · Sintra\n"), "{two}");
+        assert_eq!((parse_trip("", &two).places.len(), parse_trip("", &two).place.as_str()), (2, "Lisbon"));
+        assert_eq!((set_place(&two, "lisbon", false), set_place(&two, "sintra", true)), (two.clone(), t.clone()));
+        assert_eq!((parse_trip("", &t).place.as_str(), parse_trip("", &t).from.as_str()), ("Lisbon", "2027-05-08"));
     }
 
     #[test]
@@ -1147,4 +1283,26 @@ mod tests {
         assert_eq!(set_plan(&out, "Day 1\n## Evening\nfado"), out);
         assert!(out.contains("## Notes\n\nkeep me"), "{out}");
     }
+}
+
+/// For fuzz.rs: what this module does with the text of a file.
+#[cfg(test)]
+pub(crate) fn shake(g: &mut crate::fuzz::Gen, t: &str) {
+    let (w, x, d) = (g.word(), g.word(), g.day());
+    let (n, raw) = g.line(t);
+    let today = NaiveDate::from_ymd_opt(2026, 12, 20).unwrap();
+    let all = g.run("parse_people", || parse_people(t)).unwrap_or_default();
+    g.run("next_birthday", || { next_birthday(&d, today); for p in all.iter().take(300) { next_birthday(&p.born, today); } });
+    g.edit("set_person", t, 1, || set_person(t, n, &raw, &w, &d));
+    g.edit("set_tag", t, 1, || set_tag(t, n, &raw, &x));
+    g.edit("add_birthday", t, 1, || add_birthday(t, &w, &d));
+    g.run("note", || { note_text(t); drop(gifts_of(t)); });
+    let gifts = gifts_of(t);
+    g.edit("note_file", t, gifts.len() + 1, || Ok(note_file(&w, &note_text(t), &gifts)));
+    let trip = g.run("parse_trip", || parse_trip("trips/a.md", t));
+    g.edit("add_back", t, 0, || Ok(add_back(t, &[clean(&w), clean(&x)])));
+    if let Some(p) = trip { let new = g.edit("set_plan same", t, 0, || Ok(set_plan(t, &p.plan))); g.same("set_plan", &parse_trip("trips/a.md", &new).plan, &p.plan); }
+    g.edit("set_trip", t, 3, || set_trip("trips/a.md", t, &w, &d, &d));
+    g.edit("set_list", t, 1, || set_list("lists/a.md", t, &w));
+    g.edit("set_pinned", t, 1, || Ok(set_pinned(t, true)));
 }

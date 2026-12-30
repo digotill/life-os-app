@@ -77,11 +77,3 @@ export const initials = (place: string) => {
   const long = words.filter((w) => [...w].length > 2);
   return [...(long.find((w) => /^\p{Lu}/u.test(w)) ?? long[0] ?? words[0] ?? "")].slice(0, 3).join("");
 };
-
-/** A few words in rows of at most `most` wide, with the size of the whole drawing (CutWord.svelte). */
-export function wrap(text: string, most = 640): { rows: string[]; w: number; h: number } {
-  const rows: string[] = [];
-  for (const w of text.trim().split(/\s+/)) { const last = rows.at(-1); if (last && cut(`${last} ${w}`).w <= most) rows[rows.length - 1] = `${last} ${w}`; else rows.push(w); }
-  const all = rows.map(cut);
-  return { rows, w: Math.max(40, ...all.map((l) => l.w)) + 12, h: all.reduce((a, l) => a + (l.marked ? 144 : 118), 0) };
-}

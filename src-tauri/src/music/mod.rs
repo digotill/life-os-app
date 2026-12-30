@@ -1,41 +1,42 @@
-//! Music (Media > Music): what plays on this PC (`now.rs`), links the owner starts from here, the owner's own songs
-//! (`songs.rs`, read by `tags.rs`) and web radio (`radio.rs`).
-//! The links and the kept stations are one readable file, `Life OS\media\music.md`:
+//! Music: what plays on this PC (`now.rs`), links the owner starts from here, the owner's own songs
+//! (`songs.rs`, read by `tags.rs`), the playlists made of them (`playlists.rs`), songs that fit them (`ideas.rs`) and what comes in from elsewhere (`bring.rs`).
+//! The links are one readable file, `Life OS\media\music.md`:
 //!   `## Start`  `- Morning run · https://open.spotify.com/playlist/...`
-//!   `## Radio`  `- Harbour FM · https://stream.example/live · country Portugal · kind jazz, soul`
+//! A `## Radio` in an older file stays there and is not read: the stations went in version 20.
 //! The folders with songs belong to this PC, so they are in its settings (`music_folders`). What was heard is kept nowhere.
 
-mod now;
-mod radio;
+mod lyrics;
+pub(crate) mod now;
+mod bring;
+mod ideas;
+pub(crate) mod playlists;
+mod sleeves;
 mod songs;
 mod tags;
 
 use crate::home::{add_to_section, check, clean, edit, edit_line, entries, join, lines, remove_at, replace_line, segments};
 use crate::library::{allow, text};
-use crate::notes::root;
+use crate::notes::{read, root, write_atomic};
 use crate::updates::net;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
-pub use {now::*, radio::*};
+pub use {bring::*, ideas::*, now::*, playlists::*};
+pub use lyrics::*;
 
 type R<T> = Result<T, String>;
 
-const START: &str = "# Music\n\nWhat Life OS can start, and the stations you kept. One line each, in this order.\n\n\
-- A link: `- Name · https://...`. A Spotify link may also begin with `spotify:`.\n\
-- A station: `- Name · https://... · country Portugal · kind jazz`.\n";
+const START: &str = "# Music\n\nWhat Life OS can start. One line each, in this order.\n\n\
+- A link: `- Name · https://...`. A Spotify link may also begin with `spotify:`.\n";
 const LINKS: &str = "Start";
-const RADIO: &str = "Radio";
 
 fn home() -> PathBuf { PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join(r"LifeOSDesktop\music") }
 fn file() -> PathBuf { root().join("media").join("music.md") }
 
 #[derive(Serialize, Debug, PartialEq, Clone)]
 pub struct Link { pub line: usize, pub raw: String, pub name: String, pub url: String, /** "Spotify" */ pub service: String, /** the picture of the service, "" for none yet */ pub art: String, /** the service was asked and has none */ pub plain: bool }
-#[derive(Serialize, Debug, PartialEq, Clone)]
-pub struct Station { pub line: usize, pub raw: String, pub name: String, pub url: String, pub country: String, pub kind: String }
 #[derive(Serialize, Debug, PartialEq, Default)]
-pub struct Lists { pub links: Vec<Link>, pub stations: Vec<Station> }
+pub struct Lists { pub links: Vec<Link> }
 
 // ---- Links ----
 
@@ -114,19 +115,15 @@ fn fetch_picture(dir: &Path, url: &str) -> R<String> {
 fn parse(t: &str, pics: &Path) -> Lists {
     let mut out = Lists::default();
     for e in entries(t) {
+        if !e.section.eq_ignore_ascii_case(LINKS) { continue; }
         let parts = segments(&e.text);
         // The first part is a name in the owner's words, also when it reads like something else.
         let Some((name, rest)) = parts.split_first() else { continue };
-        let radio = e.section.eq_ignore_ascii_case(RADIO);
-        let Some((at, url)) = rest.iter().enumerate().find_map(|(i, p)| Some((i, if radio { net::link_with_port(p) } else { link(p) }?))) else { continue };
-        let said = |mark: &str| rest[at + 1..].iter().find_map(|p| p.strip_prefix(mark)).map(|s| s.trim().to_string()).unwrap_or_default();
-        let (line, raw, name) = (e.line, e.raw.clone(), name.to_string());
-        if radio {
-            out.stations.push(Station { line, raw, name, country: said("country "), kind: said("kind "), url });
-        } else if e.section.eq_ignore_ascii_case(LINKS) {
-            let (art, plain) = picture_of(pics, &url);
-            out.links.push(Link { line, raw, name, service: service(&url), art, plain, url });
-        }
+        let Some(url) = rest.iter().find_map(|p| link(p)) else { continue };
+        // Written twice, such as by an Undo after it was added anew: it shows once. Two tiles of one address leave the page empty.
+        if out.links.iter().any(|l| l.url == url) { continue; }
+        let (art, plain) = picture_of(pics, &url);
+        out.links.push(Link { line: e.line, raw: e.raw.clone(), name: name.to_string(), service: service(&url), art, plain, url });
     }
     out
 }
@@ -141,14 +138,6 @@ fn add_link(t: &str, name: &str, url: &str) -> R<String> {
     let url = link(url).ok_or("That is not a link Life OS can open. It begins with https:// or spotify:")?;
     if let Some(l) = parse(t, Path::new("")).links.iter().find(|l| l.url == url) { return Err(format!("This link is here already: {}.", l.name)); }
     Ok(add_to_section(t, LINKS, &format!("- {name} · {url}")))
-}
-
-fn add_station(t: &str, name: &str, url: &str, country: &str, kind: &str) -> R<String> {
-    let name = name_of(name)?;
-    let url = net::link_with_port(url).ok_or("This station cannot play here.")?;
-    if parse(t, Path::new("")).stations.iter().any(|s| s.url == url) { return Ok(t.into()); } // pressed twice
-    let more: String = [("country", country), ("kind", kind)].iter().map(|(k, v)| (k, clean(v))).filter(|(_, v)| !v.is_empty()).map(|(k, v)| format!(" · {k} {v}")).collect();
-    Ok(add_to_section(t, RADIO, &format!("- {name} · {url}{more}")))
 }
 
 /// Only the name changes. What follows stays as it is written.
@@ -174,7 +163,6 @@ fn place(t: &str, line: usize, raw: &str, to: usize, to_raw: &str) -> R<String> 
 
 // ---- Commands ----
 
-/// The links and the stations.
 #[tauri::command(async)]
 pub fn music_lists(app: tauri::AppHandle) -> R<Lists> {
     let d = pictures();
@@ -187,12 +175,6 @@ pub fn music_lists(app: tauri::AppHandle) -> R<Lists> {
 pub fn music_start_add(name: String, url: String) -> R<()> {
     let _saving = crate::notes::saving();
     edit(&file(), START, |t| add_link(t, &name, &url))
-}
-
-#[tauri::command(async)]
-pub fn music_station_add(name: String, url: String, country: String, kind: String) -> R<()> {
-    let _saving = crate::notes::saving();
-    edit(&file(), START, |t| add_station(t, &name, &url, &country, &kind))
 }
 
 /// Returns how the line reads now, for Undo.
@@ -280,6 +262,18 @@ pub fn music_folder_add(window: tauri::WebviewWindow, first: bool) -> R<Folders>
 #[tauri::command(async)]
 pub fn music_folder_remove(folder: String) -> R<Folders> { set(&chosen().into_iter().filter(|p| !same(p, &folder)).collect::<Vec<_>>()) }
 
+fn names() -> PathBuf { root().join("media").join("songs.md") }
+/// Another name for one of your songs, "" for its own again. Life OS keeps it, the song file is not touched.
+#[tauri::command(async)]
+pub fn music_song_name(song: String, name: String) -> R<()> {
+    let _saving = crate::notes::saving();
+    if !songs::is_one(&song, &chosen()) { return Err("This song is not in your folders any more.".into()); }
+    let name = if name.trim().is_empty() { name } else { name_of(&name)? };
+    let mut t = read(&names())?;
+    if t.trim().is_empty() { t = "# Songs\n\nNames you gave your songs. The song files keep their own.\n\n".into(); }
+    write_atomic(&names(), &songs::name_it(&t, &song, name.trim()))
+}
+
 /// The albums in the chosen folders. While `left` is not 0 it is asked again, and reads on.
 #[tauri::command(async)]
 pub fn music_songs(app: tauri::AppHandle) -> songs::Shelf {
@@ -288,7 +282,13 @@ pub fn music_songs(app: tauri::AppHandle) -> songs::Shelf {
     let _ = std::fs::create_dir_all(songs::covers_dir());
     allow(&app, &songs::covers_dir());
     for d in &list { allow(&app, Path::new(d)); }
-    songs::read(&list)
+    let mut shelf = songs::read(&list);
+    songs::rename(&mut shelf.albums, &songs::names(&read(&names()).unwrap_or_default()));
+    let covers = crate::covers::dir();
+    let _ = std::fs::create_dir_all(&covers);
+    allow(&app, &covers);
+    sleeves::look(sleeves::fill(&mut shelf.albums), move || { use tauri::Emitter; let _ = app.emit("music-sleeves", ()); });
+    shelf
 }
 
 #[cfg(test)]
@@ -301,8 +301,10 @@ mod tests {
     fn the_file_is_read_and_strange_lines_stay_out() {
         let l = parse(FILE, Path::new(""));
         assert_eq!(l.links.iter().map(|l| (l.name.as_str(), l.service.as_str())).collect::<Vec<_>>(), [("Run", "Spotify"), ("https://a.b", "Spotify"), ("Deep", "YouTube Music")]);
-        assert_eq!(l.stations.iter().map(|s| (s.name.as_str(), s.country.as_str(), s.kind.as_str())).collect::<Vec<_>>(), [("Harbour FM", "Portugal", "jazz, soul")]);
         assert_eq!(parse("", Path::new("")), Lists::default());
+        let twice = FILE.replace("## Radio\n\n", "- Again · https://open.spotify.com/playlist/37abc\n\n## Radio\n\n");
+        assert_eq!(parse(&twice, Path::new("")).links.len(), 3);
+        assert!(add_link(FILE, "New", "https://n.example/x").unwrap().contains("Harbour FM · https://s.example.org/live · country Portugal"), "the stations of before stay in the file");
     }
 
     #[test]
@@ -310,16 +312,13 @@ mod tests {
         let mut t = START.to_string();
         for (i, name) in ["kind jazz", "country Brazil · best", "https://x.example/", "## Radio", "[ ] ok", "a\nb", "🎧", &"x".repeat(300)].iter().enumerate() {
             t = add_link(&t, name, &format!("https://open.spotify.com/album/{i}")).unwrap();
-            t = add_station(&t, name, &format!("https://s.example.org/{i}"), "country kind · x", "kind country\ny").unwrap();
         }
         let l = parse(&t, Path::new(""));
-        assert_eq!((l.links.len(), l.stations.len()), (8, 8), "{t}");
+        assert_eq!(l.links.len(), 8, "{t}");
         assert_eq!((l.links[1].name.as_str(), l.links[5].name.as_str(), l.links[7].name.len()), ("country Brazil - best", "a b", 120));
-        assert!(l.stations.iter().all(|s| s.country == "country kind - x" && s.kind == "kind country y"), "{t}");
         assert!(t.starts_with(START));
         for bad in ["", "  ", "\n"] { assert!(add_link(&t, bad, "https://a.example/x").is_err()); }
         assert!(add_link(&t, "Again", "https://open.spotify.com/album/0").unwrap_err().contains("here already"));
-        assert_eq!(add_station(&t, "Again", "https://s.example.org/0", "", "").unwrap(), t);
     }
 
     #[test]
@@ -355,3 +354,31 @@ mod tests {
         assert!(valid_folders(&serde_json::json!([r"D:\Songs"])) && !valid_folders(&serde_json::json!(["Songs"])) && !valid_folders(&serde_json::json!("D:\\Songs")) && !valid_folders(&serde_json::json!([3])));
     }
 }
+
+/// For fuzz.rs: what this module does with the text of a file.
+#[cfg(test)]
+pub(crate) fn shake(g: &mut crate::fuzz::Gen, t: &str) {
+    let w = g.word();
+    let (n, raw) = g.line(t);
+    let (to, to_raw) = g.line(t);
+    g.run("words", || { link(&w); spotify(&w); service(&w); drop(name_of(&w)); });
+    g.edit("add_link", t, 0, || add_link(t, &w, "https://a.example/b"));
+    g.edit("rename", t, 1, || rename(t, n, &raw, &w));
+    g.edit("place", t, 0, || place(t, n, &raw, to, &to_raw));
+    g.run("lyrics", || lyrics::shake(t, &w));
+}
+
+/// For fuzz.rs: a small song of each kind, and what reads one.
+#[cfg(test)]
+pub(crate) fn songs_made() -> Vec<(&'static str, Vec<u8>)> {
+    use tags::made::*;
+    let words = ["TITLE=A song", "ARTIST=Somebody", "TRACKNUMBER=3/12"];
+    let cover = ("jpg", JPG);
+    vec![
+        ("mp3", mp3("A song", "Somebody", "Album", "3/12")), ("old mp3", id3(3, 0x80, &[frame(3, "TIT2", &text("A song")), frame(3, "APIC", &[&[1][..], b"image/jpeg\0", &[3, 0xff, 0xfe, 0, 0], cover.1].concat())])),
+        ("flac", flac(&words, Some(cover.1))), ("ogg", ogg(&[b"OpusHead".to_vec(), [b"OpusTags".to_vec(), comments(&words)].concat()], 3)),
+        ("m4a", m4a(&[(b"\xa9nam", b"A song".to_vec()), (b"trkn", vec![0, 0, 0, 3, 0, 12, 0, 0]), (b"covr", cover.1.to_vec())])), ("wav", wav(&[("INAM", "A song"), ("IART", "Somebody")])),
+    ]
+}
+#[cfg(test)]
+pub(crate) fn shake_bytes(g: &mut crate::fuzz::Gen, b: &[u8]) { g.run("song", || drop(tags::from(&mut std::io::Cursor::new(b)))); }
