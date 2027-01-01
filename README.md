@@ -134,7 +134,7 @@ cargo test --lib --manifest-path src-tauri/Cargo.toml   # Windows only
 
 ## State of it
 
-Made by one person for daily use, on Windows, in English. There is no installer to download yet, so you build it yourself. Money counts in pounds, the week starts on Monday, and bank statements of other countries may need a CSV.
+Made by one person for daily use, on Windows, in English. I built it with AI-assisted development, using Claude. There is no installer to download yet, so you build it yourself. Money counts in pounds, the week starts on Monday, and bank statements of other countries may need a CSV.
 
 ## Licence
 
